@@ -16,6 +16,7 @@ import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
+import app.livecaster.core.scene.addLayer
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.LiveApiError
@@ -31,7 +32,12 @@ import app.livecaster.scene.withScene
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.NewLayers
-import app.livecaster.scene.plus
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -40,12 +46,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** 配信の進行。部品は仮のもので、つなぎ方と順番だけを見る。 */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -219,12 +219,13 @@ class LiveControllerTest {
     @Test
     fun continuesABroadcastWithItsOwnStream() = runTest {
         val app = app(signIn = true)
-        app.api!!.put(Broadcast("other", "旅の続き", Privacy.PUBLIC, BroadcastStatus.LIVE, boundStreamId = "stream-9", liveChatId = "chat-9"))
+        app.api!!.put(Broadcast("other", "旅の続き", Privacy.PUBLIC, BroadcastStatus.LIVE, boundStreamId = "stream-9", liveChatId = "chat-9", autoStop = true))
         app.controller.openPreview()
         app.controller.start(StartRequest.Continue("other"))
         runCurrent()
         assertEquals(Stage.LIVE, app.status.stage)
         assertEquals("stream-9", app.api.broadcasts.getValue("other").boundStreamId)
+        assertFalse(app.api.broadcasts.getValue("other").autoStop, "圏外になっただけで配信が終わらないように")
         assertEquals(ChatConnection.LIVE, app.parts.chat!!.state.value.connection)
     }
 
@@ -307,9 +308,9 @@ class LiveControllerTest {
 
     @Test
     fun switchedOffFeaturesDisappearFromTheVideo() = runTest {
-        val app = app(remoteJson = """{"version":1,"disabled":["WIDGET","DUAL_CAMERA","SOMETHING_NEW"]}""")
+        val app = app(remoteJson = """{"version":1,"disable":[{"feature":"WIDGET"},{"feature":"DUAL_CAMERA"},{"feature":"SOMETHING_NEW"}]}""")
         app.graph.scenes.update {
-            it.withScene(it.active.withPip(true).plus(NewLayers.widget("https://example.com/w", Orientation.PORTRAIT)))
+            it.withScene(it.active.withPip(true).addLayer(NewLayers.widget("https://example.com/w", Orientation.PORTRAIT)))
         }
         runCurrent()
         assertEquals(listOf("camera"), app.parts.engine.scene?.layers?.map { it.id })
@@ -366,9 +367,9 @@ class LiveControllerTest {
     @Test
     fun showsSupportOneByOneOnTheVideo() = runTest {
         val app = app(signIn = true)
-        app.graph.scenes.update { it.withScene(it.active.plus(NewLayers.alert(Orientation.PORTRAIT))) }
+        app.graph.scenes.update { it.withScene(it.active.addLayer(NewLayers.alert(Orientation.PORTRAIT))) }
         liveWithAccount(app)
-        app.parts.chat!!.receive(superChat("1"), superChat("2"))
+        app.parts.chat!!.receive(superChat("old", agoMs = 60_000), superChat("1"), superChat("2"))
         runCurrent()
         assertEquals("1", app.parts.engine.overlay.alert?.id)
         advanceTimeBy(8_500)
@@ -387,7 +388,7 @@ class LiveControllerTest {
         assertTrue(app.graph.scenes.collection.value.active.layers.none { it is Layer.Alert })
     }
 
-    private fun superChat(id: String) = ChatEvent.SuperChat(id, 0, ChatAuthor("c$id", "視聴者$id"), ChatAmount(500_000_000, "JPY", "￥500"), tier = 2)
+    private fun superChat(id: String, agoMs: Long = 0) = ChatEvent.SuperChat(id, 1_798_000_000_000 - agoMs, ChatAuthor("c$id", "視聴者$id"), ChatAmount(500_000_000, "JPY", "￥500"), tier = 2)
 
     private fun createTempDir() = java.nio.file.Files.createTempDirectory("again").toFile()
 

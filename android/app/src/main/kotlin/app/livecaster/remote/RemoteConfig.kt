@@ -1,8 +1,19 @@
 package app.livecaster.remote
 
 import app.livecaster.core.LiveCasterJson
+import app.livecaster.core.remote.Feature
+import app.livecaster.core.remote.RemoteConfigReader
+import app.livecaster.core.remote.RemoteContext
+import app.livecaster.core.remote.RemoteDecision
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.media.EffectPresets
 import app.livecaster.store.JsonFile
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -13,15 +24,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import java.io.File
-import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.MessageDigest
-
-/** 不具合のときに、離れたところから切れる機能。切ると画面からも消える。 */
-enum class Feature { WIDGET, BEAUTY, BGM, RECORDING, DUAL_CAMERA, CHAT, PERSONALIZE }
+import kotlinx.serialization.Transient
+import kotlinx.serialization.json.JsonObject
 
 /** お知らせ1件（F-15）。[date] は `2027-01-15` の形。 */
 @Serializable
@@ -40,30 +44,42 @@ data class EffectPreset(val name: String, val effects: EffectSettings)
 @Serializable
 data class Material(val id: String, val name: String, val url: String, val sha256: String)
 
-/** 遠隔設定（F-16）。設定と素材だけで、プログラムは配らない。 */
+/**
+ * 遠隔設定（F-16）。設定と素材だけで、プログラムは配らない。
+ *
+ * 1つの JSON に、機能を止める・数を変える項目（[decision]。読み方は両 OS で同じ `core.remote`）と、画面に出すものが並ぶ。
+ */
 @Serializable
 data class RemoteConfig(
-    val version: Int = VERSION,
-    /** [Feature] の名前。この版が知らない名前は無視する。 */
-    val disabled: Set<String> = emptySet(),
+    @Transient
+    val decision: RemoteDecision = RemoteDecision(),
     val notices: List<Notice> = emptyList(),
     val presets: List<EffectPreset> = BUILT_IN_PRESETS,
     val materials: List<Material> = emptyList(),
     /** これより古い版に、更新を案内する。 */
     val recommendedVersionCode: Int = 0,
 ) {
-    fun isOn(feature: Feature): Boolean = feature.name !in disabled
+    fun isOn(feature: Feature): Boolean = decision.allows(feature)
 
     companion object {
-        const val VERSION = 1
+        /** 設定として読めなければ null（前の設定で続ける）。画面に出すものの書き間違いで、機能を止める指示まで失わない。 */
+        fun parse(json: String, context: RemoteContext): RemoteConfig? {
+            val decision = RemoteConfigReader.read(json, context)
+            if ("version" in decision.ignored) return null
+            val content = try {
+                LiveCasterJson.decodeFromString(serializer(), json)
+            } catch (_: IllegalArgumentException) {
+                try {
+                    if (LiveCasterJson.parseToJsonElement(json) !is JsonObject) return null
+                } catch (_: IllegalArgumentException) {
+                    return null
+                }
+                RemoteConfig()
+            }
+            return content.copy(decision = decision)
+        }
 
-        val BUILT_IN_PRESETS = listOf(
-            EffectPreset("ナチュラル", EffectSettings(smoothing = 0.3f, brightness = 0.05f, preset = "ナチュラル")),
-            EffectPreset("明るめ", EffectSettings(smoothing = 0.35f, brightness = 0.18f, saturation = 0.05f, preset = "明るめ")),
-            EffectPreset("あたたかい", EffectSettings(smoothing = 0.2f, brightness = 0.05f, warmth = 0.25f, preset = "あたたかい")),
-            EffectPreset("すっきり", EffectSettings(contrast = 0.12f, saturation = -0.05f, warmth = -0.15f, preset = "すっきり")),
-            EffectPreset("風景", EffectSettings(contrast = 0.15f, saturation = 0.25f, preset = "風景")),
-        )
+        val BUILT_IN_PRESETS = EffectPresets.all.map { EffectPreset(it.label, it.settings.copy(preset = it.label)) }
     }
 }
 
@@ -115,8 +131,9 @@ object HttpsDownloader : Downloader {
     }
 }
 
+/** 届いたままの文字で残す。アプリを更新したあと、新しい版の条件で読み直すため。 */
 @Serializable
-private data class SavedConfig(val etag: String? = null, val config: RemoteConfig)
+private data class SavedConfig(val etag: String? = null, val json: String)
 
 /**
  * 遠隔設定の持ち主。取れなければ前に取れたもの、それも無ければ内蔵の既定値で動く。
@@ -125,6 +142,7 @@ private data class SavedConfig(val etag: String? = null, val config: RemoteConfi
 class RemoteConfigRepository(
     private val url: String,
     directory: File,
+    private val context: RemoteContext,
     private val downloader: Downloader = HttpsDownloader,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
@@ -139,8 +157,9 @@ class RemoteConfigRepository(
     suspend fun loadSaved() = mutex.withLock {
         if (url.isEmpty()) return@withLock
         file.read()?.let {
+            val config = RemoteConfig.parse(it.json, context) ?: return@let
             etag = it.etag
-            current.value = it.config
+            current.value = config
         }
     }
 
@@ -151,19 +170,15 @@ class RemoteConfigRepository(
             when (val fetched = downloader.get(url, etag, MAX_CONFIG_BYTES)) {
                 Fetched.NotModified -> Unit
                 is Fetched.Fresh -> {
-                    val config = LiveCasterJson.decodeFromString(RemoteConfig.serializer(), fetched.body.decodeToString())
-                    // 形を変えた新しい版は、この版のアプリでは正しく読めない。
-                    if (config.version == RemoteConfig.VERSION) {
-                        etag = fetched.etag
-                        current.value = config
-                        file.write(SavedConfig(fetched.etag, config))
-                    }
+                    val json = fetched.body.decodeToString()
+                    val config = RemoteConfig.parse(json, context) ?: return@withLock
+                    etag = fetched.etag
+                    current.value = config
+                    file.write(SavedConfig(fetched.etag, json))
                 }
             }
         } catch (_: IOException) {
             // 圏外など。前の設定で続ける。
-        } catch (_: IllegalArgumentException) {
-            // 読めない中身。前の設定で続ける。
         }
     }
 

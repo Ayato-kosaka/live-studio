@@ -30,12 +30,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.BuildConfig
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.feedback.Feedback
 import app.livecaster.feedback.FeedbackKind
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
-import app.livecaster.remote.Feature
 import app.livecaster.store.AppSettings
 import app.livecaster.ui.icons.AppIcons
 import kotlinx.coroutines.launch
@@ -70,7 +70,7 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
             SectionTitle("画質")
             SettingRow("解像度とコマ数", icon = AppIcons.Videocam, value = qualityText(settings.quality), onClick = { dialog = SettingDialog.QUALITY })
             SettingRow("ビットレート", icon = AppIcons.SignalCellularAlt, value = speedText(settings.quality.videoBitrateKbps), onClick = { dialog = SettingDialog.BITRATE })
-            if (model.isOn(Feature.PERSONALIZE)) {
+            if (model.isOn(Feature.PERSONALIZATION)) {
                 SwitchRow(
                     "いつもの配信に合わせる",
                     checked = profile?.enabled == true,
@@ -290,6 +290,7 @@ object OpenSource {
         Part("Kotlin", APACHE, "https://github.com/JetBrains/kotlin"),
         Part("kotlinx.coroutines", APACHE, "https://github.com/Kotlin/kotlinx.coroutines"),
         Part("kotlinx.serialization", APACHE, "https://github.com/Kotlin/kotlinx.serialization"),
+        Part("OkHttp・Okio", APACHE, "https://github.com/square/okhttp"),
         Part("AndroidX・Jetpack Compose", APACHE, "https://github.com/androidx/androidx"),
         Part("Material Icons", APACHE, "https://github.com/google/material-design-icons"),
         Part("Google Play 開発者サービス（ログイン）", "Android ソフトウェア開発キット ライセンス", "https://developer.android.com/studio/terms"),

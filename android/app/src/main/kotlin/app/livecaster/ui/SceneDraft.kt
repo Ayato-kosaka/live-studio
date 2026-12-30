@@ -7,8 +7,10 @@ import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
+import app.livecaster.core.scene.SceneFormatException
+import app.livecaster.core.scene.addLayer
+import app.livecaster.core.scene.setLayerVisible
 import app.livecaster.scene.newId
-import app.livecaster.scene.plus
 
 /** 編集中の場面。「保存」するまで、元の場面と配信には触れない。 */
 class SceneDraft {
@@ -68,9 +70,15 @@ class SceneDraft {
         if (scene?.layers?.none { it.id == selectedId } == true) selectedId = null
     }
 
-    fun add(layer: Layer) {
-        change { it.plus(layer) }
+    /** 置ける数を超えるなど、場面の決まりに合わなければ false。 */
+    fun add(layer: Layer): Boolean {
+        try {
+            change { it.addLayer(layer) }
+        } catch (_: SceneFormatException) {
+            return false
+        }
         select(layer.id)
+        return true
     }
 
     private companion object {
@@ -121,8 +129,8 @@ object NewLayers {
 fun Scene.withPinnedComment(): Scene {
     val hidden = layers.firstNotNullOfOrNull { it as? Layer.PinnedComment }
     return if (hidden == null) {
-        plus(NewLayers.pinnedComment(orientation))
+        addLayer(NewLayers.pinnedComment(orientation))
     } else {
-        copy(layers = layers.map { if (it.id == hidden.id) hidden.copy(visible = true) else it })
+        setLayerVisible(hidden.id, true)
     }
 }

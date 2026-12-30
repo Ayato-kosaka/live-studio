@@ -24,7 +24,7 @@ import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
 import app.livecaster.live.StartRequest
-import app.livecaster.scene.plus
+import app.livecaster.core.scene.addLayer
 import app.livecaster.scene.withScene
 import app.livecaster.showApp
 import app.livecaster.stream.PublishFailure
@@ -76,7 +76,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         val clock = object : Clock {
             override fun monotonicMs() = SystemClock.uptimeMillis()
 
-            override fun epochMs() = 1_798_606_800_000 + SystemClock.uptimeMillis()
+            override fun epochMs() = STARTED + SystemClock.uptimeMillis()
         }
         val app = TestApp(scope, Dispatchers.Main, signIn, remoteJson, clock)
         app.graph.start()
@@ -229,7 +229,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
             app.graph.scenes.update {
                 val portrait = it.active.orientation
                 it.withScene(
-                    it.active.plus(NewLayers.clock(portrait)).plus(NewLayers.text("朝の散歩")).plus(NewLayers.widget("https://example.com/w", portrait)),
+                    it.active.addLayer(NewLayers.clock(portrait)).addLayer(NewLayers.text("朝の散歩")).addLayer(NewLayers.widget("https://example.com/w", portrait)),
                 )
             }
         }
@@ -278,17 +278,18 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     }
 
     private companion object {
+        const val STARTED = 1_798_606_800_000
         const val REMOTE = """{"version":1,"notices":[{"id":"n1","date":"2027-01-15","title":"録画の分割ができるようになりました","body":"設定の「ファイルを分ける長さ」から選べます。","url":"https://example.com/"}]}"""
 
         val COMMENTS = arrayOf(
             comment("1", "視聴者A", "おはようございます"),
             comment("2", "視聴者B", "今日は晴れてますね", member = true),
-            ChatEvent.SuperChat("3", 0, ChatAuthor("c3", "視聴者C"), ChatAmount(1_000_000_000, "JPY", "￥1,000"), text = "おいしいものを食べてください", tier = 4),
+            ChatEvent.SuperChat("3", STARTED, ChatAuthor("c3", "視聴者C"), ChatAmount(1_000_000_000, "JPY", "￥1,000"), text = "おいしいものを食べてください", tier = 4),
             comment("4", "モデレーター", "風の音は大丈夫です", moderator = true),
             comment("5", "とても長い名前を付けている視聴者さんの表示名", "その橋の名前を知りたいです。前に行ったことがある気がするんですが、川の名前も思い出せなくて"),
         )
 
         fun comment(id: String, name: String, text: String, member: Boolean = false, moderator: Boolean = false) =
-            ChatEvent.Text(id, 0, ChatAuthor("c$id", name, isMember = member, isModerator = moderator), text)
+            ChatEvent.Text(id, STARTED, ChatAuthor("c$id", name, isMember = member, isModerator = moderator), text)
     }
 }

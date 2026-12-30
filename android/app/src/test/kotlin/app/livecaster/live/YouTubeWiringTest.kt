@@ -1,0 +1,144 @@
+package app.livecaster.live
+
+import android.content.Context
+import androidx.datastore.core.DataStoreFactory
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.livecaster.FakeDevice
+import app.livecaster.FakeForeground
+import app.livecaster.core.chat.ChatAmount
+import app.livecaster.core.chat.ChatAuthor
+import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.youtube.AuthSession
+import app.livecaster.core.youtube.AuthState
+import app.livecaster.core.youtube.BroadcastStatus
+import app.livecaster.core.youtube.IngestStatus
+import app.livecaster.core.youtube.LiveApi
+import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.Secret
+import app.livecaster.fake.FakeEngine
+import app.livecaster.fake.FakePublisher
+import app.livecaster.fakeyt.FakeOptions
+import app.livecaster.fakeyt.LocalFakeYouTube
+import app.livecaster.media.LiveEngine
+import app.livecaster.remote.RemoteConfig
+import app.livecaster.scene.SceneRepository
+import app.livecaster.store.AppSettings
+import app.livecaster.store.AppSettingsSerializer
+import app.livecaster.store.AssetStore
+import app.livecaster.store.OpenSessionStore
+import app.livecaster.store.RecapStore
+import app.livecaster.store.SecretKeySource
+import app.livecaster.store.StreamKeyStore
+import app.livecaster.stream.StreamPublisher
+import java.io.ByteArrayOutputStream
+import java.io.File
+import javax.crypto.KeyGenerator
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+
+/** 配信の進行を、本物の API・コメント・記録・調整の部品につないで、擬似 YouTube を相手に通す。映像と送信だけ仮。 */
+@RunWith(AndroidJUnit4::class)
+class YouTubeWiringTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    private val youtube = LocalFakeYouTube(FakeOptions(pushIntervalMs = 10)).also { it.start() }
+
+    private val auth = object : AuthSession {
+        override val state = MutableStateFlow(AuthState.SIGNED_IN)
+
+        override suspend fun accessToken() = Secret(youtube.validAccessToken)
+
+        override fun invalidate(token: Secret) = Unit
+
+        override suspend fun signOut() = Unit
+    }
+
+    @After
+    fun stop() {
+        scope.cancel()
+        youtube.close()
+    }
+
+    @Test
+    fun aBroadcastGoesOutIsReadAndEnds() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtube.baseUrl)
+        val parts = object : LiveParts by real {
+            override val engine: LiveEngine = FakeEngine(real.clock, scope)
+            override fun newPublisher(): StreamPublisher = FakePublisher(clock)
+        }
+        val recaps = RecapStore(folder.root)
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { File(folder.root, "settings.json") }
+        val controller = LiveController(
+            parts = parts,
+            device = FakeDevice(),
+            settingsStore = settings,
+            scenes = SceneRepository(parts.sceneStore).also { it.load() },
+            keys = StreamKeyStore(File(folder.root, "key"), SecretKeySource { key }),
+            openSessions = OpenSessionStore(folder.root),
+            recaps = recaps,
+            fetchedRemote = MutableStateFlow(RemoteConfig()),
+            foreground = FakeForeground(),
+            recordingDirectory = folder.newFolder("recordings"),
+            scope = scope,
+        )
+
+        controller.start(StartRequest.NewBroadcast("川沿いを歩く", Privacy.UNLISTED, madeForKids = false))
+        val live = controller.await { it.stage == Stage.LIVE && it.broadcast?.liveChatId != null }
+        val api: LiveApi = assertNotNull(real.liveApi)
+        val broadcast = assertNotNull(live.broadcast)
+        val chat = assertNotNull(broadcast.liveChatId)
+        youtube.setIngest(assertNotNull(broadcast.boundStreamId), IngestStatus.ACTIVE)
+        controller.await { it.broadcast?.status == BroadcastStatus.LIVE }
+
+        youtube.post(
+            chat,
+            listOf(
+                ChatEvent.Text("t1", System.currentTimeMillis(), ChatAuthor("UC1", "視聴者A"), "おはようございます"),
+                ChatEvent.SuperChat("s1", System.currentTimeMillis(), ChatAuthor("UC2", "視聴者B"), ChatAmount(500_000_000, "JPY", "￥500"), text = "", tier = 2),
+            ),
+        )
+        val hub = assertNotNull(real.chat)
+        withTimeout(WAIT_MS) { hub.display.first { d -> d.events.map { it.id }.containsAll(listOf("t1", "s1")) } }
+        assertTrue(hub.pin("t1"))
+
+        controller.end(completeBroadcast = true)
+        controller.await { it.stage == Stage.PREPARING && it.finishedRecapId != null }
+        assertEquals(BroadcastStatus.COMPLETE, api.broadcast(broadcast.id).status)
+        val recap = recaps.recaps.value.single()
+        assertNull(recap.leftOpenBroadcastId)
+        // 記録は、本物のファイルから読み直せて書き出せる。
+        assertNotNull(parts.sessionLogs.summary(recap.id))
+        val exported = ByteArrayOutputStream().also { parts.sessionLogs.export(recap.id, it) }.toString()
+        assertTrue(recap.id in exported)
+        assertTrue(youtube.validAccessToken !in exported)
+        // 数秒の配信は、次の初期値の材料にしない。
+        assertEquals(0, parts.profileStore.load().outcomes.size)
+        assertEquals(AppSettings().quality, settings.data.first().quality)
+    }
+
+    private suspend fun LiveController.await(ready: (LiveStatus) -> Boolean) = withTimeout(WAIT_MS) { status.first(ready) }
+
+    private companion object {
+        const val WAIT_MS = 30_000L
+    }
+}

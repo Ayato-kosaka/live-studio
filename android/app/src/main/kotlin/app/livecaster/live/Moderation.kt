@@ -36,12 +36,8 @@ class Moderation(private val api: LiveApi, private val hub: ChatHub, private val
 
     suspend fun restrict(chatId: String, author: ChatAuthor, durationSec: Long?): Boolean = attempt {
         val id = api.ban(chatId, author.channelId, durationSec)
-        if (durationSec == null) {
-            hub.removeAuthorLocally(author.channelId)
-        } else {
-            // 一時停止は明けたら読めないといけないので、いま出ている分だけを消す。
-            hub.display.value.events.filter { it.authorOrNull?.channelId == author.channelId }.forEach { hub.removeLocally(it.id) }
-        }
+        // これより後のコメントは YouTube が止める。取得の側で人ごと隠すと、解除したあとも読めなくなるので、いま出ている分だけを消す。
+        hub.display.value.events.filter { it.authorOrNull?.channelId == author.channelId }.forEach { hub.removeLocally(it.id) }
         val until = durationSec?.let { clock.epochMs() + it * 1_000 }
         list.update { all -> listOf(Restriction(author, id, until)) + all.filter { it.author.channelId != author.channelId } }
     }

@@ -6,12 +6,15 @@ import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityController
 import app.livecaster.core.metrics.SessionHeader
 import app.livecaster.core.metrics.SessionLog
+import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.profile.Personalizer
 import app.livecaster.core.profile.ProfileStore
+import app.livecaster.core.remote.RemoteDecision
 import app.livecaster.core.scene.SceneStore
 import app.livecaster.core.youtube.LiveApi
 import app.livecaster.media.LiveEngine
 import app.livecaster.stream.StreamPublisher
+import java.io.OutputStream
 
 /**
  * 配信に要る部品の束。画面と [LiveController] は、ここにある interface だけを見る。
@@ -21,7 +24,6 @@ import app.livecaster.stream.StreamPublisher
 interface LiveParts {
     val clock: Clock
     val engine: LiveEngine
-    val personalizer: Personalizer
     val profileStore: ProfileStore
     val sceneStore: SceneStore
     val sessionLogs: SessionLogs
@@ -32,6 +34,12 @@ interface LiveParts {
     /** コメントの取得には認可が要るので、[liveApi] が無ければ null。 */
     val chat: ChatHub?
 
+    /** 前に呼んでから、コメントが届いてから渡すまでに遅れた最大。測れなければ null。 */
+    fun takeChatLagMs(): Long?
+
+    /** [decision] は、次の配信に使う遠隔の設定。 */
+    fun personalizer(decision: RemoteDecision): Personalizer
+
     /** 配信1回ごとに作る。 */
     fun newPublisher(): StreamPublisher
 
@@ -41,10 +49,14 @@ interface LiveParts {
 
 /** 配信ごとの記録（F-14）の置き場。 */
 interface SessionLogs {
-    fun create(header: SessionHeader): SessionLog
+    /** 古い記録を片づけてから作る。 */
+    suspend fun create(header: SessionHeader): SessionLog
 
-    /** 前の記録を読むために開く。消えていれば null。 */
-    suspend fun open(sessionId: String): SessionLog?
+    /** 終わった回・途中で落ちた回のまとめ。記録が無い・読めないなら null。 */
+    suspend fun summary(sessionId: String): SessionSummary?
+
+    /** 書き出せなければ [java.io.IOException]。[out] は閉じない。 */
+    suspend fun export(sessionId: String, out: OutputStream)
 
     suspend fun delete(sessionId: String)
 }

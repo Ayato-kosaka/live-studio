@@ -12,6 +12,7 @@ import app.livecaster.auth.SignInStep
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.profile.StreamProfile
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
@@ -27,7 +28,6 @@ import app.livecaster.live.Moderation
 import app.livecaster.live.Restriction
 import app.livecaster.live.Stage
 import app.livecaster.live.StartRequest
-import app.livecaster.remote.Feature
 import app.livecaster.remote.Material
 import app.livecaster.scene.SceneUpdate
 import app.livecaster.scene.activeFor
@@ -97,8 +97,12 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     /** ログインの設定が無い版では、画面にログインを出さない。 */
     val canSignIn = graph.auth != null && graph.parts.liveApi != null
 
+    /** 枠を作る・題を変えるところまで、このアプリでできる。 */
+    val canUseAccount get() = canSignIn && isOn(Feature.BROADCAST_API)
+
     val settings: StateFlow<AppSettings?> = graph.settings.data.stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    val remote = graph.remote.config
+    /** 配信中は変わらない。 */
+    val remote = controller.remote
     val scenes = graph.scenes.collection
     val recaps = graph.recaps.recaps
 
@@ -289,7 +293,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
 
     /** 選ぶまでは、ログインできる版ではログインを先に見せる。ログインの無い版では、いつも配信キー。 */
     fun destination(settings: AppSettings): Destination = when {
-        !canSignIn -> Destination.STREAM_KEY
+        !canUseAccount -> Destination.STREAM_KEY
         else -> settings.destination ?: Destination.ACCOUNT
     }
 
@@ -418,15 +422,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         viewModelScope.launch {
             val done = withContext(Dispatchers.IO) {
                 try {
-                    val log = graph.parts.sessionLogs.open(recap.id)
-                    val out = graph.context.contentResolver.openOutputStream(uri, "wt")
-                    if (log == null || out == null) {
-                        out?.close()
-                        false
-                    } else {
-                        out.use { log.export(it) }
-                        true
-                    }
+                    graph.context.contentResolver.openOutputStream(uri, "wt")?.use { graph.parts.sessionLogs.export(recap.id, it) } != null
                 } catch (_: IOException) {
                     false
                 } catch (_: SecurityException) {

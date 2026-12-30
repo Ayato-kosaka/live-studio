@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.control.QualityLimit
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Orientation
@@ -46,7 +47,6 @@ import app.livecaster.device.DeviceState
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.media.RecordingState
-import app.livecaster.remote.Feature
 import app.livecaster.scene.camera
 import app.livecaster.scene.pip
 import app.livecaster.scene.withPip
@@ -66,7 +66,7 @@ private const val MAX_TITLE = 100
 fun DestinationPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit) {
     val destination = model.destination(settings)
     BottomPanel("配信先", onClose) {
-        if (model.canSignIn) {
+        if (model.canUseAccount) {
             Choice(Destination.entries, destination, { choice -> model.change { it.copy(destination = choice) } }) {
                 if (it == Destination.ACCOUNT) "YouTube にログイン" else "配信キー"
             }
@@ -84,6 +84,8 @@ fun StreamKeyPanel(model: AppViewModel, onClose: () -> Unit) {
 @Composable
 private fun StreamKeySection(model: AppViewModel, onClose: () -> Unit) {
     val hasKey by model.graph.keys.hasKey.collectAsStateWithLifecycle()
+    // 保存すると下の入力欄が消えるので、欄より外側で持つ。欄と一緒に止まると、板が閉じない。
+    val scope = rememberCoroutineScope()
     var editing by rememberSaveable { mutableStateOf(false) }
     if (hasKey && !editing) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -97,7 +99,6 @@ private fun StreamKeySection(model: AppViewModel, onClose: () -> Unit) {
         return
     }
     val field = rememberTextFieldState()
-    val scope = rememberCoroutineScope()
     var wrong by remember { mutableStateOf(false) }
     // 途中で閉じても、入れかけのキーを残さない。
     DisposableEffect(Unit) { onDispose { field.edit { replace(0, length, "") } } }

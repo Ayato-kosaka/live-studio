@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -91,7 +90,7 @@ fun AppRoot(model: AppViewModel) {
             is Screen.RecapDetail -> RecapScreen(model, screen.id)
             Screen.Licenses -> LicensesScreen(model)
         }
-        Message(model, Modifier.align(Alignment.BottomCenter))
+        Message(model, Modifier.align(Alignment.TopCenter))
     }
 }
 
@@ -103,18 +102,22 @@ private fun Message(model: AppViewModel, modifier: Modifier) {
         delay(4_000)
         model.messageShown()
     }
-    Surface(
-        color = Palette.Text,
-        contentColor = Palette.Background,
-        shape = RoundedCornerShape(14.dp),
+    // 親指の届く下側の操作を隠さないように上に出し、重なったところも押せるように、触るのは受けない。
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Palette.Background,
         modifier = modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 96.dp)
+            .safeDrawingPadding()
+            .padding(horizontal = 20.dp, vertical = 60.dp)
+            .background(Palette.Text, RoundedCornerShape(14.dp))
+            .padding(horizontal = 18.dp, vertical = 12.dp)
             .semantics { liveRegion = LiveRegionMode.Polite },
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
-    }
+    )
 }
+
+/** 無いと配信できない許可。通知は、断られても配信できる。 */
+private val NEEDED = setOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
 
 /** カメラとマイクが使えるようになるまで出す。 */
 @Composable
@@ -125,7 +128,7 @@ fun PermissionScreen(onChanged: () -> Unit) {
         val activity = context.findActivity()
         // 2回断ると OS は尋ねる画面を出さなくなるので、端末の設定へ案内する。
         refused = result.any { (name, granted) ->
-            !granted && name != Manifest.permission.POST_NOTIFICATIONS && activity?.shouldShowRequestPermissionRationale(name) == false
+            !granted && name in NEEDED && activity?.shouldShowRequestPermissionRationale(name) == false
         }
         onChanged()
     }

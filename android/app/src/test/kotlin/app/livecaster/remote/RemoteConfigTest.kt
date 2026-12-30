@@ -1,11 +1,8 @@
 package app.livecaster.remote
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import kotlinx.coroutines.test.runTest
-import org.junit.Rule
-import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
+import app.livecaster.REMOTE_CONTEXT
+import app.livecaster.core.remote.Feature
 import java.io.IOException
 import java.security.MessageDigest
 import kotlin.test.assertContentEquals
@@ -13,6 +10,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RemoteConfigTest {
@@ -23,7 +25,7 @@ class RemoteConfigTest {
     private var answer: () -> Fetched = { throw IOException("圏外") }
 
     private fun repository(url: String = "https://example.invalid/c.json") =
-        RemoteConfigRepository(url, folder.root, { _, etag, _ -> tags += etag; answer() })
+        RemoteConfigRepository(url, folder.root, REMOTE_CONTEXT, { _, etag, _ -> tags += etag; answer() })
 
     private fun fresh(json: String, etag: String? = null) = Fetched.Fresh(json.encodeToByteArray(), etag)
 
@@ -38,7 +40,7 @@ class RemoteConfigTest {
 
     @Test
     fun offlineKeepsWhatWasFetchedBefore() = runTest {
-        answer = { fresh("""{"version":1,"disabled":["BEAUTY"]}""", "e1") }
+        answer = { fresh("""{"version":1,"disable":[{"feature":"BEAUTY"}]}""", "e1") }
         repository().refresh()
         val next = repository()
         next.loadSaved()
@@ -53,11 +55,31 @@ class RemoteConfigTest {
     @Test
     fun ignoresBrokenContentAndOtherVersions() = runTest {
         val repository = repository()
-        for (json in listOf("<html>", "{}{", """{"version":2,"disabled":["CHAT"]}""")) {
+        for (json in listOf("<html>", "{}{", """{"version":2,"disable":[{"feature":"CHAT"}]}""")) {
             answer = { fresh(json) }
             repository.refresh()
             assertEquals(RemoteConfig(), repository.config.value)
         }
+    }
+
+    @Test
+    fun aMistakeInTheNoticesDoesNotHideAStopOrder() = runTest {
+        answer = { fresh("""{"version":1,"disable":[{"feature":"WIDGET"}],"notices":"壊れた書き方"}""") }
+        val repository = repository()
+        repository.refresh()
+        assertFalse(repository.config.value.isOn(Feature.WIDGET))
+        assertTrue(repository.config.value.notices.isEmpty())
+    }
+
+    @Test
+    fun savedConditionsAreReadAgainAfterAnUpdate() = runTest {
+        answer = { fresh("""{"version":1,"disable":[{"feature":"BEAUTY","maxAppVersion":"1.4.0"}]}""") }
+        val old = repository()
+        old.refresh()
+        assertFalse(old.config.value.isOn(Feature.BEAUTY))
+        val updated = RemoteConfigRepository("https://example.invalid/c.json", folder.root, REMOTE_CONTEXT.copy(appVersion = "1.4.1"), { _, _, _ -> throw IOException() })
+        updated.loadSaved()
+        assertTrue(updated.config.value.isOn(Feature.BEAUTY))
     }
 
     @Test

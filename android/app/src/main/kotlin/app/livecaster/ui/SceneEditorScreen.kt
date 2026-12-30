@@ -66,26 +66,29 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.SceneCodec
 import app.livecaster.core.scene.TextStyle
-import app.livecaster.remote.Feature
+import app.livecaster.core.scene.bringForward
+import app.livecaster.core.scene.moveLayer
+import app.livecaster.core.scene.removeLayer
+import app.livecaster.core.scene.rotateLayer
+import app.livecaster.core.scene.scaleLayer
+import app.livecaster.core.scene.sendBackward
+import app.livecaster.core.scene.setLayerLocked
+import app.livecaster.core.scene.setLayerOpacity
+import app.livecaster.core.scene.setLayerVisible
+import app.livecaster.core.scene.updateLayer
 import app.livecaster.scene.pip
-import app.livecaster.scene.reordered
 import app.livecaster.scene.snapped
 import app.livecaster.scene.style
-import app.livecaster.scene.transformed
 import app.livecaster.scene.withFrame
-import app.livecaster.scene.withLayer
-import app.livecaster.scene.withLocked
-import app.livecaster.scene.withOpacity
 import app.livecaster.scene.withPip
 import app.livecaster.scene.withStyle
-import app.livecaster.scene.withVisible
-import app.livecaster.scene.without
 import app.livecaster.store.AssetStore
 import app.livecaster.ui.icons.AppIcons
 import kotlin.math.cos
@@ -179,15 +182,13 @@ private fun EditorCanvas(draft: SceneDraft, scene: Scene, assets: AssetStore) {
                         val target = draft.selected
                         if (moved && target != null && !target.locked) {
                             draft.change(group = "gesture") {
-                                it.withLayer(target.id) { layer ->
-                                    layer.withFrame(layer.frame.transformed(pan.x / size.width, pan.y / size.height, zoom, rotation))
-                                }
+                                it.moveLayer(target.id, pan.x / size.width, pan.y / size.height).scaleLayer(target.id, zoom).rotateLayer(target.id, rotation)
                             }
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
                     if (moved) {
-                        draft.selected?.let { target -> draft.change(group = "gesture") { it.withLayer(target.id) { l -> l.withFrame(l.frame.snapped()) } } }
+                        draft.selected?.let { target -> draft.change(group = "gesture") { it.updateLayer(target.id) { l -> l.withFrame(l.frame.snapped()) } } }
                         draft.endGroup()
                     } else {
                         draft.select(hit)
@@ -243,18 +244,19 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene) {
     val remote by model.remote.collectAsStateWithLifecycle()
     var widgetUrl by rememberSaveable { mutableStateOf(false) }
     var materials by rememberSaveable { mutableStateOf(false) }
-    val addImage: (String) -> Unit = { id -> draft.add(NewLayers.image(id, imageRatio(model.graph.assets, id), scene.orientation)) }
+    val add: (Layer) -> Unit = { if (!draft.add(it)) model.say("これ以上は置けません") }
+    val addImage: (String) -> Unit = { id -> add(NewLayers.image(id, imageRatio(model.graph.assets, id), scene.orientation)) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let { model.importImage(it, addImage) } }
 
     Text("足す", style = MaterialTheme.typography.labelLarge, color = Palette.Accent)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AddButton(AppIcons.TextFields, "文字") { draft.add(NewLayers.text("文字")) }
+        AddButton(AppIcons.TextFields, "文字") { add(NewLayers.text("文字")) }
         AddButton(AppIcons.Image, "画像") { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
         if (remote.materials.isNotEmpty()) AddButton(AppIcons.AutoAwesome, "素材") { materials = !materials }
-        AddButton(AppIcons.Schedule, "時計") { draft.add(NewLayers.clock(scene.orientation)) }
+        AddButton(AppIcons.Schedule, "時計") { add(NewLayers.clock(scene.orientation)) }
         if (model.canSignIn) {
-            if (scene.layers.none { it is Layer.PinnedComment }) AddButton(AppIcons.PushPin, "固定コメント") { draft.add(NewLayers.pinnedComment(scene.orientation)) }
-            if (scene.layers.none { it is Layer.Alert }) AddButton(AppIcons.Favorite, "投げ銭の通知") { draft.add(NewLayers.alert(scene.orientation)) }
+            if (scene.layers.none { it is Layer.PinnedComment }) AddButton(AppIcons.PushPin, "固定コメント") { add(NewLayers.pinnedComment(scene.orientation)) }
+            if (scene.layers.none { it is Layer.Alert }) AddButton(AppIcons.Favorite, "投げ銭の通知") { add(NewLayers.alert(scene.orientation)) }
         }
         if (remote.isOn(Feature.WIDGET)) {
             AddButton(AppIcons.Language, "ウィジェット") {
@@ -299,7 +301,7 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene) {
                 modifier = Modifier.weight(1f).padding(horizontal = 14.dp),
             )
             if (layer.locked) Icon(AppIcons.Lock, contentDescription = "動かないようにしています", tint = Palette.TextMuted, modifier = Modifier.size(18.dp))
-            IconButton(onClick = { draft.change { it.withLayer(layer.id) { l -> l.withVisible(!l.visible) } } }) {
+            IconButton(onClick = { draft.change { it.setLayerVisible(layer.id, !layer.visible) } }) {
                 Icon(
                     if (layer.visible) AppIcons.Visibility else AppIcons.VisibilityOff,
                     contentDescription = if (layer.visible) "${layerName(layer)}を隠す" else "${layerName(layer)}を出す",
@@ -307,7 +309,7 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene) {
             }
         }
     }
-    if (widgetUrl) WidgetDialog(initial = "", onDismiss = { widgetUrl = false }) { draft.add(NewLayers.widget(it, scene.orientation)) }
+    if (widgetUrl) WidgetDialog(initial = "", onDismiss = { widgetUrl = false }) { add(NewLayers.widget(it, scene.orientation)) }
 }
 
 @Composable
@@ -322,7 +324,7 @@ private fun imageRatio(assets: AssetStore, id: String): Float {
 /** 選んだものの設定。 */
 @Composable
 private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) {
-    fun edit(group: String? = null, change: (Layer) -> Layer) = draft.change(group?.let { "$it:${layer.id}" }) { it.withLayer(layer.id, change) }
+    fun edit(group: String? = null, change: (Layer) -> Layer) = draft.change(group?.let { "$it:${layer.id}" }) { it.updateLayer(layer.id, change) }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(layerIcon(layer), contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(22.dp))
@@ -330,12 +332,12 @@ private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) 
         IconButton(onClick = { draft.select(null) }) { Icon(AppIcons.Close, contentDescription = "選ぶのをやめる") }
     }
     Row {
-        ToolButton(AppIcons.KeyboardArrowUp, "手前へ", onClick = { draft.change { it.reordered(layer.id, 1) } }, modifier = Modifier.weight(1f))
-        ToolButton(AppIcons.KeyboardArrowDown, "奥へ", onClick = { draft.change { it.reordered(layer.id, -1) } }, modifier = Modifier.weight(1f))
+        ToolButton(AppIcons.KeyboardArrowUp, "手前へ", onClick = { draft.change { it.bringForward(layer.id) } }, modifier = Modifier.weight(1f))
+        ToolButton(AppIcons.KeyboardArrowDown, "奥へ", onClick = { draft.change { it.sendBackward(layer.id) } }, modifier = Modifier.weight(1f))
         ToolButton(
             if (layer.locked) AppIcons.Lock else AppIcons.LockOpen,
             if (layer.locked) "固定中" else "固定",
-            onClick = { edit { it.withLocked(!it.locked) } },
+            onClick = { draft.change { it.setLayerLocked(layer.id, !layer.locked) } },
             active = layer.locked,
             state = if (layer.locked) "入" else "切",
             modifier = Modifier.weight(1f),
@@ -343,10 +345,10 @@ private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) 
         ToolButton(
             if (layer.visible) AppIcons.Visibility else AppIcons.VisibilityOff,
             if (layer.visible) "表示中" else "非表示",
-            onClick = { edit { it.withVisible(!it.visible) } },
+            onClick = { draft.change { it.setLayerVisible(layer.id, !layer.visible) } },
             modifier = Modifier.weight(1f),
         )
-        ToolButton(AppIcons.Delete, "消す", onClick = { draft.change { it.without(layer.id) } }, enabled = layer !is Layer.Camera, modifier = Modifier.weight(1f))
+        ToolButton(AppIcons.Delete, "消す", onClick = { draft.change { it.removeLayer(layer.id) } }, enabled = layer !is Layer.Camera, modifier = Modifier.weight(1f))
     }
     when (layer) {
         is Layer.Text -> OutlinedTextField(
@@ -370,7 +372,7 @@ private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) 
         LabeledSlider(
             "大きさ",
             size,
-            { value -> edit("size") { it.withFrame(it.frame.transformed(0f, 0f, value / maxOf(it.frame.width, it.frame.height), 0f)) } },
+            { value -> draft.change("size:${layer.id}") { it.scaleLayer(layer.id, value / size) } },
             range = 0.05f..1.2f,
             enabled = !layer.locked,
             onFinished = draft::endGroup,
@@ -378,7 +380,7 @@ private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) 
         Places(enabled = !layer.locked) { x, y -> edit { it.withFrame(it.frame.placed(x, y)) } }
     }
     if (layer !is Layer.Camera) {
-        LabeledSlider("濃さ", layer.opacity, { value -> edit("opacity") { it.withOpacity(value) } }, range = 0.1f..1f, onFinished = draft::endGroup)
+        LabeledSlider("濃さ", layer.opacity, { value -> draft.change("opacity:${layer.id}") { it.setLayerOpacity(layer.id, value) } }, range = 0.1f..1f, onFinished = draft::endGroup)
     }
 }
 

@@ -8,8 +8,8 @@ import app.livecaster.core.chat.ChatDisplay
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.chat.ChatHub
 import app.livecaster.core.chat.ChatHubState
-import app.livecaster.core.control.ControlInput
 import app.livecaster.core.control.BeautyCap
+import app.livecaster.core.control.ControlInput
 import app.livecaster.core.control.NetworkInput
 import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
@@ -31,6 +31,7 @@ import app.livecaster.core.profile.SessionOutcome
 import app.livecaster.core.profile.StartContext
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.StreamProfile
+import app.livecaster.core.remote.RemoteDecision
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.SceneCollection
 import app.livecaster.core.scene.SceneStore
@@ -53,14 +54,15 @@ import app.livecaster.stream.PublishStats
 import app.livecaster.stream.PublishTarget
 import app.livecaster.stream.ReconnectPolicy
 import app.livecaster.stream.StreamPublisher
+import java.io.IOException
+import java.io.OutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.encodeToJsonElement
-import java.io.OutputStream
 
-// 画面を作る・試すための仮の実装（debug だけ）。通信もカメラも使わない。
+// 画面を作る・試すための仮の実装（試験だけ）。通信もカメラも使わない。
 
 class FakeClock(var nowMs: Long = 1_000_000) : Clock {
     override fun monotonicMs() = nowMs
@@ -202,9 +204,11 @@ class FakeSessionLog(override val header: SessionHeader) : SessionLog {
 class FakeSessionLogs : SessionLogs {
     val logs = mutableMapOf<String, FakeSessionLog>()
 
-    override fun create(header: SessionHeader) = FakeSessionLog(header).also { logs[header.sessionId] = it }
+    override suspend fun create(header: SessionHeader) = FakeSessionLog(header).also { logs[header.sessionId] = it }
 
-    override suspend fun open(sessionId: String) = logs[sessionId]
+    override suspend fun summary(sessionId: String) = logs[sessionId]?.summary()
+
+    override suspend fun export(sessionId: String, out: OutputStream) = (logs[sessionId] ?: throw IOException()).export(out)
 
     override suspend fun delete(sessionId: String) {
         logs.remove(sessionId)
@@ -310,6 +314,8 @@ class FakeLiveApi : LiveApi {
         return broadcast(id).let { put(it.copy(title = title ?: it.title, privacy = privacy ?: it.privacy)) }
     }
 
+    override suspend fun disableAutoStop(id: String) = put(broadcast(id).copy(autoStop = false))
+
     override suspend fun reusableStream() = stream("stream-1")
 
     override suspend fun stream(id: String) = IngestStream(
@@ -360,7 +366,7 @@ class FakeLiveParts(
     override val liveApi: FakeLiveApi? = null,
     override val engine: FakeEngine = FakeEngine(clock, scope),
 ) : LiveParts {
-    override val personalizer = FakePersonalizer()
+    val personalizer = FakePersonalizer()
     override val profileStore = FakeProfileStore()
     override val sceneStore = FakeSceneStore()
     override val sessionLogs = FakeSessionLogs()
@@ -373,6 +379,10 @@ class FakeLiveParts(
         private set
     var nextPublishFailure: PublishFailure? = null
     var neverConnect = false
+
+    override fun takeChatLagMs(): Long? = null
+
+    override fun personalizer(decision: RemoteDecision) = personalizer
 
     override fun newPublisher() = FakePublisher(clock).also {
         it.nextFailure = nextPublishFailure

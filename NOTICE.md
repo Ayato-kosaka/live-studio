@@ -15,6 +15,9 @@
 | AndroidX Activity Compose | 1.13.1 | Apache-2.0 |
 | AndroidX Lifecycle | 2.11.1 | Apache-2.0 |
 | Jetpack Compose（BOM） | 2026.12.00 | Apache-2.0 |
+| AndroidX DataStore | 1.3.0 | Apache-2.0 |
+| Material Icons（使う絵の形だけを `AppIcons.kt` に写した） | 1.7.8 | Apache-2.0 |
+| Google Play 開発者サービス（play-services-auth と、連れてくる base・basement・tasks・fido・auth-base・auth-api-phone） | 22.0.0 ほか | **Android Software Development Kit License**（例外。理由は `docs/decisions.md`） |
 
 上の部品が連れてくるもの（AndroidX の各部品、JetBrains Annotations、JSpecify、Guava ListenableFuture）も Apache-2.0。
 
@@ -27,7 +30,9 @@
 | Turbine | 1.2.1 | Apache-2.0 |
 | AndroidX Test（runner・ext-junit・espresso） | 1.7.0・1.3.0・3.7.0 | Apache-2.0 |
 | AndroidX Test（core・rules） | 1.7.0 | Apache-2.0 |
-| Robolectric（映像と音の試験） | 4.18.1 | MIT |
+| Robolectric（映像・音・画面の試験） | 4.18.1 | MIT |
+| Roborazzi（画面写真） | 1.85.0 | Apache-2.0 |
+| Differ（Roborazzi が連れてくる） | 0.3.0 | Apache-2.0 |
 | Bouncy Castle（Robolectric が連れてくる） | 1.86 | MIT と同じ文面（Bouncy Castle Licence） |
 | ASM（Robolectric が連れてくる） | 9.11.1 | BSD-3-Clause |
 | Tomcat Annotations API（Robolectric に要る型を、下の外した部品の代わりに出す） | 9.0.125 | Apache-2.0 |

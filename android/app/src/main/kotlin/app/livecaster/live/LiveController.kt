@@ -15,9 +15,11 @@ import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.MetricSample
 import app.livecaster.core.metrics.SessionHeader
 import app.livecaster.core.profile.NetworkKind
+import app.livecaster.core.profile.OutcomeRecorder
 import app.livecaster.core.profile.StartContext
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.OverlayContent
@@ -39,7 +41,6 @@ import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
 import app.livecaster.media.RecordingConfig
 import app.livecaster.media.RecordingState
-import app.livecaster.remote.Feature
 import app.livecaster.remote.RemoteConfig
 import app.livecaster.scene.SceneRepository
 import app.livecaster.scene.activeFor
@@ -56,6 +57,8 @@ import app.livecaster.store.StreamKeyStore
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.stream.PublishTarget
+import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -77,8 +80,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.util.UUID
 
 /** 前面サービスの出し入れ。 */
 interface ForegroundHost {
@@ -102,7 +103,7 @@ class LiveController(
     private val keys: StreamKeyStore,
     private val openSessions: OpenSessionStore,
     private val recaps: RecapStore,
-    private val remote: StateFlow<RemoteConfig>,
+    private val fetchedRemote: StateFlow<RemoteConfig>,
     private val foreground: ForegroundHost,
     private val recordingDirectory: File,
     private val scope: CoroutineScope,
@@ -111,6 +112,11 @@ class LiveController(
     private val settings: Flow<AppSettings> = settingsStore.data
     private val current = MutableStateFlow(LiveStatus())
     val status: StateFlow<LiveStatus> = current.asStateFlow()
+
+    private val fixedRemote = MutableStateFlow(fetchedRemote.value)
+
+    /** 遠隔設定。配信の途中で画質や機能が勝手に変わらないように、配信中は始めたときのまま変えない。 */
+    val remote: StateFlow<RemoteConfig> = fixedRemote.asStateFlow()
 
     private val suggested = MutableStateFlow<StartSuggestion?>(null)
 
@@ -125,12 +131,17 @@ class LiveController(
     private var ignoreSuggestion = false
     private var usageApplied = false
     private var previewWanted = false
+    private var shownEffects = EffectSettings()
     private val alerts = AlertQueue { scenes.collection.value.active.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
 
     init {
+        scope.launch {
+            combine(fetchedRemote, current.map { it.isOnAir }.distinctUntilChanged()) { config, onAir -> config.takeUnless { onAir } }
+                .collect { if (it != null) fixedRemote.value = it }
+        }
         scope.launch { engine.state.collect { s -> current.update { it.copy(engine = s) } } }
         scope.launch { engine.problems.collect { p -> current.update { it.copy(problems = p.active) } } }
-        scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak) } } }
+        scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak, bgmFailed = s.bgmFailed) } } }
         scope.launch { engine.recording.collect(::onRecording) }
         scope.launch {
             combine(scenes.collection.map { it.active }, remote, ::allowed).distinctUntilChanged().collect(engine::setScene)
@@ -138,7 +149,10 @@ class LiveController(
         scope.launch {
             combine(settings.map { it.effects }, remote) { effects, config ->
                 if (config.isOn(Feature.BEAUTY)) effects else EffectSettings()
-            }.distinctUntilChanged().collect(engine::setEffects)
+            }.distinctUntilChanged().collect {
+                shownEffects = it
+                engine.setEffects(it)
+            }
         }
         scope.launch {
             settings.map { it.stabilization }.distinctUntilChanged().collect { on -> changeCamera { it.copy(stabilization = on) } }
@@ -209,12 +223,20 @@ class LiveController(
     }
 
     private suspend fun suggest(setting: AppSettings): StartSuggestion {
-        val own = StartSuggestion(QualityConfig(target = setting.quality, minBitrateKbps = minOf(MIN_KBPS, setting.quality.videoBitrateKbps)))
-        val result = if (ignoreSuggestion || !remote.value.isOn(Feature.PERSONALIZE)) {
+        val decision = remote.value.decision
+        val own = StartSuggestion(
+            QualityConfig(
+                target = setting.quality,
+                minBitrateKbps = minOf(MIN_KBPS, setting.quality.videoBitrateKbps),
+                widgetFps = decision.widgetFps,
+                thermal = decision.thermal,
+            ),
+        )
+        val result = if (ignoreSuggestion || !remote.value.isOn(Feature.PERSONALIZATION)) {
             own
         } else {
             val now = device.state.value
-            parts.personalizer.suggest(
+            parts.personalizer(decision).suggest(
                 parts.profileStore.load(),
                 StartContext(
                     network = now.network ?: NetworkKind.OTHER,
@@ -332,7 +354,7 @@ class LiveController(
                     appVersion = BuildConfig.VERSION_NAME,
                 ),
             ),
-            tracker = OutcomeTracker(parts.clock.epochMs(), parts.clock.monotonicMs(), config.target, nowDevice),
+            outcome = OutcomeRecorder(parts.clock.monotonicMs(), parts.clock.epochMs(), config.target, charging = nowDevice.charging == true),
             startedAtMs = parts.clock.monotonicMs(),
             title = broadcast?.title.orEmpty(),
             clock = parts.clock,
@@ -375,7 +397,7 @@ class LiveController(
         val broadcast = when (request) {
             is StartRequest.NewBroadcast ->
                 api.createBroadcast(NewBroadcast(request.title, request.privacy, request.madeForKids))
-            is StartRequest.Continue -> api.broadcast(request.broadcastId)
+            is StartRequest.Continue -> api.broadcast(request.broadcastId).let { if (it.autoStop) keepOpen(api, it) else it }
         }
         if (broadcast.status == BroadcastStatus.COMPLETE || broadcast.status == BroadcastStatus.REVOKED) {
             throw LiveApiException(LiveApiError.INVALID_TRANSITION, "complete")
@@ -385,6 +407,14 @@ class LiveController(
         val stream = if (bound != null) api.stream(bound) else api.reusableStream()
         val ready = if (bound != null) broadcast else api.bind(broadcast.id, stream.id)
         return PublishTarget(stream.rtmpsUrl, stream.streamKey) to ready
+    }
+
+    /** ほかで作った枠の自動終了を切る。切れなくても配信はできるので、始めるのは止めない。 */
+    private suspend fun keepOpen(api: LiveApi, broadcast: Broadcast): Broadcast = try {
+        api.disableAutoStop(broadcast.id)
+    } catch (e: LiveApiException) {
+        if (e.error == LiveApiError.UNAUTHORIZED) throw e
+        broadcast
     }
 
     private fun run(live: Session, broadcast: Broadcast?) {
@@ -404,7 +434,9 @@ class LiveController(
         live.jobs.launch { watchViewers(api, broadcast.id) }
         val chat = parts.chat ?: return
         live.jobs.launch { alerts.run() }
-        live.jobs.launch { chat.batches("alert").collect { alerts.offer(it.events) } }
+        // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
+        val since = live.log.header.startedAtEpochMs - CLOCK_SLACK_MS
+        live.jobs.launch { chat.batches("alert").collect { batch -> alerts.offer(batch.events.filter { it.publishedAtMs >= since }) } }
         live.jobs.launch {
             combine(current.map { it.broadcast?.liveChatId }.distinctUntilChanged(), remote.map { it.isOn(Feature.CHAT) }) { id, on ->
                 id.takeIf { on }
@@ -459,7 +491,7 @@ class LiveController(
             leftOpenBroadcastId = broadcastId.takeIf { leftOpen },
         )
         recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
-        if (remote.value.isOn(Feature.PERSONALIZE)) learn(live)
+        if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
         session = null
         ignoreSuggestion = false
         foreground.leave()
@@ -497,13 +529,13 @@ class LiveController(
     /** 落ちた配信のまとめを、残っている記録から作って残す。続けるとき・やめるときの両方で、先に呼ぶ。 */
     suspend fun keepInterrupted(interrupted: OpenSession) {
         openSessions.clear()
-        val log = parts.sessionLogs.open(interrupted.sessionId) ?: return
+        val summary = parts.sessionLogs.summary(interrupted.sessionId) ?: return
         val files = recordingDirectory.listFiles().orEmpty()
             .filter { it.isFile && it.lastModified() >= interrupted.startedAtEpochMs }
             .sortedBy(File::lastModified)
         recaps.add(
             Recap(
-                summary = log.finish(),
+                summary = summary,
                 title = interrupted.title,
                 watchUrl = interrupted.broadcastId?.let { "https://www.youtube.com/watch?v=$it" },
                 recordings = files.map(File::getPath),
@@ -526,8 +558,8 @@ class LiveController(
 
     private suspend fun learn(live: Session) {
         val profile = parts.profileStore.load()
-        val outcome = live.tracker.outcome(parts.clock.monotonicMs(), scenes.collection.value.activeSceneId, settings.first().effects)
-        val next = parts.personalizer.learn(profile, outcome)
+        val outcome = live.outcome.finish(parts.clock.monotonicMs(), live.sceneUse.longest, live.effectUse.longest ?: EffectSettings())
+        val next = parts.personalizer(remote.value.decision).learn(profile, outcome)
         if (next != profile) parts.profileStore.save(next)
     }
 
@@ -587,8 +619,8 @@ class LiveController(
             val publish = live.publisher.stats.value
             val network = publish.network.copy(atMs = now, connected = publish.network.connected && current.value.publish is PublishState.Live)
             control(live, network)
-            val state = device.state.value
-            live.tracker.add(network, live.quality.state, state)
+            live.sceneUse.tick(scenes.collection.value.activeSceneId)
+            live.effectUse.tick(shownEffects)
             live.log.append(sample(live, now, network))
             current.update { it.copy(sentKbps = network.sentKbps) }
             count++
@@ -605,6 +637,7 @@ class LiveController(
     private fun control(live: Session, input: ControlInput) {
         val before = live.quality.state
         val after = live.quality.accept(input)
+        live.outcome.accept(input, after, device.state.value.network)
         if (after == before) return
         engine.applyQuality(after)
         live.mark(MarkKind.QUALITY_CHANGED, describe(after))
@@ -637,6 +670,7 @@ class LiveController(
             cpuPercent = live.load?.cpuPercent,
             memoryMb = live.load?.memoryMb,
             chatReceived = if (live.api == null) 0 else parts.chat?.state?.value?.received ?: 0,
+            chatLagMs = if (live.api == null) null else parts.takeChatLagMs(),
             viewers = current.value.viewers,
         )
     }
@@ -816,6 +850,8 @@ class LiveController(
     }
 
     private companion object {
+        /** 端末の時計と YouTube の時計のずれとして見込む分。 */
+        const val CLOCK_SLACK_MS = 10_000L
         const val MIN_KBPS = 1_000
         const val RESTART_DELAY_MS = 3_000L
         const val MAX_RESTART_DELAY_MS = 30_000L

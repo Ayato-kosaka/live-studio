@@ -1,5 +1,6 @@
 package app.livecaster.live
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -50,6 +51,8 @@ class LiveService : Service() {
         return START_STICKY
     }
 
+    /** 30 より前の OS では、カメラとマイクの種類は [ServiceCompat] が外してから渡す。 */
+    @SuppressLint("InlinedApi")
     private fun begin() {
         createChannels(this)
         notifications.cancel(INTERRUPTED_ID)

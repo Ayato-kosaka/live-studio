@@ -5,16 +5,28 @@ import app.livecaster.core.control.QualityController
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.SessionLog
 import app.livecaster.core.metrics.SessionMark
+import app.livecaster.core.profile.OutcomeRecorder
+import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.youtube.LiveApi
 import app.livecaster.device.ProcessLoad
 import app.livecaster.stream.PublishTarget
 import app.livecaster.stream.StreamPublisher
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
-import java.io.File
+
+/** 1秒ごとに今の値を渡すと、いちばん長く使ったものが分かる。 */
+internal class LongestUse<T : Any> {
+    private val seconds = HashMap<T, Int>()
+    val longest: T? get() = seconds.maxByOrNull { it.value }?.key
+
+    fun tick(value: T) {
+        seconds.merge(value, 1, Int::plus)
+    }
+}
 
 /** 配信1回ぶんの持ち物。[LiveController] の中だけで使う。 */
 internal class Session(
@@ -24,7 +36,7 @@ internal class Session(
     val publisher: StreamPublisher,
     val quality: QualityController,
     val log: SessionLog,
-    val tracker: OutcomeTracker,
+    val outcome: OutcomeRecorder,
     val startedAtMs: Long,
     val title: String,
     private val clock: Clock,
@@ -44,6 +56,10 @@ internal class Session(
     var headroom: Float? = null
 
     fun mark(kind: MarkKind, detail: String = "") = log.mark(SessionMark(clock.monotonicMs() - startedAtMs, kind, detail))
+
+    /** いちばん長く使ったものが、次の初期値の材料になる（仕様5章）。 */
+    val sceneUse = LongestUse<String>()
+    val effectUse = LongestUse<EffectSettings>()
 
     suspend fun stopJobs() = jobs.coroutineContext.job.cancelAndJoin()
 }

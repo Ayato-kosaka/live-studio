@@ -55,6 +55,7 @@ import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityLimit
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.device.DeviceState
 import app.livecaster.live.LiveStatus
@@ -64,7 +65,6 @@ import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
 import app.livecaster.media.RecordingFailure
 import app.livecaster.media.RecordingState
-import app.livecaster.remote.Feature
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.icons.AppIcons
 import kotlinx.coroutines.delay
@@ -292,6 +292,9 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
             ChatConnection.QUOTA_EXHAUSTED -> add { NoticeBar("今日はコメントをこれ以上読めません。配信は続いています。", icon = AppIcons.Chat) }
             ChatConnection.AUTH_REQUIRED -> add { NoticeBar("コメントを読めません。配信のあとにログインし直してください。", icon = AppIcons.Chat) }
             else -> Unit
+        }
+        if (status.bgmFailed) {
+            add { NoticeBar("BGM の曲を開けません。「ほか」から選び直してください。", icon = AppIcons.MusicNote) }
         }
         if (status.apiProblem) {
             add { NoticeBar("YouTube に反映できませんでした。", action = "閉じる", onAction = model.controller::dismissApiProblem) }

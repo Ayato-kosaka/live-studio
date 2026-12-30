@@ -36,13 +36,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.profile.SuggestionReason
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.device.DeviceState
 import app.livecaster.live.LiveStatus
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
-import app.livecaster.remote.Feature
 import app.livecaster.store.AppSettings
 import app.livecaster.store.Destination
 import app.livecaster.ui.icons.AppIcons
@@ -85,7 +85,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
-                    PrepareNotices(model, status, device)
+                    PrepareNotices(model, settings, status, device)
                     if (!sideways) PrepareTools(model, settings, status, Modifier.fillMaxWidth()) { panel = it }
                 }
             },
@@ -181,7 +181,7 @@ private fun PrepareTools(model: AppViewModel, settings: AppSettings, status: Liv
 }
 
 @Composable
-private fun PrepareNotices(model: AppViewModel, status: LiveStatus, device: DeviceState) {
+private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: LiveStatus, device: DeviceState) {
     val suggestion by model.controller.suggestion.collectAsStateWithLifecycle()
     val engine = status.engine
     when {
@@ -203,8 +203,7 @@ private fun PrepareNotices(model: AppViewModel, status: LiveStatus, device: Devi
         else -> {
             val target = suggestion?.config?.target
             val reasons = suggestion?.reasons.orEmpty()
-            val mine = model.settings.value?.quality
-            if (target != null && target != mine && reasons.any { it != SuggestionReason.USAGE }) {
+            if (target != null && target != settings.quality && reasons.any { it != SuggestionReason.USAGE }) {
                 val why = if (SuggestionReason.HEAT_HISTORY in reasons) "熱くなりにくい" else "途切れにくい"
                 NoticeBar(
                     "${why}${qualityText(target)}で始めます。",

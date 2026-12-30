@@ -5,12 +5,12 @@ import app.livecaster.core.scene.SceneCodec
 import app.livecaster.core.scene.SceneCollection
 import app.livecaster.core.scene.SceneFormatException
 import app.livecaster.core.scene.SceneStore
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.IOException
 
 enum class SceneUpdate { DONE, REJECTED, NOT_SAVED }
 
@@ -29,13 +29,12 @@ class SceneRepository(private val store: SceneStore) {
     /** 決まりに合わない変更（ウィジェットの枚数など）は捨てる。保存できなくても、配信には効かせる。 */
     suspend fun update(change: (SceneCollection) -> SceneCollection): SceneUpdate = mutex.withLock {
         loadLocked()
-        val next = change(current.value)
-        if (next == current.value) return@withLock SceneUpdate.DONE
-        try {
-            SceneCodec.validate(next)
+        val next = try {
+            change(current.value).also(SceneCodec::validate)
         } catch (_: SceneFormatException) {
             return@withLock SceneUpdate.REJECTED
         }
+        if (next == current.value) return@withLock SceneUpdate.DONE
         current.value = next
         try {
             store.save(next)

@@ -21,10 +21,21 @@
 | 1つのモジュールの試験だけ | `./gradlew :core:test`（`:stream:test`・`:fakeyt:test`・`:media:testDebugUnitTest`・`:app:testDebugUnitTest`） |
 | コメントの負荷試験（約16分。結果は `docs/results/chat-load.md`） | `./gradlew :fakeyt:chatLoad` |
 | lint | `./gradlew lintDebug` |
+| 画面写真を作る（縦・横・文字の拡大。`app/build/screenshots/`） | `./gradlew :app:testDebugUnitTest -Pscreenshots` |
 | APK を作る | `./gradlew assembleDebug`（`app/build/outputs/apk/debug/app-debug.apk`） |
 | つないだ端末・エミュレーターで E2E | `./gradlew connectedDebugAndroidTest` |
 
 共有の作業機では `--no-daemon --max-workers=2` を付けます。試験の名前が日本語なので、`LANG` が無い環境では先に `export LC_ALL=C.UTF-8` が要ります。
+
+### 版ごとに変わる接続先
+
+どれも秘密ではありませんが、値はリポジトリに置かず、`-P` か `~/.gradle/gradle.properties` で渡します。渡さなくてもビルドでき、その機能を出さない版になります。
+
+| 名前 | 渡さないとき | 渡すもの |
+|---|---|---|
+| `livecaster.googleSignIn` | ログインを出さず、配信キーで配信する | Google Cloud に、パッケージ名と署名で OAuth クライアントを登録してから `true` |
+| `livecaster.remoteConfigUrl` | 内蔵の既定値 | 遠隔設定の JSON の URL（https） |
+| `livecaster.feedbackUrl` | 端末の共有の画面を開く | 要望を受け取る URL（https） |
 
 ### GitHub Actions
 

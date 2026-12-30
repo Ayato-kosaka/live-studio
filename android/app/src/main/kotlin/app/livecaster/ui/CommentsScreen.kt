@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.remote.Feature
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.authorOrNull
 import app.livecaster.ui.icons.AppIcons
@@ -346,7 +347,7 @@ private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolea
             modifier = Modifier.fillMaxWidth(),
         )
         // 自分とモデレーターは止められない（YouTube の決まり）。
-        if (!author.isOwner && !author.isModerator) {
+        if (!author.isOwner && !author.isModerator && model.isOn(Feature.CHAT_MODERATION)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton("非表示", icon = AppIcons.VisibilityOff, modifier = Modifier.weight(1f), onClick = {
                     model.deleteComment(event)

@@ -76,6 +76,9 @@ data class LiveStatus(
     val micMuted: Boolean = false,
     val mutedByCall: Boolean = false,
     val micPeak: Float = 0f,
+
+    /** 選んだ曲を読めない（消された・許可が切れたなど）。 */
+    val bgmFailed: Boolean = false,
     val recording: RecordingState = RecordingState.Off,
     val startFailure: StartFailure? = null,
     /** 終えた直後の配信。まとめを開いたら [LiveController.recapShown] で消す。 */

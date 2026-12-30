@@ -63,20 +63,21 @@ import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.TextStyle
+import app.livecaster.core.scene.duplicateScene
+import app.livecaster.core.scene.removeScene
 import app.livecaster.scene.MAX_SCENE_NAME
 import app.livecaster.scene.activeFor
-import app.livecaster.scene.duplicated
+import app.livecaster.scene.newId
 import app.livecaster.scene.withScene
-import app.livecaster.scene.withoutScene
 import app.livecaster.store.AssetStore
 import app.livecaster.ui.icons.AppIcons
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 場面の一覧（F-06）。 */
 @Composable
@@ -112,7 +113,7 @@ fun ScenesScreen(model: AppViewModel) {
                         },
                         onEdit = { model.edit(scene.id) },
                         onRename = { naming = scene },
-                        onCopy = { model.changeScenes { it.duplicated(scene.id) } },
+                        onCopy = { model.changeScenes { it.duplicateScene(scene.id, newId(), "${scene.name} のコピー".take(MAX_SCENE_NAME)) } },
                         onDelete = { deleting = scene },
                         canDelete = scenes.scenes.size > 1,
                     )
@@ -132,7 +133,7 @@ fun ScenesScreen(model: AppViewModel) {
             body = "貼り付けたものも一緒に消えます。",
             confirm = "消す",
             // 使っていた場面を消したとき、いまの配信の向きの場面が残るようにする。
-            onConfirm = { model.changeScenes { all -> all.withoutScene(scene.id).activeFor(all.active.orientation) } },
+            onConfirm = { model.changeScenes { all -> all.removeScene(scene.id).activeFor(all.active.orientation) } },
             onDismiss = { deleting = null },
         )
     }

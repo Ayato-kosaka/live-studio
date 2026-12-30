@@ -4,14 +4,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
-import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.SceneCollection
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import app.livecaster.core.scene.usedAssetIds
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 場面に貼る画像と、通知の音の置き場。端末の写真を写して持つ（元が消えても配信の画面が欠けないように）。 */
 class AssetStore(
@@ -66,13 +66,7 @@ class AssetStore(
 
     /** どの場面からも使われていないものを消す。編集の途中に消さないよう、起動のときだけ呼ぶ。 */
     suspend fun removeUnused(scenes: SceneCollection) = withContext(io) {
-        val used = scenes.scenes.flatMap { it.layers }.flatMapTo(mutableSetOf()) { layer ->
-            when (layer) {
-                is Layer.Image -> listOf(layer.assetId)
-                is Layer.Alert -> listOfNotNull(layer.imageAssetId, layer.soundAssetId)
-                else -> emptyList()
-            }
-        }
+        val used = scenes.usedAssetIds()
         directory.listFiles()?.filter { it.name !in used }?.forEach { it.delete() }
     }
 

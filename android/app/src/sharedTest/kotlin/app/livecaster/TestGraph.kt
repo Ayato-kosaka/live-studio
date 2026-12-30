@@ -2,9 +2,9 @@ package app.livecaster
 
 import android.content.Context
 import android.content.Intent
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -13,9 +13,11 @@ import androidx.compose.ui.unit.Density
 import androidx.datastore.core.DataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import app.livecaster.auth.SignInSession
-import app.livecaster.core.Clock
 import app.livecaster.auth.SignInStep
+import app.livecaster.core.Clock
 import app.livecaster.core.profile.NetworkKind
+import app.livecaster.core.remote.Platform
+import app.livecaster.core.remote.RemoteContext
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
@@ -39,14 +41,14 @@ import app.livecaster.ui.AppRoot
 import app.livecaster.ui.AppViewModel
 import app.livecaster.ui.LiveCasterTheme
 import app.livecaster.ui.LocalPreview
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import javax.crypto.KeyGenerator
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class FakeDevice : DeviceMonitor {
     override val state = MutableStateFlow(
@@ -60,8 +62,6 @@ class FakeDevice : DeviceMonitor {
     override fun headroom(): Float? = null
 
     override fun processLoad() = ProcessLoad(40f, 180)
-
-    override fun freeBytes(directory: File) = 20_000_000_000
 }
 
 class FakeForeground : ForegroundHost {
@@ -98,6 +98,8 @@ class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN) : SignInSession {
     }
 }
 
+val REMOTE_CONTEXT = RemoteContext(Platform.ANDROID, "1.4.0", "TEST-1", 36)
+
 /** 仮の部品で組んだアプリ。通信・カメラ・Keystore を使わない。 */
 class TestApp(
     scope: CoroutineScope,
@@ -124,6 +126,7 @@ class TestApp(
         remote = RemoteConfigRepository(
             url = if (remoteJson == null) "" else "https://example.invalid/config.json",
             directory = directory,
+            context = REMOTE_CONTEXT,
             downloader = Downloader { _, _, _ -> Fetched.Fresh(remoteJson?.encodeToByteArray() ?: throw IOException(), null) },
             io = io,
         ),

@@ -2,14 +2,18 @@ package app.livecaster
 
 import android.app.Application
 import android.content.Context
+import android.os.Build
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import app.livecaster.auth.GoogleAuthSession
 import app.livecaster.auth.SignInSession
+import app.livecaster.core.remote.Platform
+import app.livecaster.core.remote.RemoteContext
 import app.livecaster.device.AndroidDeviceMonitor
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.feedback.FeedbackSender
+import app.livecaster.live.DefaultLiveParts
 import app.livecaster.live.ForegroundHost
 import app.livecaster.live.LiveController
 import app.livecaster.live.LiveParts
@@ -23,13 +27,13 @@ import app.livecaster.store.AssetStore
 import app.livecaster.store.OpenSessionStore
 import app.livecaster.store.RecapStore
 import app.livecaster.store.StreamKeyStore
-import kotlinx.coroutines.CoroutineScope
+import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** アプリに1つだけ作るもの。試験では中身を差し替えて組み立てる。 */
 class AppGraph(
@@ -59,7 +63,7 @@ class AppGraph(
         keys = keys,
         openSessions = OpenSessionStore(directory, io),
         recaps = recaps,
-        remote = remote.config,
+        fetchedRemote = remote.config,
         foreground = foreground,
         recordingDirectory = recordingDirectory,
         scope = scope,
@@ -75,7 +79,7 @@ class AppGraph(
             remote.loadSaved()
             while (true) {
                 remote.refresh()
-                // 長い配信の途中でも、不具合のある機能を切れるように。
+                // アプリを開いたままでも、次の配信には新しい設定を使う。
                 delay(REFRESH_REMOTE_MS)
             }
         }
@@ -95,7 +99,7 @@ class LiveCasterApp : Application() {
         val assets = AssetStore(this, File(filesDir, "assets"))
         AppGraph(
             context = this,
-            parts = createLiveParts(this, auth, assets, scope),
+            parts = DefaultLiveParts(this, auth, assets, directory),
             device = AndroidDeviceMonitor(this),
             auth = auth,
             settings = DataStoreFactory.create(
@@ -106,7 +110,11 @@ class LiveCasterApp : Application() {
             ),
             keys = StreamKeyStore(File(directory, "stream-key"), AndroidKeystoreKey("stream-key")),
             assets = assets,
-            remote = RemoteConfigRepository(BuildConfig.REMOTE_CONFIG_URL, directory),
+            remote = RemoteConfigRepository(
+                url = BuildConfig.REMOTE_CONFIG_URL,
+                directory = directory,
+                context = RemoteContext(Platform.ANDROID, BuildConfig.VERSION_NAME, Build.MODEL, Build.VERSION.SDK_INT),
+            ),
             feedback = FeedbackSender(BuildConfig.FEEDBACK_URL),
             foreground = ServiceForegroundHost(this),
             scope = scope,

@@ -30,7 +30,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.io.File
 
 /** 端末のいまの状態。機種により取れない値は null のまま。 */
 data class DeviceState(
@@ -63,7 +62,6 @@ interface DeviceMonitor {
     /** 前に呼んでからの平均。 */
     fun processLoad(): ProcessLoad
 
-    fun freeBytes(directory: File): Long
 }
 
 /** OS から受け取る版。アプリに1つだけ作り、プロセスが終わるまで外さない。 */
@@ -123,7 +121,6 @@ class AndroidDeviceMonitor(context: Context) : DeviceMonitor {
         return ProcessLoad(percent, memoryKb?.takeIf { it > 0 }?.let { it / 1024 })
     }
 
-    override fun freeBytes(directory: File): Long = directory.usableSpace
 
     private fun readBattery(intent: Intent) {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -185,7 +182,7 @@ class AndroidDeviceMonitor(context: Context) : DeviceMonitor {
     private fun onAudioMode(mode: Int) {
         val inCall = mode == AudioManager.MODE_IN_CALL ||
             mode == AudioManager.MODE_IN_COMMUNICATION ||
-            mode == AudioManager.MODE_CALL_SCREENING
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING)
         if (current.value.inCall != inCall) current.update { it.copy(inCall = inCall) }
     }
 
