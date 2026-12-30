@@ -76,7 +76,7 @@ object Accessories {
         if (side < 0) 1f else 0f, 0.75f, if (side < 0) 0f else 1f, 1f, 6, 1,
     ) { across, down ->
         val back = if (side < 0) 1 - across else across
-        floatArrayOf(side * (7.35f + 0.75f * back), 3.15f - 1.0f * back * back + (0.5f - down) * 1.6f, 3.5f - 8.0f * back)
+        floatArrayOf(side * (7.35f + 0.75f * back), 3.15f - 0.6f * back * back + (0.5f - down) * 1.6f, 3.5f - 5.2f * back)
     }
 
     /** 頭を囲む輪の前側。 */
