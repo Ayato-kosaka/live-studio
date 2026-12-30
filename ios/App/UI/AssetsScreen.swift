@@ -120,8 +120,10 @@ struct ImportButtons: View {
     var body: some View {
         HStack(spacing: 10) {
             if let filter {
+                // 絵札の中身は、画面のスレッドの外で作られうる。値を先に読んでおく。
+                let title = importing ? "取り込んでいます" : "写真から足す"
                 PhotosPicker(selection: $photos, maxSelectionCount: 20, matching: filter) {
-                    SecondaryLabel(title: importing ? "取り込んでいます" : "写真から足す", icon: "photo.badge.plus")
+                    SecondaryLabel(title: title, icon: "photo.badge.plus")
                 }
                 .buttonStyle(.plain)
             }

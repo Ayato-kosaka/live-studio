@@ -116,7 +116,7 @@ struct ScenesScreen: View {
 }
 
 /// 選んだものがあるあいだ出し、閉じたら空にする。
-func isPresented<Value>(_ item: Binding<Value?>) -> Binding<Bool> {
+func isPresented<Value: Sendable>(_ item: Binding<Value?>) -> Binding<Bool> {
     Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
 }
 
