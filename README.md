@@ -28,7 +28,7 @@
 | 端末なしの通しの試験だけ（画面の操作 → 配信枠 → 送信 → コメント → 固定 → 回線断 → 終了 → まとめ） | `./gradlew :app:testDebugUnitTest --tests '*StandOnJvm*'` |
 | 出荷用の APK を作って調べる | `./gradlew :app:assembleRelease && ../tools/release-check.sh`（いまはデバッグ用の鍵で署名） |
 | つないだ端末・エミュレーターの中だけの試験 | `./gradlew connectedDebugAndroidTest` |
-| エミュレーターの E2E を全部（通しの試験と、出荷用の版の起動まで） | `../tools/e2e.sh` |
+| エミュレーターの E2E を全部（通しの試験と、出荷用の版の起動まで） | `../tools/e2e.sh`（`RECORD=1` を付けると、通しの試験の画面を `app/build/outputs/e2e-video/` に録画） |
 
 共有の作業機では `--no-daemon --max-workers=2` を付けます。試験の名前が日本語なので、`LANG` が無い環境では先に `export LC_ALL=C.UTF-8` が要ります。
 
@@ -45,7 +45,7 @@
 
 ### GitHub Actions
 
-`.github/workflows/android.yml` が、PR と main で試験・lint・APK の作成を行います。エミュレーターの E2E（`tools/e2e.sh`）は main と手動の起動（Actions の画面の Run workflow）だけです。APK は実行結果の `app-debug` から取れます。
+`.github/workflows/android.yml` が、PR と main で試験・lint・APK の作成を行います。エミュレーターの E2E（`tools/e2e.sh`）は main と手動の起動（Actions の画面の Run workflow）だけで、API 29・35・36 の3つで回します。手動のときは、E2E だけ・版を選んで回せます。通しの試験の画面の録画は `e2e-video-<版>` です。APK は実行結果の `app-debug` から取れます。
 
 ## iOS
 
