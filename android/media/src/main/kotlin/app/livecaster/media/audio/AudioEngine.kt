@@ -10,6 +10,7 @@ import app.livecaster.core.scene.FeedSource
 import app.livecaster.media.AudioControls
 import app.livecaster.media.BgmSettings
 import app.livecaster.media.EngineFailure
+import app.livecaster.media.MicTap
 import app.livecaster.media.engine.Backoff
 import app.livecaster.media.engine.PtsGate
 import app.livecaster.media.input.FeedAudio
@@ -51,6 +52,9 @@ internal class AudioEngine(
 
     @Volatile
     var feeds = emptyMap<FeedSource, FeedAudio>()
+
+    @Volatile
+    var micTap: MicTap? = null
 
     @Volatile
     var micPeak = 0f
@@ -109,6 +113,7 @@ internal class AudioEngine(
         val slot = clock.place(startedAtNs)
         if (slot.drop) return
 
+        if (micOpen && !now.micMuted) micTap?.onMic(pcm)
         for (i in pcm.indices) block.mic[i] = pcm[i] / 32_768f
         val live = encoding != null
         // 配信の前に曲を進めない。頭から聞こえるように。

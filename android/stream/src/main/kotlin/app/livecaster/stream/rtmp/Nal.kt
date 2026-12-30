@@ -85,6 +85,9 @@ internal class SpsBits(nal: ByteArray, skipBytes: Int) {
         return (1 shl zeros) - 1 + bits(zeros)
     }
 
+    /** 符号つきの指数ゴロム符号。 */
+    fun se(): Int = ue().let { if (it % 2 == 0) -(it / 2) else it / 2 + 1 }
+
     private fun bit(): Int {
         require(at < data.size * 8) { "SPS が短い" }
         return ((data[at / 8].toInt() ushr (7 - at % 8)) and 1).also { at++ }

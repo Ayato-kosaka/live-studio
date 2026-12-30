@@ -57,6 +57,8 @@ class EncodedFrame(
     val ptsUs: Long,
     /** ここから復号を始められるか。音は常に true。 */
     val isKeyFrame: Boolean,
+    /** 復号する時刻。このアプリが作るものは [ptsUs] と同じ。外から届く映像では、B フレームのために早くなることがある。 */
+    val dtsUs: Long = ptsUs,
 ) {
     enum class Kind { VIDEO, AUDIO }
 

@@ -25,7 +25,8 @@ internal object ChunkStream {
     const val VIDEO = 6
 }
 
-internal class RtmpMessage(val type: Int, val payload: ByteArray)
+/** [timestampMs] は相手の時計。始まりの値に意味は無い。 */
+internal class RtmpMessage(val type: Int, val payload: ByteArray, val timestampMs: Long = 0)
 
 private const val EXTENDED = 0xFFFFFF
 private const val DEFAULT_CHUNK_SIZE = 128
@@ -63,9 +64,18 @@ internal class ChunkWriter(private val out: ByteSink) {
     }
 }
 
-/** 相手からのチャンクをメッセージに戻す。[onBytes] に読んだ量を知らせる（受け取りの返事に要る）。 */
-internal class ChunkReader(private val input: InputStream, private val onBytes: (Int) -> Unit = {}) {
+/**
+ * 相手からのチャンクをメッセージに戻す。[onBytes] に読んだ量を知らせる（受け取りの返事に要る）。
+ * [maxMessage] は、壊れた長さでメモリを取らされないための上限。配信のサーバーからは大きなものは来ない。
+ */
+internal class ChunkReader(
+    private val input: InputStream,
+    var maxMessage: Int = 1 shl 20,
+    private val onBytes: (Int) -> Unit = {},
+) {
     private class Stream {
+        var timestampMs = 0L
+        var deltaMs = 0L
         var length = 0
         var type = 0
         var extended = false
@@ -83,7 +93,7 @@ internal class ChunkReader(private val input: InputStream, private val onBytes: 
             when (message.type) {
                 MessageType.SET_CHUNK_SIZE -> {
                     val size = message.uint32()
-                    if (size !in 1..MAX_MESSAGE) throw ProtocolException("chunk-size")
+                    if (size !in 1..maxMessage) throw ProtocolException("chunk-size")
                     chunkSize = size.toInt()
                 }
                 MessageType.ABORT -> streams[message.uint32().toInt()]?.payload = null
@@ -105,26 +115,43 @@ internal class ChunkReader(private val input: InputStream, private val onBytes: 
             if (streams.size >= MAX_STREAMS) throw ProtocolException("chunk-streams")
             Stream().also { streams[id] = it }
         }
-        if (format <= 2) stream.extended = u24() == EXTENDED
+        var time = 0L
+        if (format <= 2) {
+            time = u24().toLong()
+            stream.extended = time == EXTENDED.toLong()
+        }
         if (format <= 1) {
             stream.length = u24()
             stream.type = u8()
-            if (stream.length > MAX_MESSAGE) throw ProtocolException("message-size")
+            if (stream.length > maxMessage) throw ProtocolException("message-size")
             stream.payload = null
         }
         if (format == 0) repeat(4) { u8() }
-        if (stream.extended) repeat(4) { u8() }
+        if (stream.extended) time = (u24().toLong() shl 8) or u8().toLong()
 
         val payload = stream.payload ?: ByteArray(stream.length).also {
             stream.payload = it
             stream.filled = 0
+            stream.advance(format, time)
         }
         val count = minOf(chunkSize, payload.size - stream.filled)
         readFully(payload, stream.filled, count)
         stream.filled += count
         if (stream.filled < payload.size) return null
         stream.payload = null
-        return RtmpMessage(stream.type, payload)
+        return RtmpMessage(stream.type, payload, stream.timestampMs)
+    }
+
+    /** 時刻を全部書いたチャンクの次に、時刻を省いて続ける送り手がある（librtmp）。同じ時刻という意味なので、差は 0 から始める。 */
+    private fun Stream.advance(format: Int, time: Long) {
+        when (format) {
+            0 -> {
+                timestampMs = time
+                deltaMs = 0
+            }
+            1, 2 -> deltaMs = time
+        }
+        timestampMs += deltaMs
     }
 
     private fun u8(): Int {
@@ -147,8 +174,6 @@ internal class ChunkReader(private val input: InputStream, private val onBytes: 
     }
 
     private companion object {
-        /** 配信では相手から大きなものは来ない。壊れた長さでメモリを取らされないための上限。 */
-        const val MAX_MESSAGE = 1 shl 20
         const val MAX_STREAMS = 64
     }
 }

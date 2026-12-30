@@ -22,6 +22,7 @@ import app.livecaster.media.EngineProblems
 import app.livecaster.media.EngineState
 import app.livecaster.media.EngineStats
 import app.livecaster.media.LiveEngine
+import app.livecaster.media.MicTap
 import app.livecaster.media.RecordingConfig
 import app.livecaster.media.RecordingState
 import app.livecaster.core.Clock
@@ -144,6 +145,13 @@ class FakeEngine(
 
     override fun setFeed(source: FeedSource, input: FeedInput?) {
         if (input == null) feeds -= source else feeds[source] = input
+    }
+
+    var micTap: MicTap? = null
+        private set
+
+    override fun setMicTap(tap: MicTap?) {
+        micTap = tap
     }
 
     override fun setEffects(effects: EffectSettings) {
