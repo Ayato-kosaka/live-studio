@@ -5,6 +5,7 @@ import app.livecaster.core.encoded.EncodedFrame
 import app.livecaster.core.encoded.EncodedFrame.Kind
 import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.youtube.Secret
+import app.livecaster.stream.DelayedPublisher
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.stream.PublishTarget
@@ -274,6 +275,54 @@ class RtmpDeliveryTest {
         assertEquals(0, stats.droppedAudioFrames)
         assertMonotonic(received)
         assertTrue(longestMs in 2_000..7_000, "送信待ちの最長 $longestMs")
+    }
+
+    @Test
+    fun 遅らせて送っても_中身は同じで_切れたら溜めた分の続きから送る() = runBlocking {
+        val port = freePort()
+        val check = receiver(port, "delay-check")
+        val publisher = DelayedPublisher(publisher(), clock, delayMs = 8_000, maxBytes = 50_000_000).owned()
+        publisher.onVideoFormat(h264.video)
+        publisher.onAudioFormat(h264.audio)
+        publisher.start(target(port), policy)
+        withTimeout(20_000) { publisher.state.first { it is PublishState.Live } }
+        check.kill()
+        val first = receiver(port, "delay-before")
+        val frames = (0L until 3).flatMap { h264.shifted(it * h264.durationMs) }
+        lateinit var second: Receiver
+        var step = 0
+        val startNs = System.nanoTime()
+        for (frame in frames) {
+            val aheadMs = frame.ptsUs / 1_000 - (System.nanoTime() - startNs) / 1_000_000
+            if (aheadMs > 0) Thread.sleep(aheadMs)
+            publisher.onFrame(frame)
+            if (step == 0 && frame.ptsUs > 12_000_000) {
+                step = 1
+                first.kill()
+            }
+            // つなぎ直しは 0.3・0.9・2.1・4.5 秒後。待ち受けを確かめる前につながれないように、あいだに立てる。
+            if (step == 1 && frame.ptsUs > 14_800_000) {
+                step = 2
+                second = receiver(port, "delay-after")
+            }
+        }
+        publisher.drain()
+        publisher.stop()
+
+        val before = Ffmpeg.probe(first.file)
+        val after = second.awaitEnd()
+        // 遅らせるときの時刻は、最初の絵が 0。
+        val originUs = frames.first { it.kind == Kind.VIDEO }.ptsUs
+        val sent = frames.filter { it.ptsUs >= originUs }.groupBy({ it.kind }, { (it.ptsUs - originUs) / 1_000 })
+        for (kind in Kind.entries) {
+            assertEquals(sent.getValue(kind).take(before.of(kind).size), before.of(kind).map { it.ptsMs }, "$kind は、最初の絵から")
+            val received = after.of(kind).map { it.ptsMs }
+            assertEquals(sent.getValue(kind).filter { it >= received.first() }, received, "$kind は、最後まで欠けない")
+        }
+        assertTrue(after.of(Kind.VIDEO).first().isKey)
+        // 受信側は落ちたときに書き出していない分があるので、時刻でおおよそを見る。撮っていた時刻（12秒）より、遅らせた分だけ前から続く。
+        assertTrue(after.of(Kind.VIDEO).first().ptsMs in 3_000..7_000, "${after.of(Kind.VIDEO).first().ptsMs}")
+        assertEquals("", Ffmpeg.decodeErrors(second.file))
     }
 
     @Test
