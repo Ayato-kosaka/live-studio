@@ -28,6 +28,8 @@ let package = Package(
             .product(name: "LiveCoreTesting", package: "LiveCore"),
             .product(name: "LiveStreamTesting", package: "LiveStream"),
         ]),
+        // Apple の枠組みに触る部品を、シミュレーターで動かす試験。Linux では中身が無い。
+        .testTarget(name: "LiveMediaTests", dependencies: ["LiveMedia", "LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream"]),
         // Compose.metal をそのまま CPU で動かして、合成の計算を試験する。
         .target(name: "ShaderHarness", path: "Tests/ShaderHarness", exclude: ["shim"], cxxSettings: [.headerSearchPath("shim")]),
         .testTarget(name: "ShaderTests", dependencies: ["ShaderHarness", "LiveMediaCore", "LiveCore"]),

@@ -50,7 +50,8 @@ xcodegen generate --spec ios/App/project.yml
 udid=$(xcrun simctl create "e2e $device" "$device")
 common=(-project ios/App/LiveCaster.xcodeproj -scheme LiveCaster -destination "platform=iOS Simulator,id=$udid" -derivedDataPath ios/App/build/DerivedData)
 run build xcodebuild build-for-testing "${common[@]}"
-run units xcodebuild test-without-building "${common[@]}" -resultBundlePath "$out/units.xcresult" -only-testing:LiveCasterTests
+run units xcodebuild test-without-building "${common[@]}" -resultBundlePath "$out/units.xcresult" \
+  -only-testing:LiveCasterTests -only-testing:LiveMediaTests
 
 # 時計と電波の表示をそろえ、画面写真を見比べられるようにする。
 xcrun simctl bootstatus "$udid" -b > /dev/null

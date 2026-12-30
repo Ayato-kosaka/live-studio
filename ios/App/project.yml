@@ -136,7 +136,10 @@ schemes:
       config: Debug
     test:
       config: Debug
-      targets: [LiveCasterTests, LiveCasterUITests]
+      targets:
+        - LiveCasterTests
+        - LiveCasterUITests
+        - package: LiveMedia/LiveMediaTests
       language: ja
       region: JP
     archive:
