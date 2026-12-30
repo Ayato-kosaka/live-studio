@@ -207,7 +207,10 @@ extension LiveController {
                     LiveStatistics(viewers: try await api.concurrentViewers(broadcastId: id), likes: nil)
                 }
                 notes?.insights.statistics(atEpochMs: parts.clock.epochMs(), viewers: now.viewers, likes: now.likes)
-                update { $0.viewers = now.viewers }
+                update {
+                    $0.viewers = now.viewers
+                    $0.likes = now.likes
+                }
             } catch let error as LiveApiError where error.kind == .quotaExceeded {
                 return
             } catch {}

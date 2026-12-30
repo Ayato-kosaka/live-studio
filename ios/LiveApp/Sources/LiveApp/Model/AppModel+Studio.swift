@@ -44,7 +44,7 @@ extension AppModel {
                 title: title, privacy: settings.privacy, madeForKids: madeForKids, atEpochMs: Int64(date.timeIntervalSince1970 * 1_000)
             )
             account.upcoming = (account.upcoming + [broadcast]).sorted { ($0.scheduledStartMs ?? 0) < ($1.scheduledStartMs ?? 0) }
-            say(problems.isEmpty ? "予約しました" : "予約しました。\(problems.map(\.label).joined(separator: "・"))は反映できませんでした")
+            say(problems.isEmpty ? "予約しました" : "予約しました。\(problems.map(\.label).joined(separator: "・"))を設定できませんでした")
             return true
         } catch {
             say(Self.accountProblem(error))
@@ -66,30 +66,31 @@ extension AppModel {
     public func insertAd() { Task { say(await services.controller.insertAd() ? "広告を入れました" : "広告を入れられませんでした") } }
 
     public func setAds(_ schedule: AdSchedule) {
-        Task { if await !services.controller.setAds(schedule) { say("変えられませんでした") } }
+        Task { if await !services.controller.setAds(schedule) { say("広告の間隔を変えられませんでした") } }
     }
 
     // MARK: 管理者（F-33）
 
     public func loadModerators() async {
         guard let studio, let chatId = status.broadcast?.liveChatId else { return }
-        do { moderators = try await studio.moderators(liveChatId: chatId) } catch { say("管理者を読めませんでした") }
+        do { moderators = try await studio.moderators(liveChatId: chatId) } catch { say("モデレーターを読めませんでした") }
     }
 
     public func addModerator(_ author: ChatAuthor) {
         guard let studio, let chatId = status.broadcast?.liveChatId else { return }
         Task {
-            guard let added = try? await studio.addModerator(liveChatId: chatId, channelId: author.channelId) else { return say("管理者にできませんでした") }
+            guard let added = try? await studio.addModerator(liveChatId: chatId, channelId: author.channelId) else { return say("モデレーターにできませんでした") }
             if moderators != nil { moderators = (moderators ?? []).filter { $0.id != added.id } + [added] }
-            say("\(author.displayName) を管理者にしました")
+            say("モデレーターにしました")
         }
     }
 
     public func removeModerator(_ moderator: Moderator) {
         guard let studio else { return }
         Task {
-            guard (try? await studio.removeModerator(id: moderator.id)) != nil else { return say("解除できませんでした") }
+            guard (try? await studio.removeModerator(id: moderator.id)) != nil else { return say("外せませんでした") }
             moderators?.removeAll { $0.id == moderator.id }
+            say("モデレーターから外しました")
         }
     }
 

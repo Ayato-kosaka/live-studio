@@ -75,12 +75,12 @@ extension ReactionKind {
         switch self {
         case .laugh: "笑い"
         case .surprise: "驚き"
-        case .love: "好き"
+        case .love: "大好き"
         case .sad: "悲しい"
         case .angry: "怒り"
         case .clap: "拍手"
-        case .cheer: "応援"
-        case .thanks: "ありがとう"
+        case .cheer: "お祝い"
+        case .thanks: "感謝"
         }
     }
 
@@ -102,10 +102,10 @@ extension ReactionKind {
 extension TextMotion {
     public var label: String {
         switch self {
-        case .none: "動かさない"
+        case .none: "なし"
         case .scroll: "流す"
         case .pulse: "明滅"
-        case .bounce: "揺らす"
+        case .bounce: "揺れる"
         }
     }
 }
@@ -138,7 +138,7 @@ extension AssetKind {
         case .image: "画像"
         case .animation: "動く画像"
         case .video: "動画"
-        case .audio: "曲・音"
+        case .audio: "音"
         }
     }
 
@@ -173,9 +173,10 @@ public struct RecapFact: Equatable, Sendable, Identifiable {
 }
 
 /// 測れなかったものは出さない（0 と見分けがつかなくなるため）。
-public func recapFacts(_ summary: SessionSummary) -> [RecapFact] {
+public func recapFacts(_ summary: SessionSummary, likes: Int64? = nil) -> [RecapFact] {
     var facts: [RecapFact] = []
     if let peak = summary.peakViewers { facts.append(RecapFact(label: "いちばん多いときの視聴", value: "\(countText(peak))人")) }
+    if let likes { facts.append(RecapFact(label: "高評価", value: countText(likes))) }
     if summary.chatReceived > 0 { facts.append(RecapFact(label: "コメント", value: "\(countText(summary.chatReceived))件")) }
     facts.append(RecapFact(label: "平均の送信", value: speedText(kbps: summary.averageKbps)))
     if summary.averageFps > 0 {
@@ -204,19 +205,28 @@ public func moneyText(_ total: MoneyTotal) -> String {
 
 public func latencyText(_ latency: Latency) -> String {
     switch latency {
-    case .normal: "画質を優先"
-    case .low: "短い"
-    case .ultraLow: "とても短い"
+    case .normal: "通常"
+    case .low: "低い"
+    case .ultraLow: "とても低い"
+    }
+}
+
+/// 遅延を短くするほど、見る人の側で止まりやすくなる。
+public func latencyNote(_ latency: Latency) -> String {
+    switch latency {
+    case .normal: "いちばん止まりにくい設定です。"
+    case .low: "コメントに早めに返せます。"
+    case .ultraLow: "ほぼその場で話せます。1080p までで、見る人の回線によっては止まりやすくなります。"
     }
 }
 
 public func adText(_ schedule: AdSchedule) -> String {
     switch schedule {
-    case .off: "自動では入れない"
-    case .every(let seconds): "\(seconds / 60)分ごと"
-    case .byYouTube: "YouTube にまかせる"
+    case .off: "入れない"
+    case .every(let seconds): "\(seconds / 60)分"
+    case .byYouTube: "おまかせ"
     }
 }
 
 /// 選べる広告の間隔（分）。
-public let adMinutes = [12, 30, 60]
+public let adMinutes = [6, 12, 18, 30, 60]

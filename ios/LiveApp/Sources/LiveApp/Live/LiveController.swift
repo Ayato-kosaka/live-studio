@@ -177,10 +177,7 @@ public actor LiveController {
                 engine.setEffects(effects)
             },
             follow([settings.state.changes], { $0.settings.value.stabilization }) { me, on in me.changeCamera { $0.stabilization = on } },
-            follow([settings.state.changes], { $0.settings.value.standbyText }) { _, text in
-                let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                engine.setStandby(.message(text.isEmpty ? AppSettings.defaultStandbyText : text))
-            },
+            follow([settings.state.changes], { $0.settings.value.standbyImageId }) { _, id in engine.setStandby(id.map { .asset($0) } ?? .standard) },
             follow([settings.state.changes, remote.changes], { me in
                 me.settings.value.externalCamera && me.remote.value.isOn(.externalCamera) ? me.keys.externalCameraKey() : nil
             }) { engine.setExternalCamera($1) },
@@ -637,7 +634,7 @@ public actor LiveController {
             $0.sentKbps = 0
             $0.micMuted = false
             $0.camera.off = false
-            $0.opening = false
+            $0.openingEndsAtMs = nil
             $0.startedLowered = false
             $0.setupProblems = []
             $0.ads = nil
@@ -931,7 +928,8 @@ public actor LiveController {
         guard remote.value.isOn(.playlist), let opening = scenes.value.opening,
               scenes.value.scenes.contains(where: { $0.id == opening.sceneId })
         else { return }
-        update { $0.opening = true }
+        let end = parts.clock.monotonicMs() + opening.durationMs
+        update { $0.openingEndsAtMs = end }
         openingJob = spawn { [self] in
             guard (try? await parts.clock.sleep(ms: opening.durationMs)) != nil else { return }
             await skipOpening()
@@ -942,7 +940,7 @@ public actor LiveController {
     public func skipOpening() {
         openingJob?.cancel()
         openingJob = nil
-        update { $0.opening = false }
+        update { $0.openingEndsAtMs = nil }
     }
 
     func usedEffects() -> EffectSettings { trialEffects ?? shownEffects }

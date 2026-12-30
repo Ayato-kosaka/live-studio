@@ -17,6 +17,8 @@ public enum Screen: Hashable, Sendable {
     case moderators
     case reservations
     case setup
+    case externalCamera
+    case screenShare
     case recap(String)
     case licenses
 }

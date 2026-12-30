@@ -17,12 +17,20 @@ public struct ScreenNotice: Equatable, Sendable {
         case dismissProblem
         case dismissLowered
         case dismissSetup
+        case showCamera
+        case skipOpening
+        case openExternalCamera
+        case openScreenShare
 
         public var label: String {
             switch self {
             case .retryPreview: "もう一度"
             case .useOwnSettings: "設定どおりにする"
             case .end: "終える"
+            case .showCamera: "戻す"
+            case .skipOpening: "本編へ"
+            case .openExternalCamera: "見る"
+            case .openScreenShare: "映す"
             case .dismissProblem, .dismissLowered, .dismissSetup: "閉じる"
             }
         }
@@ -35,6 +43,16 @@ public struct ScreenNotice: Equatable, Sendable {
     public var action: Action?
     /// 起きてからの時間を後ろに足す。単調時計。
     public var sinceMs: Int64?
+    /// この時刻までの残りを後ろに足す。単調時計。
+    public var untilMs: Int64?
+
+    static let hiddenCamera = ScreenNotice(text: "カメラを隠しています。", tone: .info, icon: "video.slash.fill", action: .showCamera)
+
+    /// 時間を足した文。
+    public func text(atMs nowMs: Int64) -> String {
+        guard let time = sinceMs.map({ nowMs - $0 }) ?? untilMs.map({ $0 - nowMs }) else { return text }
+        return "\(text)　\(clockText(ms: max(time, 0)))"
+    }
 }
 
 /// 準備の画面の知らせ。いちばん先に直すこと1つだけ。
@@ -42,6 +60,7 @@ public func prepareNotice(status: LiveStatus, device: DeviceState, settings: App
     if case .failed(let cause) = status.engine {
         return ScreenNotice(text: cause.text, tone: .danger, action: .retryPreview)
     }
+    if status.camera.off { return .hiddenCamera }
     if status.problems.contains(.cameraBusy) { return ScreenNotice(text: "ほかのアプリがカメラを使っています。") }
     if !device.online { return ScreenNotice(text: "回線がつながっていません。", icon: "wifi.slash") }
     if let percent = device.batteryPercent, percent < 20, device.charging != true {
@@ -66,7 +85,9 @@ extension EngineFailure {
 }
 
 /// 配信中の知らせ。いちばん先に知らせることから2つまで。
-public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConnection?) -> [ScreenNotice] {
+public func liveNotices(
+    status: LiveStatus, device: DeviceState, chat: ChatConnection?, scene: Scene? = nil, externalCamera: ExternalCameraState = .off
+) -> [ScreenNotice] {
     guard status.stage == .live else { return [] }
     var notices: [ScreenNotice] = []
     if let broadcast = status.broadcast?.status, broadcast == .complete || broadcast == .revoked {
@@ -84,8 +105,18 @@ public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConne
             text: device.online ? "YouTube につなぎ直しています" : "圏外です。戻ったら自動でつなぎます", tone: .danger, icon: "wifi.slash", sinceMs: lost
         ))
     }
-    if status.problems.contains(.cameraBusy) || status.problems.contains(.camera) {
+    if let end = status.openingEndsAtMs {
+        notices.append(ScreenNotice(text: "オープニングを流しています", tone: .info, icon: "play.circle", action: .skipOpening, untilMs: end))
+    }
+    if status.camera.off {
+        notices.append(.hiddenCamera)
+    } else if status.problems.contains(.cameraBusy) || status.problems.contains(.camera) {
         notices.append(ScreenNotice(text: "ほかのアプリがカメラを使っています。閉じると映像が戻ります。", icon: "video.slash.fill"))
+    }
+    if status.problems.contains(.feed), scene?.shows(.externalCamera) == true, case .waiting = externalCamera {
+        notices.append(ScreenNotice(text: "外部カメラの映像が届いていません。", icon: "video.slash.fill", action: .openExternalCamera))
+    } else if status.problems.contains(.feed), scene?.shows(.screen) == true {
+        notices.append(ScreenNotice(text: "画面はまだ映っていません。", tone: .info, icon: "iphone", action: .openScreenShare))
     }
     if status.mutedByCall, !status.micMuted {
         notices.append(ScreenNotice(text: "通話中なので、マイクを切っています。", icon: "phone.fill"))
@@ -106,7 +137,7 @@ public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConne
         }
     }
     if !status.setupProblems.isEmpty {
-        notices.append(ScreenNotice(text: "\(status.setupProblems.map(\.label).joined(separator: "・"))を反映できませんでした。", action: .dismissSetup))
+        notices.append(ScreenNotice(text: "\(status.setupProblems.map(\.label).joined(separator: "・"))を設定できませんでした。", action: .dismissSetup))
     }
     if status.startedLowered {
         notices.append(ScreenNotice(text: "選んだ画質を使えないので、下げて始めました。", action: .dismissLowered))
@@ -116,7 +147,7 @@ public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConne
     case .authRequired: notices.append(ScreenNotice(text: "コメントを読めません。配信のあとにログインし直してください。", icon: "text.bubble"))
     default: break
     }
-    if status.bgmFailed { notices.append(ScreenNotice(text: "BGM の曲を開けません。「ほか」から選び直してください。", icon: "music.note")) }
+    if status.bgmFailed { notices.append(ScreenNotice(text: "BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon: "music.note")) }
     if status.captions == .unavailable { notices.append(ScreenNotice(text: "字幕を出せません。声は配信に入っています。", icon: "captions.bubble")) }
     if status.apiProblem { notices.append(ScreenNotice(text: "YouTube に反映できませんでした。", action: .dismissProblem)) }
     if let percent = device.batteryPercent, percent <= 10, device.charging != true {

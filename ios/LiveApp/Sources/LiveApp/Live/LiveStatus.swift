@@ -42,7 +42,7 @@ public enum SetupPart: Sendable, CaseIterable {
     public var label: String {
         switch self {
         case .playback: "遅延と巻き戻し"
-        case .details: "説明とカテゴリ"
+        case .details: "カテゴリ"
         case .thumbnail: "サムネイル"
         }
     }
@@ -71,6 +71,8 @@ public struct LiveStatus: Equatable, Sendable {
     /// ログインせずに読んでいる、公開の配信（F-35）。
     public var publicLive: PublicLive?
     public var viewers: Int64?
+    /// 高評価の数。非公開なら nil。
+    public var likes: Int64?
     public var sentKbps = 0
     public var camera = CameraControls()
     /// 利用者が消音にしている。通話で切れているときは `mutedByCall`。
@@ -81,8 +83,8 @@ public struct LiveStatus: Equatable, Sendable {
     public var bgmFailed = false
     public var recording = RecordingState.off
     public var captions = CaptionState.off
-    /// オープニングを流している（F-22）。
-    public var opening = false
+    /// オープニング（F-22）を終えて本編に移る時刻。流していなければ nil。
+    public var openingEndsAtMs: Int64?
     /// 選んだ画質では始められず、下げて始めた（F-27）。
     public var startedLowered = false
     public var startFailure: StartFailure?
@@ -100,6 +102,8 @@ public struct LiveStatus: Equatable, Sendable {
     public init() {}
 
     public var isOnAir: Bool { stage != .preparing }
+
+    public var opening: Bool { openingEndsAtMs != nil }
 
     public var isRecording: Bool { if case .on = recording { true } else { false } }
 }

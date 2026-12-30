@@ -188,6 +188,7 @@ extension AppModel {
         var users = scenes.scenes.filter { SceneCollection(activeSceneId: $0.id, scenes: [$0]).usedAssetIds.contains(id) }.map { "「\($0.name)」" }
         if settings.bgm?.assetIds.contains(id) == true { users.append("BGM") }
         if settings.thumbnailAssetId == id { users.append("サムネイル") }
+        if settings.standbyImageId == id { users.append("カメラを隠しているあいだの絵") }
         return users
     }
 
@@ -196,6 +197,7 @@ extension AppModel {
             // 使っているところから先に外す。残すと、開けない素材を探し続ける。
             await save { settings in
                 if settings.thumbnailAssetId == id { settings.thumbnailAssetId = nil }
+                if settings.standbyImageId == id { settings.standbyImageId = nil }
                 settings.bgm?.assetIds.removeAll { $0 == id }
                 if settings.bgm?.assetIds.isEmpty == true { settings.bgm = nil }
             }

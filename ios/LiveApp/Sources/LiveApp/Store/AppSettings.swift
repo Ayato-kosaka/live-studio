@@ -75,8 +75,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// 使うマイク。nil か、抜けていれば端末に任せる。
     public var microphoneId: String?
     public var noiseReduction = false
-    /// カメラを止めているあいだと、アプリを離れているあいだに出す言葉。
-    public var standbyText = AppSettings.defaultStandbyText
+    /// カメラを隠しているあいだと、アプリを離れているあいだに出す絵。nil なら `standbyText`。
+    public var standbyImageId: String?
+    /// 手元の映りを、空いているところいっぱいに広げる。配信に出る絵は変わらない。
+    public var fillPreview = false
     public var autoRecord = false
     public var recordSplitMinutes = 15
     public var showComments = true
@@ -92,7 +94,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// 外部カメラ（F-17）を待ち受ける。
     public var externalCamera = false
 
-    public static let defaultStandbyText = "しばらくお待ちください"
+    public static let standbyText = "しばらくお待ちください"
 
     public init() {}
 
@@ -113,7 +115,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         mix = try c.value(.mix, or: Mix())
         microphoneId = try c.decodeIfPresent(String.self, forKey: .microphoneId)
         noiseReduction = try c.value(.noiseReduction, or: false)
-        standbyText = try c.value(.standbyText, or: Self.defaultStandbyText)
+        standbyImageId = try c.decodeIfPresent(String.self, forKey: .standbyImageId)
+        fillPreview = try c.value(.fillPreview, or: false)
         autoRecord = try c.value(.autoRecord, or: false)
         recordSplitMinutes = max(try c.value(.recordSplitMinutes, or: 15), 1)
         showComments = try c.value(.showComments, or: true)

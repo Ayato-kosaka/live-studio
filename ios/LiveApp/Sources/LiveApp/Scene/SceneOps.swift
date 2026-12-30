@@ -15,6 +15,11 @@ extension Scene {
     public var comments: Layer.Comments? { first { if case .comments(let layer) = $0 { layer } else { nil } } }
     public var drawing: Layer.Drawing? { first { if case .drawing(let layer) = $0 { layer } else { nil } } }
 
+    /// `source` の映像を出しているか。
+    public func shows(_ source: FeedSource) -> Bool {
+        layers.contains { if case .feed(let feed) = $0 { feed.visible && feed.source == source } else { false } }
+    }
+
     func first<Found>(_ pick: (Layer) -> Found?) -> Found? { layers.lazy.compactMap(pick).first }
 
     /// カメラの前後を決める。
@@ -123,8 +128,8 @@ extension Layer {
         case .alert: "投げ銭の通知"
         case .widget: "ウィジェット"
         case .feed(let layer): layer.source == .externalCamera ? "外部カメラ" : "この端末の画面"
-        case .playlist: "動画"
-        case .qr: "QR コード"
+        case .playlist: "動画・曲"
+        case .qr: "QRコード"
         case .comments: "コメント"
         case .captions: "字幕"
         case .drawing: "お絵描き"
