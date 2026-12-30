@@ -1,6 +1,7 @@
 # 配信アプリ（YouTube Live 専用・Android / iOS）
 
 仕様は [`docs/spec.md`](docs/spec.md)、構成は [`docs/architecture.md`](docs/architecture.md)、共有の試験データの決まりは [`testdata/README.md`](testdata/README.md)。
+審査と公開の書類（ポリシー・ストアの申告・手順）は [`docs/store/`](docs/store/README.md)。
 機能ごとの実装の場所・試験・状態は [`docs/traceability.md`](docs/traceability.md)、APK の大きさと権限は [`docs/results/build.md`](docs/results/build.md)。
 
 ## Android
