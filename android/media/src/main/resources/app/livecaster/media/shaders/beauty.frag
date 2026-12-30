@@ -1,11 +1,7 @@
 // 美肌の下ごしらえ。縮めた解像度で1回だけ通し、境界を残すぼかしを rgb に、肌らしさを a に書く。
 // 顔の検出に頼らない。肌らしさも境界の重みも、しきい値で切らず連続の重みにする（切ると境目が見え、ちらつく）。
 precision mediump float;
-#if EXTERNAL
-uniform samplerExternalOES uSource;
-#else
 uniform sampler2D uSource;
-#endif
 // 出力の1画素ぶんの動きを、元の絵の座標に直したもの。回転・反転を含む。
 uniform highp vec2 uStepX;
 uniform highp vec2 uStepY;

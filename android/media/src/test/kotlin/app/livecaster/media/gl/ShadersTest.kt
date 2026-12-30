@@ -25,4 +25,15 @@ class ShadersTest {
         val output = process.inputStream.bufferedReader().readText()
         assertEquals(0, process.waitFor(), output)
     }
+
+    /**
+     * エミュレーターの GPU ドライバーは、`#if` を見ずに文字だけで外部テクスチャの名前を探す。ふつうの絵を読むシェーダーに
+     * その字があると、プレビューと配信に、合成した絵ではなくカメラの絵がそのまま出る。
+     */
+    @Test
+    fun 外部テクスチャの字は使うシェーダーにだけある() {
+        for (external in listOf(true, false)) for (key in Shaders.allKeys(external)) {
+            assertEquals(key.external, "samplerExternalOES" in Shaders.fragment(key), "$key")
+        }
+    }
 }

@@ -117,6 +117,9 @@ internal class WebWidget(
             }
             val view = WebView(this.context).apply {
                 setBackgroundColor(Color.TRANSPARENT)
+                // WebView には、仮想の画面ではなく端末の画面の細かさで拡大する版がある。そのままだとページが数倍に
+                // 拡大されて端が切れるので、ページの1画素を絵の1画素に固定する。
+                setInitialScale(100)
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 webViewClient = Client()

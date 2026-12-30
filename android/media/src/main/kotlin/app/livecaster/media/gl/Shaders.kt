@@ -50,14 +50,17 @@ internal object Shaders {
     private fun assemble(body: String, external: Boolean, defines: Map<String, Int>): String = buildString {
         append("#version 300 es\n")
         if (external) append("#extension GL_OES_EGL_image_external_essl3 : require\n")
-        append("#define EXTERNAL ${external.toInt()}\n")
         defines.forEach { (name, value) -> append("#define $name $value\n") }
-        append(body)
+        // 読む絵の種類は `#if` で切り替えず、文字のまま差し替える。エミュレーターの GPU ドライバーは `#if` を見ずに
+        // samplerExternalOES を探すので、ふつうの絵を読むシェーダーに書いてあるだけで、カメラの絵を読んでしまう。
+        append(if (external) body.replace(SOURCE_2D, SOURCE_EXTERNAL) else body)
     }
 
     private fun read(name: String): String =
         checkNotNull(Shaders::class.java.getResourceAsStream("/app/livecaster/media/shaders/$name")) { "シェーダーが無い: $name" }
             .use { it.readBytes().decodeToString() }
 
+    private const val SOURCE_2D = "uniform sampler2D uSource;"
+    private const val SOURCE_EXTERNAL = "uniform samplerExternalOES uSource;"
     private val BOOLEANS = listOf(false, true)
 }

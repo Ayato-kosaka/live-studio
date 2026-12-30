@@ -1,10 +1,6 @@
 // カメラの1枚。要らない計算は、組み立てるときに丸ごと外す（BEAUTY・COLOR・ROUNDED）。
 precision mediump float;
-#if EXTERNAL
-uniform samplerExternalOES uSource;
-#else
 uniform sampler2D uSource;
-#endif
 uniform float uOpacity;
 #if BEAUTY
 uniform sampler2D uSmooth;
