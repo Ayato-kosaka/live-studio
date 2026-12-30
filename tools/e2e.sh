@@ -93,7 +93,8 @@ whole_way() {
 }
 
 release_starts() {
-  gradle :app:assembleRelease || return 1
+  # 出荷用の版にはスマートフォンの CPU の分しか入っていない。エミュレーターでは、その CPU の分を足す（スマートフォンでは何も増えない）。
+  gradle :app:assembleRelease "-PextraAbi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" || return 1
   adb install -r app/build/outputs/apk/release/app-release.apk || return 1
   timeout 60 adb logcat -d > "$logs/logcat-tests.txt" || true
   adb logcat -c

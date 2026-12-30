@@ -46,8 +46,10 @@ android {
             // 出荷する中身（R8 済み）を端末で確かめるための署名。ストアに出す版の鍵はリポジトリに置かず、公開の手順で付ける。
             signingConfig = signingConfigs.getByName("debug")
             // 顔の推論の部品は CPU の種類ごとに要る。スマートフォンに無い x86 の分で、配るファイルを太らせない。
+            // エミュレーターで出荷用の版を起動するときだけ、その CPU の分を足す（`tools/e2e.sh` が `-PextraAbi=x86_64` を渡す）。
+            val extraAbi = listOfNotNull(providers.gradleProperty("extraAbi").orNull)
             //noinspection ChromeOsAbiSupport
-            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + extraAbi }
         }
     }
     buildFeatures {
