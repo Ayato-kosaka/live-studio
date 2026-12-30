@@ -7,8 +7,10 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.display.VirtualDisplayConfig
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -73,7 +75,7 @@ internal class WebWidget(
             if (closed || !surface.isValid) return@post
             fps = maxFps
             display = try {
-                createDisplay()
+                createDisplay(maxFps)
             } catch (e: RuntimeException) {
                 Log.w(TAG, "ウィジェットの画面を作れない", e)
                 return@post
@@ -82,14 +84,20 @@ internal class WebWidget(
         }
     }
 
-    /**
-     * 仮想の画面の側では間引かない（setRequestedRefreshRate を使わない）。Android 14〜16 の合成の側は、間引く拍に
-     * 届いた描き直しを、後で描かずに捨てる。1回だけの変化（通知が消えたところなど）が、配信に出ないままになる。
-     */
-    private fun createDisplay(): VirtualDisplay? {
+    private fun createDisplay(maxFps: Int): VirtualDisplay? {
+        val manager = context.getSystemService(DisplayManager::class.java)
         val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-        return context.getSystemService(DisplayManager::class.java)
-            .createVirtualDisplay(NAME, page.width, page.height, DENSITY, surface, flags)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // ページが毎秒60回動いても、仮想の画面の側で間引く。受け取ってから捨てるより熱が少ない。
+            val config = VirtualDisplayConfig.Builder(NAME, page.width, page.height, DENSITY)
+                .setSurface(surface)
+                .setFlags(flags)
+                .setRequestedRefreshRate(maxOf(1, maxFps).toFloat())
+                .build()
+            manager.createVirtualDisplay(config)
+        } else {
+            manager.createVirtualDisplay(NAME, page.width, page.height, DENSITY, surface, flags)
+        }
     }
 
     private fun openPage() {
