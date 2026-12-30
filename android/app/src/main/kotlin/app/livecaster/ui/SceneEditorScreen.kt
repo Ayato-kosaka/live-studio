@@ -348,7 +348,7 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene, onDr
                 }
             }
         }
-        if (model.capabilities.frontAndBackTogether && remote.isOn(Feature.DUAL_CAMERA) && scene.pip == null) {
+        if (model.capabilities.hasFrontAndBack && remote.isOn(Feature.DUAL_CAMERA) && scene.pip == null) {
             AddButton(AppIcons.PictureInPictureAlt, "もう1つのカメラ") { draft.change { it.withPip(true) } }
         }
         val captions by model.graph.captions.state.collectAsStateWithLifecycle()

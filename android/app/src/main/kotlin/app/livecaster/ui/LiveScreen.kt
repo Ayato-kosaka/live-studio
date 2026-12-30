@@ -134,6 +134,8 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
                         val strokes = model.controller.status.value.drawing
                         if (strokes.canAdd(stroke)) model.controller.setDrawing(strokes + stroke) else model.say("これ以上は描けません。いくつか消してください")
                     }, Modifier.fillMaxSize())
+                } else if (live) {
+                    InsetOver(model, status)
                 }
             },
             overlay = overlay@{ sideways ->
@@ -421,7 +423,8 @@ private fun LiveControls(model: AppViewModel, status: LiveStatus, sideways: Bool
 /** 倍率を1回で選ぶ。細かくは映像を2本の指で広げる。 */
 @Composable
 private fun ZoomSteps(camera: CameraCapabilities, zoom: Float, onZoom: (Float) -> Unit, modifier: Modifier) {
-    val steps = listOf(0.5f, 1f, 2f, 4f).filter { it in camera.minZoom..camera.maxZoom }
+    // 1倍より広いところは、カメラごとに違う。いちばん広いところを出す。
+    val steps = listOfNotNull(camera.minZoom.takeIf { it < 0.95f }) + listOf(1f, 2f, 4f).filter { it <= camera.maxZoom }
     if (steps.size < 2) return
     val nearest = steps.lastOrNull { zoom >= it - 0.05f } ?: steps.first()
     Column(modifier.clip(CircleShape).background(Palette.Scrim).padding(3.dp)) {

@@ -224,15 +224,28 @@ fun ScenePanel(model: AppViewModel, onClose: () -> Unit) {
             }
         }
         if (model.isOn(Feature.DUAL_CAMERA)) {
-            val together = model.capabilities.frontAndBackTogether
+            val available = model.capabilities.hasFrontAndBack
+            val pip = scenes.active.pip?.takeIf { available && it.visible }
             SwitchRow(
-                "前後のカメラを同時に映す",
-                checked = together && scenes.active.pip?.visible == true,
+                "もう1つのカメラを小窓で映す",
+                checked = pip != null,
                 onChange = { on -> model.changeScenes { it.withScene(it.active.withPip(on)) } },
-                enabled = together,
-                description = if (together) null else "この端末では使えません。「切替」で前と後ろを入れ替えられます",
+                enabled = available,
+                description = if (available) null else "この端末には、カメラが1つしかありません",
                 horizontalPadding = 0.dp,
             )
+            if (pip != null) {
+                val status by model.controller.status.collectAsStateWithLifecycle()
+                InsetSettings(
+                    pip,
+                    scenes.active.orientation,
+                    status.inset,
+                    nowMs = model.graph.parts.clock.monotonicMs(),
+                    onMove = model.controller::showPip,
+                    onChange = { next -> model.controller.changePip { next } },
+                    onRefresh = model.controller::refreshInset,
+                )
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SecondaryButton("編集", icon = AppIcons.Edit, modifier = Modifier.weight(1f), onClick = {

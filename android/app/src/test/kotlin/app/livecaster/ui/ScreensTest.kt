@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -50,9 +51,11 @@ import app.livecaster.core.metrics.SessionHeader
 import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.profile.NetworkKind
+import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Opening
+import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.Stroke
 import app.livecaster.core.scene.TextMotion
@@ -74,7 +77,13 @@ import app.livecaster.live.Stage
 import app.livecaster.live.StartRequest
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineProblems
+import app.livecaster.media.InsetMode
+import app.livecaster.media.InsetState
 import app.livecaster.media.MicDevice
+import app.livecaster.media.PhotoReason
+import app.livecaster.scene.PipShape
+import app.livecaster.scene.shape
+import app.livecaster.scene.withPip
 import app.livecaster.scene.withScene
 import app.livecaster.showApp
 import app.livecaster.store.BgmChoice
@@ -283,10 +292,72 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     @Test
     fun oneCameraAtATime() {
         val (app, _) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
-        app.parts.engine.capabilities = app.parts.engine.capabilities.copy(frontAndBackTogether = false)
+        app.parts.engine.capabilities = app.parts.engine.capabilities.let { it.copy(cameras = it.cameras.take(1)) }
         press("場面")
         shot("36-one-camera")
-        rule.onNodeWithText("この端末では使えません", substring = true).assertExists()
+        rule.onNodeWithText("カメラが1つしかありません", substring = true).assertExists()
+    }
+
+    /** OS が前後同時に対応と言わない端末でも、小窓を置ける。写真のときは、理由と撮り直しを出す。 */
+    @Test
+    fun insetAsPhoto() {
+        val (app, _) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        app.parts.engine.capabilities = app.parts.engine.capabilities.copy(frontAndBackTogether = false)
+        press("場面")
+        rule.onNodeWithText("もう1つのカメラを小窓で映す").performClick()
+        rule.waitForIdle()
+        app.parts.engine.inset.value = InsetState(InsetMode.PHOTO, PhotoReason.WIDE, photoAtMs = app.parts.clock.monotonicMs(), shotMs = 1_380)
+        rule.waitForIdle()
+        shot("36b-inset")
+        rule.onNodeWithText("1xに戻すと動きます", substring = true).assertExists()
+        rule.onNodeWithText("約1.4秒", substring = true).performClick()
+        assertEquals(1, app.parts.engine.insetRefreshes)
+        rule.onNodeWithText("丸").performClick()
+        rule.waitForIdle()
+        val pip = app.parts.engine.scene!!.layers.filterIsInstance<Layer.CameraPip>().single()
+        assertEquals(PipShape.ROUND, pip.shape(Orientation.PORTRAIT))
+    }
+
+    /** 準備では軽く押すと入れ替え、引くと動く。 */
+    @Test
+    fun insetByFinger() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        model.changeScenes { it.withScene(it.active.withPip(true)) }
+        rule.waitForIdle()
+        fun pip() = app.parts.engine.scene!!.layers.filterIsInstance<Layer.CameraPip>().single()
+        fun facing() = app.parts.engine.scene!!.layers.filterIsInstance<Layer.Camera>().single().facing
+        val before = pip().frame
+        rule.onNodeWithContentDescription("前のカメラの小窓").performTouchInput { click() }
+        rule.waitForIdle()
+        assertEquals(CameraFacing.FRONT, facing())
+        assertEquals(before, pip().frame)
+        rule.onNodeWithContentDescription("後ろのカメラの小窓").performTouchInput { swipe(center, center + Offset(-400f, 300f), 300) }
+        rule.waitForIdle()
+        assertEquals(CameraFacing.FRONT, facing())
+        assertTrue(pip().frame.x < before.x && pip().frame.y > before.y)
+        assertEquals(before.width, pip().frame.width, 0.001f)
+    }
+
+    /** 配信中は、引いただけでは動かず、押し続けてから動く。 */
+    @Test
+    fun insetByFingerWhileLive() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        model.changeScenes { it.withScene(it.active.withPip(true)) }
+        app.controllerStart()
+        rule.waitForIdle()
+        fun pip() = app.parts.engine.scene!!.layers.filterIsInstance<Layer.CameraPip>().single()
+        val before = pip().frame
+        rule.onNodeWithContentDescription("前のカメラの小窓").performTouchInput { swipe(center, center + Offset(-300f, 200f), 300) }
+        rule.waitForIdle()
+        assertEquals(before, pip().frame)
+        rule.onNodeWithContentDescription("前のカメラの小窓").performTouchInput {
+            down(center)
+            advanceEventTime(700)
+            moveBy(Offset(-300f, 200f))
+            up()
+        }
+        rule.waitForIdle()
+        assertTrue(pip().frame.x < before.x && pip().frame.y > before.y)
     }
 
     @Test

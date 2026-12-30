@@ -29,6 +29,8 @@ data class StageNow(
     val cameraOff: Boolean = false,
     /** 映像の上に、指で描いた線（F-23）。 */
     val drawing: List<Stroke> = emptyList(),
+    /** 指で動かしている途中の小窓。離したら場面に書く。 */
+    val pipFrame: Frame? = null,
 )
 
 /** 映像に渡す場面。端末・遠隔設定で使えないものを外し、[now] を重ねる。 */
@@ -40,6 +42,7 @@ fun SceneCollection.shown(now: StageNow, standbyImageId: String?, config: Remote
                 !layer.isAllowed(config, capabilities) -> Unit
                 now.cameraOff && layer is Layer.Camera -> add(standby(layer, standbyImageId))
                 now.cameraOff && layer is Layer.CameraPip -> Unit
+                now.pipFrame != null && layer is Layer.CameraPip -> add(layer.copy(frame = now.pipFrame))
                 layer is Layer.Text && !config.isOn(Feature.MOTION) -> add(layer.copy(motion = TextMotion.NONE))
                 else -> add(layer)
             }
@@ -60,7 +63,7 @@ private fun Layer.isAllowed(config: RemoteConfig, capabilities: EngineCapabiliti
     is Layer.Playlist -> config.isOn(Feature.PLAYLIST)
     is Layer.Comments -> config.isOn(Feature.COMMENT_OVERLAY)
     is Layer.Captions -> config.isOn(Feature.CAPTIONS)
-    is Layer.CameraPip -> config.isOn(Feature.DUAL_CAMERA) && capabilities.frontAndBackTogether
+    is Layer.CameraPip -> config.isOn(Feature.DUAL_CAMERA) && capabilities.hasFrontAndBack
     else -> true
 }
 

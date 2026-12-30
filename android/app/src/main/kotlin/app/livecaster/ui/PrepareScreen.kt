@@ -77,6 +77,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
             touch = StageTouch(model.controller::zoomBy, model.controller::focusAt),
             focus = status.camera.focus.takeUnless { status.cameraOff },
             fill = settings.fillPreview,
+            over = { InsetOver(model, status) },
             overlay = { sideways ->
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     RoundIcon(AppIcons.Settings, "設定", badge = model.hasNews(settings, remote)) { model.open(Screen.Settings) }

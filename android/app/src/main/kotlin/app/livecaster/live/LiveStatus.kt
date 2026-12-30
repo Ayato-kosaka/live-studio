@@ -10,6 +10,7 @@ import app.livecaster.media.AudioControls
 import app.livecaster.media.CameraControls
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
+import app.livecaster.media.InsetState
 import app.livecaster.media.RecordingState
 import app.livecaster.stream.DelayProgress
 import app.livecaster.stream.PublishState
@@ -87,6 +88,8 @@ data class LiveStatus(
     val setupProblems: Set<SetupPart> = emptySet(),
     val sentKbps: Int = 0,
     val camera: CameraControls = CameraControls(),
+    /** もう1つのカメラの小窓を、いまどう出しているか（F-04）。 */
+    val inset: InsetState = InsetState(),
     val audio: AudioControls = AudioControls(),
     /** 利用者が消音にしている。通話で切れているときは [mutedByCall]。 */
     val micMuted: Boolean = false,

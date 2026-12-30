@@ -28,6 +28,7 @@ import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Reaction
@@ -60,6 +61,7 @@ import app.livecaster.remote.RemoteConfig
 import app.livecaster.scene.SceneRepository
 import app.livecaster.scene.activeFor
 import app.livecaster.scene.camera
+import app.livecaster.scene.changePip
 import app.livecaster.scene.flippedCamera
 import app.livecaster.scene.withScene
 import app.livecaster.store.AppSettings
@@ -193,6 +195,7 @@ class LiveController(
         scope.launch { engine.state.collect { s -> current.update { it.copy(engine = s) } } }
         scope.launch { engine.problems.collect { p -> current.update { it.copy(problems = p.active) } } }
         scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak, bgmFailed = s.bgmFailed, reducedVideo = s.reducedVideo) } } }
+        scope.launch { engine.inset.collect { s -> current.update { it.copy(inset = s) } } }
         scope.launch { engine.recording.collect(::onRecording) }
         scope.launch {
             combine(scenes.collection, stage, settings.map { it.standbyImageId }.distinctUntilChanged(), remote) { all, now, standby, config ->
@@ -1012,8 +1015,28 @@ class LiveController(
     /** 指で広げた・狭めた分。 */
     fun zoomBy(factor: Float) {
         val camera = activeCamera() ?: return
-        changeCamera { it.copy(zoom = (it.zoom * factor).coerceIn(camera.minZoom, camera.maxZoom)) }
+        changeCamera {
+            // 広い絵が別のカメラの機種では、またぐたびに開き直しになる。またぐのは倍率のボタンだけにする。
+            val least = if (camera.wideIsSeparate && it.zoom >= 1f) 1f else camera.minZoom
+            val most = if (camera.wideIsSeparate && it.zoom < 1f) BELOW_ONE else camera.maxZoom
+            it.copy(zoom = (it.zoom * factor).coerceIn(least, most))
+        }
     }
+
+    /** 小窓を指で動かしている途中。[frame] が null なら、場面のとおりに戻す。 */
+    fun showPip(frame: Frame?) = stage.update { it.copy(pipFrame = frame) }
+
+    /** 小窓の位置・大きさ・形を決めて、使っている場面に残す。 */
+    fun changePip(change: (Layer.CameraPip) -> Layer.CameraPip) {
+        scope.launch {
+            scenes.update { it.withScene(it.active.changePip(change)) }
+            // 残してから外す。先に外すと、一瞬だけ元の場所に戻る。
+            showPip(null)
+        }
+    }
+
+    /** 小窓の写真を撮り直す・動く映像に戻す。 */
+    fun refreshInset() = engine.refreshInset()
 
     fun setExposure(ev: Float) = changeCamera { it.copy(exposureEv = ev) }
 
@@ -1158,6 +1181,9 @@ class LiveController(
         const val MIN_KBPS = 1_000
         const val TAG = "LiveController"
         const val RESTART_DELAY_MS = 3_000L
+
+        /** 広いカメラの中で、指で広げられるいちばん大きい倍率。 */
+        const val BELOW_ONE = 0.99f
 
         /** 映像の形が決まるまで。始められずに H.264 へ下げるまでの長さを含む。 */
         const val FORMAT_WAIT_MS = 5_000L
