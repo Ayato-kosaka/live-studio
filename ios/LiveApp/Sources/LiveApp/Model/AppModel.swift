@@ -14,6 +14,9 @@ public enum Screen: Hashable, Sendable {
     case notices
     case feedback
     case recaps
+    case moderators
+    case reservations
+    case setup
     case recap(String)
     case licenses
 }
@@ -66,6 +69,11 @@ public final class AppModel {
     /// 操作の結果を短く知らせる。
     public private(set) var message: String?
     public internal(set) var account = AccountState()
+    /// このチャンネルの管理者（F-33）。読めていなければ nil。
+    public internal(set) var moderators: [Moderator]?
+    /// YouTube に残っている、終えた配信（F-34）。
+    public internal(set) var past: [Broadcast]?
+    public internal(set) var categories: [VideoCategory] = []
     public private(set) var interrupted: OpenSession?
     public private(set) var profile: StreamProfile?
     /// 編集中の場面。画面の向きが変わっても失わないように、ここに持つ。
@@ -112,7 +120,10 @@ public final class AppModel {
         if let signIn = services.signIn {
             mirror(signIn.state) { me, state in
                 me.auth = state
-                if state == .signedIn { me.refreshAccount() } else { me.account = AccountState() }
+                if state == .signedIn { me.refreshAccount() } else {
+                    me.account = AccountState()
+                    me.past = nil
+                }
             }
         }
         Task { interrupted = await controller.interrupted() }
@@ -135,7 +146,10 @@ public final class AppModel {
 
     private func onStatus(_ before: LiveStatus) {
         // 配信が終わったら、止めた人の一覧を残さない。
-        if status.stage == .preparing, before.stage != .preparing { moderation?.clear() }
+        if status.stage == .preparing, before.stage != .preparing {
+            moderation?.clear()
+            moderators = nil
+        }
         if let id = status.finishedRecapId, id != before.finishedRecapId {
             path = [.recap(id)]
             order { await $0.recapShown() }
@@ -239,7 +253,11 @@ public final class AppModel {
 
     public func dismissApiProblem() { order { await $0.dismissApiProblem() } }
 
-    public func end(completeBroadcast: Bool) { order { await $0.end(completeBroadcast: completeBroadcast) } }
+    public func dismissSetupProblems() { order { await $0.dismissSetupProblems() } }
+
+    public func end(completeBroadcast: Bool, sendingRest: Bool = false) {
+        order { await $0.end(completeBroadcast: completeBroadcast, sendingRest: sendingRest) }
+    }
 
     /// 途中で落ちた配信を、同じ送り先で続ける。
     public func continueInterrupted() {

@@ -97,6 +97,7 @@ extension AppServices {
             profileStore: FileProfileStore(file: directory.appendingPathComponent("profile.json")),
             sessionLogs: StoredSessionLogs(directory: directory.appendingPathComponent("sessions")),
             liveApi: session.map { YouTubeLiveApi(transport: transport, session: $0, quota: quota, clock: clock, origin: origin) },
+            studio: session.map { YouTubeStudioApi(transport: transport, session: $0, quota: quota, clock: clock, origin: origin) },
             hub: chatHub(clock, transport, quota, session, signIn, apiKey, origin), makePublisher: platform.makePublisher
         )
         let recordings = directory.appendingPathComponent("recordings")
@@ -162,6 +163,7 @@ struct DefaultLiveParts: LiveParts {
     let profileStore: any ProfileStore
     let sessionLogs: any SessionLogs
     let liveApi: (any LiveApi)?
+    let studio: (any StudioApi)?
     let hub: DefaultChatHub?
     let makePublisher: @Sendable (any LiveClock) -> any StreamPublisher & AnyObject
 

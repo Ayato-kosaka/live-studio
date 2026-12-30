@@ -84,6 +84,11 @@ struct ScreenTextTests {
         #expect(clockPreview(Layer.Clock(id: "c", frame: .full, timeZone: "nowhere")) == "--:--")
     }
 
+    @Test func money() {
+        #expect(moneyText(MoneyTotal(currency: "JPY", micros: 12_300_000_000, count: 3)).hasSuffix("12,300"))
+        #expect(moneyText(MoneyTotal(currency: "USD", micros: 4_990_000, count: 1)).contains("4.99"))
+    }
+
     @Test func widgetAddresses() {
         #expect(isWidgetURL("https://example.com/a"))
         #expect(!isWidgetURL("http://example.com/a"))

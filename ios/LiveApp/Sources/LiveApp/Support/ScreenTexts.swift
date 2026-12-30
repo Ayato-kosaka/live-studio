@@ -191,3 +191,32 @@ public func recapFacts(_ summary: SessionSummary) -> [RecapFact] {
     }
     return facts
 }
+
+/// 通貨ごとの合計。通貨をまたいでは足さない。
+public func moneyText(_ total: MoneyTotal) -> String {
+    let formatter = NumberFormatter()
+    formatter.locale = Locale(identifier: "ja_JP")
+    formatter.numberStyle = .currency
+    formatter.currencyCode = total.currency
+    let value = Decimal(total.micros) / 1_000_000
+    return formatter.string(from: value as NSDecimalNumber) ?? "\(total.currency) \(value)"
+}
+
+public func latencyText(_ latency: Latency) -> String {
+    switch latency {
+    case .normal: "画質を優先"
+    case .low: "短い"
+    case .ultraLow: "とても短い"
+    }
+}
+
+public func adText(_ schedule: AdSchedule) -> String {
+    switch schedule {
+    case .off: "自動では入れない"
+    case .every(let seconds): "\(seconds / 60)分ごと"
+    case .byYouTube: "YouTube にまかせる"
+    }
+}
+
+/// 選べる広告の間隔（分）。
+public let adMinutes = [12, 30, 60]

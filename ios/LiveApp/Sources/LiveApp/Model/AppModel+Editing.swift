@@ -182,6 +182,7 @@ extension AppModel {
     public func users(ofAsset id: String) -> [String] {
         var users = scenes.scenes.filter { SceneCollection(activeSceneId: $0.id, scenes: [$0]).usedAssetIds.contains(id) }.map { "「\($0.name)」" }
         if settings.bgm?.assetIds.contains(id) == true { users.append("BGM") }
+        if settings.thumbnailAssetId == id { users.append("サムネイル") }
         return users
     }
 
@@ -189,6 +190,7 @@ extension AppModel {
         Task {
             // 使っているところから先に外す。残すと、開けない素材を探し続ける。
             await save { settings in
+                if settings.thumbnailAssetId == id { settings.thumbnailAssetId = nil }
                 settings.bgm?.assetIds.removeAll { $0 == id }
                 if settings.bgm?.assetIds.isEmpty == true { settings.bgm = nil }
             }

@@ -16,13 +16,14 @@ public struct ScreenNotice: Equatable, Sendable {
         case end
         case dismissProblem
         case dismissLowered
+        case dismissSetup
 
         public var label: String {
             switch self {
             case .retryPreview: "もう一度"
             case .useOwnSettings: "設定どおりにする"
             case .end: "終える"
-            case .dismissProblem, .dismissLowered: "閉じる"
+            case .dismissProblem, .dismissLowered, .dismissSetup: "閉じる"
             }
         }
     }
@@ -73,6 +74,10 @@ public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConne
     }
     if status.engine.isFailed || status.engine == .preparing {
         notices.append(ScreenNotice(text: "映像が止まりました。立て直しています。", tone: .danger, icon: "video.slash.fill"))
+    } else if status.publish == .connecting, status.delayMs > 0 {
+        notices.append(ScreenNotice(text: "\(status.delayMs / 1_000)秒遅らせて送ります。届き始めるまでお待ちください。", tone: .info, icon: "timer"))
+    } else if status.publish == .failed(.rejected) {
+        notices.append(ScreenNotice(text: "YouTube に断られました。別の端末で配信していないか確かめてください。", tone: .danger))
     } else if !status.publish.isLive {
         let lost: Int64? = if case .reconnecting(let lostAtMs, _, _, _) = status.publish { lostAtMs } else { nil }
         notices.append(ScreenNotice(
@@ -100,6 +105,9 @@ public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConne
             notices.append(ScreenNotice(text: "回線が細いので、画質を下げています。", icon: "cellularbars"))
         }
     }
+    if !status.setupProblems.isEmpty {
+        notices.append(ScreenNotice(text: "\(status.setupProblems.map(\.label).joined(separator: "・"))を反映できませんでした。", action: .dismissSetup))
+    }
     if status.startedLowered {
         notices.append(ScreenNotice(text: "選んだ画質を使えないので、下げて始めました。", action: .dismissLowered))
     }
@@ -120,7 +128,7 @@ public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConne
 /// 省電力表示に出す、直してほしいこと。無ければ何も出さない。
 public func dimLines(_ status: LiveStatus) -> [String] {
     var lines: [String] = []
-    if !status.publish.isLive { lines.append("つなぎ直しています") }
+    if !status.publish.isLive, status.publish != .connecting || status.delayMs == 0 { lines.append("つなぎ直しています") }
     if !status.problems.subtracting([.feed]).isEmpty { lines.append("カメラかマイクが止まっています") }
     if status.quality?.limits.contains(.thermal) == true { lines.append("本体が熱くなっています") }
     return lines

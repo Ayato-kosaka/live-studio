@@ -244,6 +244,57 @@ struct AppModelTests {
         await app.end()
     }
 
+    @Test func reservationsCanBeMadeStartedAndCancelled() async throws {
+        let app = await ModelApp(signIn: true)
+        let model = app.model
+        model.signIn()
+        await app.until("チャンネルが読めない") { model.account.channel != nil && !model.account.loading }
+        await model.save { $0.madeForKids = false }
+        #expect(await model.reserve(title: "あした", at: Date(timeIntervalSinceNow: 3_600)))
+        #expect(await model.reserve(title: "あさって", at: Date(timeIntervalSinceNow: 90_000)))
+        #expect(await !model.reserve(title: "  ", at: Date()))
+        let first = try #require(model.account.upcoming.first { $0.title == "あした" })
+        model.cancelReservation(try #require(model.account.upcoming.first { $0.title == "あさって" }))
+        await app.until("消えない") { model.account.upcoming.count == 1 }
+        model.start(first)
+        await app.until("始まらない") { model.status.stage == .live }
+        #expect(model.status.broadcast?.id == first.id)
+        await app.end()
+    }
+
+    @Test func moderatorsAreAddedAndRemoved() async throws {
+        let app = await ModelApp(signIn: true)
+        let model = app.model
+        model.signIn()
+        await model.save {
+            $0.title = "題"
+            $0.madeForKids = false
+        }
+        await app.until("ログインできない") { model.canStart }
+        _ = model.start()
+        await app.until("始まらない") { model.status.stage == .live }
+        await model.loadModerators()
+        #expect(model.moderators == [])
+        model.addModerator(ChatAuthor(channelId: "c", displayName: "人"))
+        await app.until("足せない") { model.moderators?.count == 1 }
+        model.removeModerator(try #require(model.moderators?.first))
+        await app.until("外せない") { model.moderators?.isEmpty == true }
+        await app.end()
+    }
+
+    @Test func theThumbnailReplacesTheOldOne() async {
+        let app = await ModelApp()
+        await app.model.setThumbnail(jpeg: Data([1, 2, 3, 4]))
+        let first = app.model.settings.thumbnailAssetId
+        #expect(first != nil)
+        await app.model.setThumbnail(jpeg: Data([5, 6, 7, 8]))
+        await app.until("古いものが残る") { app.model.assets.count == 1 && app.model.assets[0].id != first }
+        await app.model.setThumbnail(jpeg: nil)
+        await app.until("消えない") { app.model.assets.isEmpty }
+        #expect(app.model.settings.thumbnailAssetId == nil)
+        await app.end()
+    }
+
     @Test func readsAPublicChatByItsAddress() async {
         let app = await ModelApp(signIn: true, publicChat: true)
         app.finder.next.withLock { $0 = .failure(LiveApiError(.notFound)) }

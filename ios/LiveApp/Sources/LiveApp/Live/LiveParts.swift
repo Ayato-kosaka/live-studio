@@ -15,6 +15,9 @@ public protocol LiveParts: Sendable {
     /// ログインの設定が無い版では nil。そのとき画面にログインを出さず、配信キーだけで配信する（F-02）。
     var liveApi: (any LiveApi)? { get }
 
+    /// 枠の設定・広告・管理者・数。どれが失敗しても配信は続く。`liveApi` が無い版では nil。
+    var studio: (any StudioApi)? { get }
+
     /// ログインも API キーも無い版では、コメントを読めないので nil。
     var chat: (any ChatHub)? { get }
 

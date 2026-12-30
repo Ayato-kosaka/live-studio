@@ -50,6 +50,10 @@ public struct Mix: Codable, Equatable, Sendable {
     }
 }
 
+extension BroadcastSetup {
+    static let standard = try! BroadcastSetup()
+}
+
 /// 利用者が選んだこと。配信キーはここに入れない（`StreamKeyStore`）。
 public struct AppSettings: Codable, Equatable, Sendable {
     /// 選ぶまでは nil。
@@ -80,6 +84,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// 操作が無いまま、この分数が過ぎたら省電力表示にする。0 なら自動では切り替えない。
     public var dimAfterMinutes = 0
     public var readNotices: Set<String> = []
+    /// 次の配信へ引き継ぐ枠の設定（F-31）。
+    public var setup = BroadcastSetup.standard
+    public var thumbnailAssetId: String?
+    /// 送る側で遅らせる長さ（F-30）。
+    public var delaySec = 0
     /// 外部カメラ（F-17）を待ち受ける。
     public var externalCamera = false
 
@@ -111,6 +120,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         commentScale = try c.value(.commentScale, or: 1)
         dimAfterMinutes = max(try c.value(.dimAfterMinutes, or: 0), 0)
         readNotices = try c.value(.readNotices, or: [])
+        setup = try c.value(.setup, or: .standard)
+        thumbnailAssetId = try c.decodeIfPresent(String.self, forKey: .thumbnailAssetId)
+        delaySec = try c.value(.delaySec, or: 0)
         externalCamera = try c.value(.externalCamera, or: false)
     }
 
@@ -136,6 +148,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     }
 
     public static let bitratesKbps = [2_000, 3_000, 4_000, 6_000, 9_000, 12_000, 18_000]
+    public static let delaySeconds = [0, 30, 60]
     public static let keyFrameSeconds = [1, 2, 3]
     public static let splitMinutes = [5, 15, 30, 60]
     public static let dimMinutes = [0, 1, 3, 10]

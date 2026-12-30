@@ -162,7 +162,7 @@ final class FakePublisher: StreamPublisher {
         case .idle, .failed: break
         default: throw ContractError("既に始まっている")
         }
-        enum Next { case refuse, lose, connect, fail(PublishFailure) }
+        enum Next { case refuse, lose, connect, buffer, fail(PublishFailure) }
         let next = told.withLock { told -> Next in
             told.target = target
             told.starts += 1
@@ -172,6 +172,7 @@ final class FakePublisher: StreamPublisher {
                 return .refuse
             }
             if told.neverConnect { return .lose }
+            if told.delayMs > 0 { return .buffer }
             defer { told.nextFailure = nil }
             return told.nextFailure.map(Next.fail) ?? .connect
         }
@@ -181,6 +182,7 @@ final class FakePublisher: StreamPublisher {
             stateSource.send(.failed(.rejected))
         case .lose: lose()
         case .connect: connected()
+        case .buffer: stateSource.send(.connecting)
         case .fail(let failure): stateSource.send(.failed(failure))
         }
     }

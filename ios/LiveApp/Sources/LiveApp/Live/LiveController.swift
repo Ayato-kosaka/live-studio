@@ -34,6 +34,9 @@ public actor LiveController {
         /// YouTube の側で配信が始まったのを見た。
         var reachedLive = false
         var load: ProcessLoad?
+        /// 一度でもつながった。遅らせて送るとき（F-30）は、溜まるまでつながらない。
+        var connected = false
+        var insights: InsightsRecorder
         /// いちばん長く使ったものが、次の初期値の材料になる（仕様5章）。
         var sceneSeconds: [String: Int] = [:]
         var effectSeconds: [EffectSettings: Int] = [:]
@@ -53,6 +56,7 @@ public actor LiveController {
         static let viewersEveryMs: Int64 = 60_000
         static let completeAttempts = 3
         static let apiTimeoutMs: Int64 = 15_000
+        static let drainSlackMs: Int64 = 15_000
         /// 端末の時計と YouTube の時計のずれとして見込む分。
         static let clockSlackMs: Int64 = 10_000
     }
@@ -355,6 +359,8 @@ public actor LiveController {
             $0.stage = .starting
             $0.startFailure = nil
             $0.startedLowered = false
+            $0.setupProblems = []
+            $0.ads = nil
             $0.apiProblem = false
         }
         startJob = spawn { [self] in
@@ -371,16 +377,19 @@ public actor LiveController {
 
     public func dismissStartedLowered() { update { $0.startedLowered = false } }
 
+    public func dismissSetupProblems() { update { $0.setupProblems = [] } }
+
     public func dismissApiProblem() { update { $0.apiProblem = false } }
 
     public func recapShown() { update { $0.finishedRecapId = nil } }
 
     /// 配信を終える。`completeBroadcast` が false なら、この端末だけ止めて配信枠を残す（別の端末で続けるため）。
-    public func end(completeBroadcast: Bool) {
+    /// `sendingRest` なら、遅らせて溜めた分（F-30）を送り切ってから終える。
+    public func end(completeBroadcast: Bool, sendingRest: Bool = false) {
         spawn { [self] in
             await transition.withLock {
                 if let live = await self.session, self.status.value.stage == .live {
-                    await self.endLocked(live, completeBroadcast)
+                    await self.endLocked(live, completeBroadcast, sendingRest)
                 }
             }
         }
@@ -437,13 +446,16 @@ public actor LiveController {
         notes = Notes(quality: controller, outcome: OutcomeRecorder(
             startedAtMs: clock.monotonicMs(), startedAtEpochMs: clock.epochMs(), target: config.target,
             charging: device.state.value.charging == true
-        ))
+        ), insights: InsightsRecorder(startedAtEpochMs: header.startedAtEpochMs))
         update {
             $0.broadcast = broadcast
             $0.viewers = nil
             $0.publish = .connecting
             $0.quality = quality
         }
+        let delayMs = remote.value.isOn(.streamDelay) ? Int64(settings.value.delaySec) * 1_000 : 0
+        live.publisher.setDelay(ms: delayMs)
+        update { $0.delayMs = delayMs }
         let engine = parts.engine
         job { [requests = live.publisher.keyFrameRequests] _ in for await _ in requests { engine.requestKeyFrame() } }
         engine.applyQuality(quality)
@@ -460,6 +472,8 @@ public actor LiveController {
             switch live.publisher.state.value {
             case .live: break wait
             case .failed(let cause): return cause.asStartFailure
+            // 溜まるまでつながらないので、待たずに配信中の画面へ進む。見ている人には、いまからの分が届く。
+            case .connecting where delayMs > 0: break wait
             case .idle, .connecting, .reconnecting: continue
             }
         }
@@ -521,7 +535,12 @@ public actor LiveController {
         switch request {
         case .streamKey: return nil
         case .new(let title, let privacy, let madeForKids):
-            broadcast = try await api.createBroadcast(NewBroadcast(title: title, privacy: privacy, madeForKids: madeForKids))
+            let setup = settings.value.setup
+            broadcast = try await api.createBroadcast(NewBroadcast(
+                title: title, privacy: privacy, madeForKids: madeForKids, description: setup.description
+            ))
+            try await applyPlayback(setup, to: broadcast.id)
+            job { await $0.applyRest(of: setup, to: broadcast.id) }
         case .resume(let id):
             let found = try await api.broadcast(id: id)
             broadcast = found.autoStop ? try await keepOpen(api, found) : found
@@ -562,12 +581,14 @@ public actor LiveController {
         await host.leave()
         update {
             $0.publish = .idle
+            $0.delayMs = 0
+            $0.setupProblems = []
             $0.broadcast = nil
             $0.startedAtMs = nil
         }
     }
 
-    private func endLocked(_ live: LiveSession, _ completeBroadcast: Bool) async {
+    private func endLocked(_ live: LiveSession, _ completeBroadcast: Bool, _ sendingRest: Bool) async {
         update { $0.stage = .ending }
         await stopJobs()
         parts.chat?.stop()
@@ -576,6 +597,11 @@ public actor LiveController {
         noteRecording(parts.engine.recording.value)
         mark(.streamStopped)
         parts.engine.removeSink(live.publisher)
+        if sendingRest, status.value.delayMs > 0 {
+            await parts.engine.stop()
+            // 回線が戻らないときに、終われなくならないように切る。
+            _ = try? await withTimeout(ms: status.value.delayMs + Timing.drainSlackMs, clock: parts.clock) { await live.publisher.drainDelay() }
+        }
         await live.publisher.stop()
         live.publisher.close()
         await parts.engine.stop()
@@ -588,7 +614,8 @@ public actor LiveController {
         let recap = Recap(
             summary: summary, title: broadcast?.title ?? live.title, watchUrl: broadcast?.watchUrl,
             recordings: notes?.recordings.map(\.lastPathComponent) ?? [],
-            recordingInterrupted: notes?.recordingInterrupted ?? false, leftOpenBroadcastId: leftOpen
+            recordingInterrupted: notes?.recordingInterrupted ?? false, leftOpenBroadcastId: leftOpen,
+            insights: notes?.insights.snapshot()
         )
         for old in await recaps.add(recap) { await parts.sessionLogs.delete(old.id) }
         if remote.value.isOn(.personalization) { await learn() }
@@ -612,6 +639,9 @@ public actor LiveController {
             $0.camera.off = false
             $0.opening = false
             $0.startedLowered = false
+            $0.setupProblems = []
+            $0.ads = nil
+            $0.delayMs = 0
             $0.finishedRecapId = recap.id
             $0.apiProblem = false
         }

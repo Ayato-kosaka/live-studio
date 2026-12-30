@@ -33,6 +33,21 @@ public enum StartFailure: Sendable, CaseIterable {
     case other
 }
 
+/// 枠の設定の、別々に失敗しうるもの。
+public enum SetupPart: Sendable, CaseIterable {
+    case playback
+    case details
+    case thumbnail
+
+    public var label: String {
+        switch self {
+        case .playback: "遅延と巻き戻し"
+        case .details: "説明とカテゴリ"
+        case .thumbnail: "サムネイル"
+        }
+    }
+}
+
 /// 何を始めるか。
 public enum StartRequest: Equatable, Sendable {
     /// 保存した配信キーで配信する。
@@ -73,6 +88,12 @@ public struct LiveStatus: Equatable, Sendable {
     public var startFailure: StartFailure?
     /// 終えた直後の配信。まとめを開いたら `LiveController.recapShown()` で消す。
     public var finishedRecapId: String?
+    /// 枠の設定のうち、YouTube に反映できなかったもの（F-31）。配信はそのまま始まる。
+    public var setupProblems: [SetupPart] = []
+    /// 広告（F-32）。使えない配信では nil。
+    public var ads: AdStatus?
+    /// 送る側で遅らせている長さ（F-30）。
+    public var delayMs: Int64 = 0
     /// 題の変更・終了などで、YouTube に届かなかった操作がある。
     public var apiProblem = false
 

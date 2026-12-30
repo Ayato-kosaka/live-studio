@@ -31,9 +31,14 @@ extension LiveController {
                 if connection == .quotaExhausted || connection == .authRequired { me.mark(.chatStopped, connection.rawValue) }
             })
         }
+        if let chat = parts.chat {
+            let counted = chat.batches(subscriber: "insights")
+            job { me in for await batch in counted { await me.count(batch.events) } }
+        }
         guard let api = live.api, let broadcast else { return }
         job { await $0.keepBroadcastLive(api, broadcast.id) }
         job { await $0.watchViewers(api, broadcast.id) }
+        if remote.value.isOn(.ads) { job { await $0.readAds(broadcast.id) } }
     }
 
     func mark(_ kind: MarkKind, _ detail: String = "") {
@@ -49,6 +54,7 @@ extension LiveController {
                 if !lost { mark(.disconnected, cause.rawValue) }
                 lost = true
             case .live:
+                notes?.connected = true
                 if lost { mark(.reconnected) }
                 lost = false
             case .idle, .connecting: continue
@@ -121,10 +127,12 @@ extension LiveController {
             var network = live.publisher.stats.value.network
             network.atMs = now
             network.connected = network.connected && live.publisher.state.value.isLive
-            control(.network(network))
+            // 溜めているあいだ（F-30）は、つながらないのが当たり前。回線のせいにして画質を下げない。
+            let buffering = notes?.connected == false && status.value.delayMs > 0
+            if !buffering { control(.network(network)) }
             notes?.sceneSeconds[scenes.value.activeSceneId, default: 0] += 1
             notes?.effectSeconds[usedEffects(), default: 0] += 1
-            if let sample = sample(live, now, network) { live.log.append(sample) }
+            if !buffering, let sample = sample(live, now, network) { live.log.append(sample) }
             update { $0.sentKbps = network.sentKbps }
             count += 1
             guard (try? await parts.clock.sleep(ms: 1_000)) != nil else { return }
@@ -193,8 +201,13 @@ extension LiveController {
     private func watchViewers(_ api: any LiveApi, _ id: String) async {
         while (try? await parts.clock.sleep(ms: Timing.viewersEveryMs)) != nil {
             do {
-                let viewers = try await api.concurrentViewers(broadcastId: id)
-                update { $0.viewers = viewers }
+                let now = if let studio = parts.studio {
+                    try await studio.statistics(broadcastId: id)
+                } else {
+                    LiveStatistics(viewers: try await api.concurrentViewers(broadcastId: id), likes: nil)
+                }
+                notes?.insights.statistics(atEpochMs: parts.clock.epochMs(), viewers: now.viewers, likes: now.likes)
+                update { $0.viewers = now.viewers }
             } catch let error as LiveApiError where error.kind == .quotaExceeded {
                 return
             } catch {}

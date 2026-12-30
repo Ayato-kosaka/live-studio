@@ -333,6 +333,53 @@ final class MemoryVault: SecretVault {
     func delete(_ name: String) { items.withLock { _ = $0.removeValue(forKey: name) } }
 }
 
+final class FakeStudio: StudioApi {
+    struct State {
+        var applied: [String] = []
+        /// これが入っている操作は断る。
+        var refused: Set<String> = []
+        var ads: AdStatus?
+        var moderators: [Moderator] = []
+        var statistics = LiveStatistics(viewers: nil, likes: nil)
+        var past: [Broadcast] = []
+    }
+
+    let state = Mutex(State())
+    var applied: [String] { state.withLock { $0.applied } }
+
+    private func note(_ name: String) throws {
+        try state.withLock { state in
+            if state.refused.contains(name) { throw LiveApiError(.forbidden) }
+            state.applied.append(name)
+        }
+    }
+
+    func categories(region: String, language: String) async throws -> [VideoCategory] { [VideoCategory(id: "19", title: "旅行")] }
+    func applyDetails(broadcastId: String, description: String, categoryId: String?) async throws { try note("details") }
+    func applyPlayback(broadcastId: String, latency: Latency, dvr: Bool) async throws { try note("playback") }
+    func setThumbnail(broadcastId: String, image: ThumbnailImage) async throws { try note("thumbnail") }
+    func deleteBroadcast(id: String) async throws { try note("delete \(id)") }
+    func ads(broadcastId: String) async throws -> AdStatus? { state.withLock { $0.ads } }
+    func insertAd(broadcastId: String) async throws { try note("ad") }
+    func setAdSchedule(broadcastId: String, schedule: AdSchedule) async throws -> AdStatus {
+        try note("schedule")
+        return AdStatus(on: true, schedule: schedule)
+    }
+    func moderators(liveChatId: String) async throws -> [Moderator] { state.withLock { $0.moderators } }
+    func addModerator(liveChatId: String, channelId: String) async throws -> Moderator {
+        try note("moderator")
+        let added = Moderator(id: "m-\(channelId)", channelId: channelId, name: channelId)
+        state.withLock { $0.moderators.append(added) }
+        return added
+    }
+    func removeModerator(id: String) async throws {
+        try note("remove")
+        state.withLock { $0.moderators.removeAll { $0.id == id } }
+    }
+    func statistics(broadcastId: String) async throws -> LiveStatistics { state.withLock { $0.statistics } }
+    func pastBroadcasts() async throws -> [Broadcast] { state.withLock { $0.past } }
+}
+
 final class FakeParts: LiveParts {
     struct Next {
         var publishFailure: PublishFailure?
@@ -345,6 +392,7 @@ final class FakeParts: LiveParts {
     let fakeProfileStore = FakeProfileStore()
     let fakeLogs = FakeSessionLogs()
     let fakeApi: FakeLiveApi?
+    let fakeStudio: FakeStudio?
     let fakeChat: FakeChatHub?
     let personalizer = FakePersonalizer()
     let next = Mutex(Next())
@@ -353,6 +401,7 @@ final class FakeParts: LiveParts {
     var profileStore: any ProfileStore { fakeProfileStore }
     var sessionLogs: any SessionLogs { fakeLogs }
     var liveApi: (any LiveApi)? { fakeApi }
+    var studio: (any StudioApi)? { fakeStudio }
     var chat: (any ChatHub)? { fakeChat }
     var publisher: FakePublisher? { next.withLock { $0.publisher } }
 
@@ -360,6 +409,7 @@ final class FakeParts: LiveParts {
         self.clock = clock
         fakeEngine = FakeEngine(clock: clock, capabilities: capabilities)
         fakeApi = signIn ? FakeLiveApi() : nil
+        fakeStudio = signIn ? FakeStudio() : nil
         fakeChat = signIn ? FakeChatHub() : nil
     }
 

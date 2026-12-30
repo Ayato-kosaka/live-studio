@@ -52,11 +52,14 @@ public struct Recap: Codable, Equatable, Sendable, Identifiable {
     /// 終えるときに閉じられなかった配信枠。
     public var leftOpenBroadcastId: String?
 
+    /// 視聴者数・コメント・投げ銭の移り変わり（F-34）。取れなかった配信では nil。
+    public var insights: SessionInsights?
+
     public var id: String { summary.header.sessionId }
 
     public init(
         summary: SessionSummary, title: String = "", watchUrl: String? = nil, recordings: [String] = [],
-        recordingInterrupted: Bool = false, leftOpenBroadcastId: String? = nil
+        recordingInterrupted: Bool = false, leftOpenBroadcastId: String? = nil, insights: SessionInsights? = nil
     ) {
         self.summary = summary
         self.title = title
@@ -64,6 +67,7 @@ public struct Recap: Codable, Equatable, Sendable, Identifiable {
         self.recordings = recordings
         self.recordingInterrupted = recordingInterrupted
         self.leftOpenBroadcastId = leftOpenBroadcastId
+        self.insights = insights
     }
 
     public init(from decoder: any Decoder) throws {
@@ -74,7 +78,9 @@ public struct Recap: Codable, Equatable, Sendable, Identifiable {
             watchUrl: try c.decodeIfPresent(String.self, forKey: .watchUrl),
             recordings: try c.value(.recordings, or: []),
             recordingInterrupted: try c.value(.recordingInterrupted, or: false),
-            leftOpenBroadcastId: try c.decodeIfPresent(String.self, forKey: .leftOpenBroadcastId)
+            leftOpenBroadcastId: try c.decodeIfPresent(String.self, forKey: .leftOpenBroadcastId),
+            // 移り変わりだけが読めなくても、まとめは残す。
+            insights: try? c.decodeIfPresent(SessionInsights.self, forKey: .insights)
         )
     }
 }
