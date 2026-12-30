@@ -74,7 +74,7 @@ class DefaultLiveParts(
 
     init {
         val user = auth?.let(ApiCredential::User)
-        val key = apiKey.takeIf(String::isNotBlank)?.let { ApiCredential.Key(Secret(it)) }
+        val key = apiKey.takeIf(String::isNotBlank)?.let { ApiCredential.Key(Secret(it), context.apiKeyHeaders()) }
         if (user == null && key == null) {
             liveApi = null
             studio = null

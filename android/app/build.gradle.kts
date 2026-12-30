@@ -5,10 +5,13 @@ plugins {
 }
 
 /**
- * 版ごとに変わる接続先。秘密ではないが、値はリポジトリに置かず、`-P` か `~/.gradle/gradle.properties` で渡す。
+ * 版ごとに変わる接続先。秘密ではないが、値はリポジトリに置かず、`-P`・`~/.gradle/gradle.properties`・環境変数のどれかで渡す。
+ * 環境変数の名前は、`youtubeApiKey` なら `LIVECASTER_YOUTUBE_API_KEY`。鍵は、命令の記録に残らないこちらで渡す。
  * 渡さない版は、その機能を出さずに動く（ログイン → 配信キー、公開の配信のコメント → 出さない、遠隔設定 → 内蔵の既定値、要望 → 共有シート）。
  */
-fun setting(name: String): String = providers.gradleProperty("livecaster.$name").getOrElse("")
+fun setting(name: String): String = providers.gradleProperty("livecaster.$name")
+    .orElse(providers.environmentVariable("LIVECASTER_" + name.replace(Regex("[A-Z]"), "_$0").uppercase()))
+    .getOrElse("")
 
 fun quoted(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
@@ -24,8 +27,8 @@ android {
         applicationId = "app.livecaster"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "app.livecaster.stand.StandRunner"
 
         // Google Cloud にこのアプリ（パッケージ名と署名）の OAuth クライアントを登録した版だけ true にする。
