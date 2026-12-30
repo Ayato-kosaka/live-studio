@@ -341,6 +341,8 @@ final class FakeMedia: MediaReader {
     ) throws -> Int64? {
         played.append("\(file.lastPathComponent)@\(fromMs)")
         if file.lastPathComponent.hasPrefix("torn") { throw EngineFailure.feed }
+        // 1度目だけ、頼んでいないのに OS に止められる。
+        if file.lastPathComponent.hasPrefix("taken"), fromMs == 0 { return 40 }
         if kind == .video { onFrame(FakeImage(1_920, 1_080, file.lastPathComponent), SourceShape(width: 1_920, height: 1_080, rotationDeg: 0, mirrored: false)) }
         // 10ミリ秒ずつ。`long` は、止めるまで終わらない。
         for i in 1...(file.lastPathComponent.hasPrefix("long") ? 100_000 : 4) {

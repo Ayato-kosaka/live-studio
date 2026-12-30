@@ -19,8 +19,19 @@ struct AssetMediaReader: MediaReader {
     func play(
         _ file: URL, kind: MediaKind, fromMs: Int64, ring: PcmRing, onFrame: (any MediaImage, SourceShape) -> Void, stop: () -> Bool
     ) throws -> Int64? {
-        let tracks = try Tracks(file)
         let clock = PlayClock(fromMs: fromMs)
+        do {
+            return try play(file, kind, clock, ring, onFrame, stop)
+        } catch let error as AVError where error.code == .operationInterrupted {
+            // 裏に回ると、OS が動画の復号を止める。ファイルが壊れているのではないので、続きから流せるように位置を返す。
+            return clock.positionMs
+        }
+    }
+
+    private func play(
+        _ file: URL, _ kind: MediaKind, _ clock: PlayClock, _ ring: PcmRing, _ onFrame: (any MediaImage, SourceShape) -> Void, _ stop: () -> Bool
+    ) throws -> Int64? {
+        let tracks = try Tracks(file)
         guard kind == .video, let video = tracks.video else {
             guard let audio = tracks.audio else { throw Broken() }
             return try Self.readSound(tracks.asset, audio, from: clock.start) { samples in ring.write(samples, count: samples.count / 2, giveUp: stop) }
@@ -40,7 +51,7 @@ struct AssetMediaReader: MediaReader {
 
         let (reader, output) = try Self.open(tracks.asset, video, from: clock.start, PixelImage.attributes(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange))
         defer { reader.cancelReading() }
-        while let sample = output.copyNextSampleBuffer() {
+        while let sample = Self.next(output) {
             guard let image = CMSampleBufferGetImageBuffer(sample) else { continue }
             let dueNs = clock.dueNs(CMSampleBufferGetPresentationTimeStamp(sample))
             while case let left = dueNs - clock.nowNs, left > 0 {
@@ -79,7 +90,7 @@ struct AssetMediaReader: MediaReader {
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false,
         ])
         defer { reader.cancelReading() }
-        while let sample = output.copyNextSampleBuffer() {
+        while let sample = next(output) {
             guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
             var samples = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size)
             try samples.withUnsafeMutableBytes { bytes in
@@ -90,6 +101,11 @@ struct AssetMediaReader: MediaReader {
         }
         guard reader.status == .completed else { throw reader.error ?? Broken() }
         return true
+    }
+
+    /// 流し終わるまで戻らないスレッドで回すので、枠組みが途中で作った物を、1つ読むたびに手放す。
+    private static func next(_ output: AVAssetReaderTrackOutput) -> CMSampleBuffer? {
+        autoreleasepool { output.copyNextSampleBuffer() }
     }
 
     private static func open(

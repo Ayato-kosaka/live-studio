@@ -38,14 +38,25 @@ final class LockScreen {
         // 前の回が途中で落ちていたら、印だけが残っている。
         await Self.endAll()
         var startedAt: Int64?
+        var wasActive = false
         for await status in controller.status.values() {
             startedAt = status.stage == .live ? startedAt ?? (clock.epochMs() - (clock.monotonicMs() - (status.startedAtMs ?? clock.monotonicMs()))) : nil
             let state = startedAt.flatMap { LockScreenState(status, startedAtEpochMs: $0) }
+            // OS は8時間で印を終わらせ、裏にいるアプリには出し直しを許さない。画面に戻ったときに、消えていれば出し直す。
+            let isActive = UIApplication.shared.applicationState == .active
+            if isActive, !wasActive, state != nil, !isShowing {
+                activityId = nil
+                shown = nil
+                await Self.endAll()
+            }
+            wasActive = isActive
             guard state != shown else { continue }
             shown = state
             await show(state)
         }
     }
+
+    private var isShowing: Bool { Activity<LiveAttributes>.activities.contains { $0.id == activityId && $0.activityState == .active } }
 
     private func show(_ state: LockScreenState?) async {
         guard let state else {

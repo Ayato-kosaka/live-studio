@@ -130,30 +130,6 @@ public struct MultiCamStep: Equatable, Sendable {
     public var pipFps: Int
 }
 
-/// iPhone の熱の知らせを、両 OS で同じ段に直す。対応は `ThermalStatus` の表のとおり。
-public enum ThermalMap {
-    /// `ProcessInfo.ThermalState` の生の値（nominal 0・fair 1・serious 2・critical 3）。
-    public static func status(processState: Int) -> ThermalStatus {
-        switch processState {
-        case ...0: .none
-        case 1: .light
-        case 2: .severe
-        default: .critical
-        }
-    }
-
-    /// `AVCaptureDevice.SystemPressureState.Level` の生の文字。知らない段は、熱いとはみなさない。
-    public static func status(cameraLevel: String) -> ThermalStatus {
-        switch cameraLevel {
-        case let name where name.hasSuffix("Fair"): .light
-        case let name where name.hasSuffix("Serious"): .severe
-        case let name where name.hasSuffix("Critical"): .critical
-        case let name where name.hasSuffix("Shutdown"): .shutdown
-        default: .none
-        }
-    }
-}
-
 /// `AVCaptureSession` が中断した理由を、利用者への知らせに直す。
 public enum CameraInterruption {
     /// `AVCaptureSession.InterruptionReason` の生の値。裏に回った（1）は、映像の側が自分で知っているので知らせない。

@@ -40,7 +40,11 @@ final class BgmPlayer: PcmSource {
 
     private func play(_ track: URL, _ media: any MediaReader) -> Bool {
         do {
-            _ = try media.play(track, kind: .sound, fromMs: 0, ring: ring, onFrame: { _, _ in }, stop: { self.isClosed })
+            var position: Int64? = 0
+            while let from = position, !isClosed {
+                position = try media.play(track, kind: .sound, fromMs: from, ring: ring, onFrame: { _, _ in }, stop: { self.isClosed })
+                if position != nil, !isClosed { Thread.sleep(forTimeInterval: mediaRetrySec) }
+            }
             return true
         } catch {
             return false

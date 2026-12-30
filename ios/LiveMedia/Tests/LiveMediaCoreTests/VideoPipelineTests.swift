@@ -607,12 +607,6 @@ struct CameraPlanTests {
         #expect((1...6).map { CameraInterruption.failure(reason: $0) } == [nil] + Array(repeating: .cameraBusy, count: 5))
     }
 
-    @Test func 熱の知らせを両OSと同じ段に直す() {
-        #expect([0, 1, 2, 3, 4].map { ThermalMap.status(processState: $0) } == [.none, .light, .severe, .critical, .critical])
-        let names = ["Nominal", "Fair", "Serious", "Critical", "Shutdown", "Unknown"].map { "AVCaptureSystemPressureLevel\($0)" }
-        #expect(names.map { ThermalMap.status(cameraLevel: $0) } == [.none, .light, .severe, .critical, .shutdown, .none])
-    }
-
     @Test func 同じ不具合が2か所で起きても片方が直っただけで消さない() {
         var board = ProblemBoard()
         board.set("camera-BACK", .camera)
