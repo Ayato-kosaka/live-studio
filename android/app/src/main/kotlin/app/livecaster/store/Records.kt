@@ -1,5 +1,6 @@
 package app.livecaster.store
 
+import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.scene.Orientation
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,6 +23,8 @@ data class OpenSession(
     val orientation: Orientation,
     val broadcastId: String? = null,
     val title: String = "",
+    /** 落ちる少し前までの移り変わり。 */
+    val insights: SessionInsights? = null,
 )
 
 class OpenSessionStore(directory: File, io: CoroutineDispatcher = Dispatchers.IO) {
@@ -48,6 +51,8 @@ data class Recap(
     val recordingInterrupted: Boolean = false,
     /** 終えるときに閉じられなかった配信枠。 */
     val leftOpenBroadcastId: String? = null,
+    /** 視聴者数・コメント・投げ銭の移り変わり（F-34）。[RecapStore.KEEP_YOUTUBE_MS] を過ぎたら消す。 */
+    val insights: SessionInsights? = null,
 ) {
     val id: String get() = summary.header.sessionId
 }
@@ -55,7 +60,7 @@ data class Recap(
 @Serializable
 private data class RecapFile(val recaps: List<Recap> = emptyList())
 
-class RecapStore(directory: File, io: CoroutineDispatcher = Dispatchers.IO) {
+class RecapStore(directory: File, io: CoroutineDispatcher = Dispatchers.IO, private val epochMs: () -> Long = System::currentTimeMillis) {
     private val file = JsonFile(File(directory, "recaps.json"), RecapFile.serializer(), io)
     private val items = MutableStateFlow<List<Recap>>(emptyList())
 
@@ -63,8 +68,19 @@ class RecapStore(directory: File, io: CoroutineDispatcher = Dispatchers.IO) {
     val recaps: StateFlow<List<Recap>> = items.asStateFlow()
 
     suspend fun load() {
-        items.value = file.read()?.recaps.orEmpty()
+        val saved = file.read()?.recaps.orEmpty()
+        val old = epochMs() - KEEP_YOUTUBE_MS
+        val kept = saved.map { if (it.summary.header.startedAtEpochMs < old) it.withoutYouTube() else it }
+        if (kept != saved) file.write(RecapFile(kept))
+        items.value = kept
     }
+
+    /** YouTube から受け取った数を、全部の回から消す。ログアウトして、許可を取り消したとき。 */
+    suspend fun forgetYouTube() {
+        items.value = file.update { current -> RecapFile(current?.recaps.orEmpty().map { it.withoutYouTube() }) }.recaps
+    }
+
+    private fun Recap.withoutYouTube() = copy(insights = null, summary = summary.copy(peakViewers = null, chatReceived = 0))
 
     /** 足して、押し出された古い記録を返す（計測のファイルも消せるように）。 */
     suspend fun add(recap: Recap): List<Recap> {
@@ -81,7 +97,10 @@ class RecapStore(directory: File, io: CoroutineDispatcher = Dispatchers.IO) {
         items.value = file.update { current -> RecapFile(current?.recaps.orEmpty().filter { it.id != id }) }.recaps
     }
 
-    private companion object {
-        const val MAX = 30
+    companion object {
+        private const val MAX = 30
+
+        /** YouTube API の決まりで、受け取った数を許可の確かめ直しなしに持っていてよい長さ。 */
+        const val KEEP_YOUTUBE_MS = 30 * 24 * 60 * 60_000L
     }
 }

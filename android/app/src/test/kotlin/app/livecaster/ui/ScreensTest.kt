@@ -13,8 +13,11 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,6 +32,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.livecaster.TestApp
 import app.livecaster.core.Clock
 import app.livecaster.core.LiveCasterJson
+import app.livecaster.core.chat.ChatAmount
+import app.livecaster.core.chat.ChatAuthor
+import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.companion.CompanionClient
 import app.livecaster.core.companion.CompanionCommand
 import app.livecaster.core.companion.CompanionCredential
@@ -36,27 +42,36 @@ import app.livecaster.core.companion.CompanionEnd
 import app.livecaster.core.companion.CompanionHost
 import app.livecaster.core.companion.CompanionStatus
 import app.livecaster.core.companion.CompanionTicket
-import app.livecaster.core.testdata.TestData
-import app.livecaster.core.chat.ChatAmount
-import app.livecaster.core.chat.ChatAuthor
-import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.control.ThermalStatus
-import app.livecaster.core.profile.NetworkKind
-import app.livecaster.core.youtube.Privacy
-import app.livecaster.core.youtube.Secret
-import app.livecaster.live.Stage
-import app.livecaster.live.StartRequest
 import app.livecaster.core.encoded.EncodedFrame
+import app.livecaster.core.metrics.InsightPoint
+import app.livecaster.core.metrics.MoneyTotal
+import app.livecaster.core.metrics.SessionHeader
+import app.livecaster.core.metrics.SessionInsights
+import app.livecaster.core.metrics.SessionSummary
+import app.livecaster.core.profile.NetworkKind
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Opening
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.Stroke
 import app.livecaster.core.scene.TextMotion
 import app.livecaster.core.scene.addLayer
-import app.livecaster.core.scene.FeedSource
+import app.livecaster.core.testdata.TestData
+import app.livecaster.core.youtube.AdSchedule
+import app.livecaster.core.youtube.AdStatus
+import app.livecaster.core.youtube.Broadcast
+import app.livecaster.core.youtube.BroadcastStatus
+import app.livecaster.core.youtube.LiveApiError
+import app.livecaster.core.youtube.Moderator
+import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.PublicLive
+import app.livecaster.core.youtube.Secret
 import app.livecaster.input.SpeechSupport
 import app.livecaster.input.showsFeed
 import app.livecaster.input.withCaptions
+import app.livecaster.live.Stage
+import app.livecaster.live.StartRequest
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineProblems
 import app.livecaster.media.MicDevice
@@ -65,10 +80,18 @@ import app.livecaster.showApp
 import app.livecaster.store.BgmChoice
 import app.livecaster.store.BgmTrack
 import app.livecaster.store.ImportResult
+import app.livecaster.store.Recap
 import app.livecaster.stream.PublishFailure
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import java.io.File
+import java.util.Base64
+import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,12 +103,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.io.File
-import java.util.TimeZone
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.TimeUnit
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /** 小さめの端末の縦。画面写真は `-Pscreenshots` を付けたときだけ、`build/screenshots` に出る。 */
 @Config(qualifiers = "ja-w360dp-h740dp-xhdpi")
@@ -112,13 +129,13 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     @After
     fun stop() = scope.cancel()
 
-    private fun launchApp(signIn: Boolean = false, remoteJson: String? = null, setup: suspend TestApp.() -> Unit = { }): Pair<TestApp, AppViewModel> {
+    private fun launchApp(signIn: Boolean = false, remoteJson: String? = null, publicChat: Boolean = false, setup: suspend TestApp.() -> Unit = { }): Pair<TestApp, AppViewModel> {
         val clock = object : Clock {
             override fun monotonicMs() = SystemClock.uptimeMillis()
 
             override fun epochMs() = STARTED + SystemClock.uptimeMillis()
         }
-        val app = TestApp(scope, Dispatchers.Main, signIn, remoteJson, clock)
+        val app = TestApp(scope, Dispatchers.Main, signIn, remoteJson, clock, publicChat = publicChat)
         app.graph.start()
         scope.launch { app.setup() }
         rule.waitForIdle()
@@ -159,6 +176,12 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shadowOf(Looper.getMainLooper()).idleFor(minutes, TimeUnit.MINUTES)
         rule.mainClock.advanceTimeBy(1_500)
         rule.waitForIdle()
+    }
+
+    /** 一覧のコメントを触る。画面の外の行は、まだ作られていない。 */
+    private fun comment(text: String) {
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+        rule.onNodeWithText(text).performClick()
     }
 
     private fun press(text: String) = rule.onAllNodesWithText(text)[0].performClick()
@@ -483,6 +506,192 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("45-licenses")
     }
 
+    /** 枠の設定と予約（F-31）。 */
+    @Test
+    fun setupAndPlans() {
+        val (app, model) = launchApp(signIn = true) { change { it.copy(title = "川沿いを歩く", madeForKids = false) } }
+        press("川沿いを歩く")
+        rule.waitForIdle()
+        rule.onNodeWithText("くわしい設定").performScrollTo()
+        shot("100-destination")
+        rule.onNodeWithText("くわしい設定").performClick()
+        shot("101-setup")
+        rule.onNodeWithText("選ぶ").performScrollTo().performClick()
+        shot("102-category")
+        press("旅行とイベント")
+        rule.waitForIdle()
+        rule.onNodeWithText("とても低い").performScrollTo().performClick()
+        shot("103-setup-latency")
+        assertEquals("19", model.settings.value!!.setup.categoryId)
+        rule.runOnUiThread { model.back() }
+        rule.runOnUiThread { model.open(Screen.Planned) }
+        shot("104-no-plans")
+        press("予約を作る")
+        rule.onNodeWithText("説明・サムネイルなど").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.runOnUiThread { model.back() }
+        shot("105-plan")
+        rule.onNodeWithText("12月30日", substring = true).performScrollTo().performClick()
+        shot("107-date")
+        press("やめる")
+        press("15:00")
+        shot("108-time")
+        press("やめる")
+        rule.onNodeWithText("予約する").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals("playback ULTRA_LOW true", app.parts.studio!!.calls.first { it.startsWith("playback") })
+        rule.runOnUiThread { model.messageShown() }
+        shot("106-planned")
+        assertEquals("川沿いを歩く", app.api!!.created.single().title)
+        press("始める")
+        rule.waitForIdle()
+        assertEquals("broadcast-1", app.graph.controller.status.value.broadcast?.id)
+    }
+
+    /** 広告・高評価・ギフト・管理者（F-32〜F-34）。 */
+    @Test
+    fun liveStudio() {
+        val (app, model) = launchApp(signIn = true)
+        val studio = app.parts.studio!!
+        studio.ads = AdStatus(on = true, schedule = AdSchedule.Off)
+        studio.likes = 34
+        studio.refused["thumbnail"] = LiveApiError.FORBIDDEN
+        studio.moderators += Moderator("m1", "c9", "モデレーター")
+        app.picture = Base64.getDecoder().decode(PICTURE)
+        app.api!!.viewers = 128
+        val thumbnail = File.createTempFile("thumbnail", ".jpg").apply { writeBytes(ByteArray(100)) }
+        app.graph.controller.start(StartRequest.NewBroadcast("川沿いを歩く", Privacy.UNLISTED, madeForKids = false, thumbnail = thumbnail))
+        rule.waitForIdle()
+        val author = ChatAuthor("c7", "視聴者D")
+        app.parts.chat!!.receive(
+            *COMMENTS,
+            ChatEvent.Gift("g1", STARTED, author, "花束", jewels = 100, comboCount = 3, imageUrl = "https://example.invalid/gift.png"),
+            ChatEvent.Gift("g2", STARTED, author, "風船", jewels = 20),
+            ChatEvent.MembershipGift("g3", STARTED, author, count = 5, level = "応援"),
+        )
+        pass(minutes = 2)
+        shot("110-live")
+        press("ほか")
+        rule.waitForIdle()
+        rule.onNodeWithText("入れない").performScrollTo()
+        shot("111-ads")
+        rule.onNodeWithText("いま広告を入れる").performScrollTo().performClick()
+        rule.onNodeWithText("30分").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertTrue("insertAd" in studio.calls && "schedule Every(seconds=1800)" in studio.calls)
+        rule.onAllNodesWithText("広告を入れました").onLast().assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.runOnUiThread { model.messageShown() }
+        rule.runOnUiThread { model.open(Screen.Comments) }
+        shot("112-gifts")
+        comment("今日は晴れてますね")
+        rule.waitForIdle()
+        press("一時停止")
+        shot("113-restrict")
+        press("10分")
+        rule.waitForIdle()
+        assertEquals("c2" to 600L, app.api.banned.single())
+        comment("おはようございます")
+        rule.waitForIdle()
+        rule.onNodeWithText("モデレーターにする").performScrollTo().performClick()
+        shot("114-appoint")
+        rule.onAllNodesWithText("モデレーターにする").onLast().performClick()
+        rule.waitForIdle()
+        assertTrue("appoint c1" in studio.calls)
+        rule.runOnUiThread { model.messageShown() }
+        rule.runOnUiThread { model.open(Screen.Restrictions) }
+        shot("115-moderation")
+        rule.onAllNodesWithText("外す")[0].performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithText("外す").onLast().performClick()
+        rule.waitForIdle()
+        assertTrue(studio.calls.any { it.startsWith("dismiss") })
+    }
+
+    /** 収益化していないチャンネルには、広告の項目を出さない（F-32）。 */
+    @Test
+    fun noAdsWithoutMonetization() {
+        liveWithComments()
+        press("ほか")
+        rule.waitForIdle()
+        rule.onNodeWithText("いま広告を入れる").assertDoesNotExist()
+        rule.onNodeWithText("広告").assertDoesNotExist()
+    }
+
+    /** ログインなしで、URL からコメントを読む（F-35）。 */
+    @Test
+    fun publicChat() {
+        val (app, _) = launchApp(publicChat = true) { graph.keys.save(Secret("abcd-efgh-1234")) }
+        app.parts.publicChat!!.lives["https://youtu.be/abc"] = PublicLive("abc", "川沿いを歩く", "chat-9", concurrentViewers = 12)
+        app.controllerStart()
+        shot("120-live-key")
+        press("コメントを読む")
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("ちがうもの")
+        press("読む")
+        shot("121-not-found")
+        rule.onNode(hasSetTextAction()).performTextReplacement("https://youtu.be/abc")
+        press("読む")
+        rule.waitForIdle()
+        app.parts.chat!!.receive(*COMMENTS)
+        shot("122-reading")
+        press("ほか")
+        rule.waitForIdle()
+        rule.onNodeWithText("コメントの一覧").performScrollTo().performClick()
+        shot("123-comments")
+        comment("おはようございます")
+        shot("124-comment-menu")
+        rule.onNodeWithText("非表示").assertDoesNotExist()
+    }
+
+    /** 移り変わりと履歴（F-34）。 */
+    @Test
+    fun history() {
+        val (app, model) = launchApp(signIn = true) {
+            graph.recaps.add(
+                Recap(
+                    summary = SessionSummary(
+                        header = SessionHeader(sessionId = "r1", startedAtEpochMs = STARTED - 7_200_000, deviceModel = "TEST-1", osVersion = "36", appVersion = "1.0"),
+                        durationMs = 7_200_000,
+                        sampleCount = 7_200,
+                        averageKbps = 6_100,
+                        averageFps = 30f,
+                        disconnects = 0,
+                        disconnectedMs = 0,
+                        droppedByEncoder = 0,
+                        droppedByNetwork = 0,
+                        peakViewers = 212,
+                        chatReceived = 1_240,
+                    ),
+                    title = "川沿いを歩く",
+                    watchUrl = "https://www.youtube.com/watch?v=r1",
+                    insights = INSIGHTS,
+                ),
+            )
+            api!!.put(Broadcast("p1", "先週の夜の散歩", Privacy.PUBLIC, BroadcastStatus.COMPLETE, actualStartMs = STARTED - 7 * 86_400_000L))
+        }
+        model.open(Screen.Recaps)
+        shot("130-history")
+        rule.onNodeWithText("先週の夜の散歩").assertExists()
+        press("川沿いを歩く")
+        rule.waitForIdle()
+        rule.onNodeWithText("見ている人").performScrollTo()
+        shot("131-insights")
+        rule.onNodeWithText("このアプリで受け取った分です。", substring = true).performScrollTo()
+        shot("132-insights-money")
+    }
+
+    @Test
+    fun switchingTheChannel() {
+        val (app, _) = launchApp(signIn = true)
+        press("配信先を決める")
+        rule.waitForIdle()
+        rule.onAllNodesWithText("切替").onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(1, app.auth!!.switches)
+        rule.onNodeWithText("テストのチャンネル").assertExists()
+    }
+
     @Test
     fun externalCamera() {
         val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
@@ -672,6 +881,21 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
             ChatEvent.SuperChat("3", STARTED, ChatAuthor("c3", "視聴者C"), ChatAmount(1_000_000_000, "JPY", "￥1,000"), text = "おいしいものを食べてください", tier = 4),
             comment("4", "モデレーター", "風の音は大丈夫です", moderator = true),
             comment("5", "とても長い名前を付けている視聴者さんの表示名", "その橋の名前を知りたいです。前に行ったことがある気がするんですが、川の名前も思い出せなくて"),
+        )
+
+        /** 1画素だけの PNG。 */
+        const val PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+        val INSIGHTS = SessionInsights(
+            stepMs = 60_000,
+            viewers = List(120) { InsightPoint(it * 60_000L, 40 + (170 * kotlin.math.sin(it / 40.0)).toLong().coerceAtLeast(0) + it % 5) },
+            chat = List(120) { InsightPoint(it * 60_000L, 6L + (it * 7) % 11 + if (it in 58..64) 25 else 0) },
+            chatPeaks = listOf(InsightPoint(3_600_000, 41), InsightPoint(5_100_000, 22), InsightPoint(1_260_000, 19)),
+            money = listOf(MoneyTotal("JPY", 12_500_000_000, 9), MoneyTotal("USD", 15_500_000, 2)),
+            newMembers = 3,
+            giftedMembers = 5,
+            jewels = 420,
+            likes = 86,
         )
 
         fun comment(id: String, name: String, text: String, member: Boolean = false, moderator: Boolean = false) =

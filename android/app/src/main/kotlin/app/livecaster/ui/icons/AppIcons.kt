@@ -1662,10 +1662,10 @@ object AppIcons {
         }
     }
 
-    private fun icon(name: String, mirror: Boolean = false, content: ImageVector.Builder.() -> Unit): ImageVector =
+    internal fun icon(name: String, mirror: Boolean = false, content: ImageVector.Builder.() -> Unit): ImageVector =
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirror).apply(content).build()
 
-    private fun ImageVector.Builder.shape(fillType: PathFillType = PathFillType.NonZero, builder: PathBuilder.() -> Unit) {
+    internal fun ImageVector.Builder.shape(fillType: PathFillType = PathFillType.NonZero, builder: PathBuilder.() -> Unit) {
         path(fill = SolidColor(Color.Black), pathFillType = fillType, pathBuilder = builder)
     }
 }

@@ -7,6 +7,7 @@ import androidx.datastore.core.DataStore
 import app.livecaster.BuildConfig
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.chat.QuotaPacer
 import app.livecaster.core.chat.SpamSuspect
 import app.livecaster.core.control.ControlInput
 import app.livecaster.core.control.NetworkInput
@@ -19,6 +20,7 @@ import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.MetricSample
 import app.livecaster.core.metrics.SessionHeader
+import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.profile.OutcomeRecorder
 import app.livecaster.core.profile.StartContext
@@ -40,6 +42,8 @@ import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.PublicLive
+import app.livecaster.core.youtube.StatisticsApi
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.media.BgmSettings
 import app.livecaster.media.CameraCapabilities
@@ -85,8 +89,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -473,7 +479,7 @@ class LiveController(
         )
         session = live
         current.update {
-            it.copy(broadcast = broadcast, viewers = null, publish = PublishState.Connecting, quality = live.quality.state)
+            it.copy(broadcast = broadcast, viewers = null, likes = null, publicLive = null, publish = PublishState.Connecting, quality = live.quality.state)
         }
         live.jobs.launch { live.publisher.keyFrameRequests.collect { engine.requestKeyFrame() } }
         engine.applyQuality(live.quality.state)
@@ -501,19 +507,20 @@ class LiveController(
         if (video is EngineState.Failed) return video.toStartFailure()
         if (reached is PublishState.Failed) return reached.cause.toStartFailure()
 
-        openSessions.write(
-            OpenSession(
-                sessionId = id,
-                startedAtEpochMs = live.log.header.startedAtEpochMs,
-                destination = if (broadcast == null) Destination.STREAM_KEY else Destination.ACCOUNT,
-                orientation = setting.orientation,
-                broadcastId = broadcast?.id,
-                title = live.title,
-            ),
+        val open = OpenSession(
+            sessionId = id,
+            startedAtEpochMs = live.log.header.startedAtEpochMs,
+            destination = if (broadcast == null) Destination.STREAM_KEY else Destination.ACCOUNT,
+            orientation = setting.orientation,
+            broadcastId = broadcast?.id,
+            title = live.title,
         )
+        openSessions.write(open)
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
         run(live, broadcast)
+        if (parts.chat != null) live.jobs.launch { keepInsights(live, open) }
+        if (request is StartRequest.NewBroadcast && broadcast != null) live.jobs.launch { finishSetup(broadcast.id, request) }
         if (opening != null) runOpening(live, opening.durationMs)
         if (setting.autoRecord) startRecording()
         return null
@@ -553,8 +560,13 @@ class LiveController(
         if (request is StartRequest.StreamKey) return keys.load()?.let { PublishTarget(streamKey = it) to null }
         val api = parts.liveApi ?: throw LiveApiException(LiveApiError.UNAUTHORIZED)
         val broadcast = when (request) {
-            is StartRequest.NewBroadcast ->
-                api.createBroadcast(NewBroadcast(request.title, request.privacy, request.madeForKids))
+            is StartRequest.NewBroadcast -> {
+                val new = NewBroadcast(request.title, request.privacy, request.madeForKids, description = request.setup.description)
+                api.createBroadcast(new).also { made ->
+                    val problems = parts.studio?.let { BroadcastSetups(it).beforeStart(made.id, request.setup) }.orEmpty()
+                    current.update { it.copy(setupProblems = problems) }
+                }
+            }
             is StartRequest.Continue -> api.broadcast(request.broadcastId).let { if (it.autoStop) keepOpen(api, it) else it }
         }
         if (broadcast.status == BroadcastStatus.COMPLETE || broadcast.status == BroadcastStatus.REVOKED) {
@@ -575,6 +587,14 @@ class LiveController(
         broadcast
     }
 
+    /** 配信中でも変えられる設定を、裏で当てる。 */
+    private suspend fun finishSetup(id: String, request: StartRequest.NewBroadcast) {
+        val problems = parts.studio?.let { BroadcastSetups(it).afterStart(id, request.setup, request.thumbnail) }.orEmpty()
+        if (problems.isNotEmpty()) current.update { it.copy(setupProblems = it.setupProblems + problems) }
+    }
+
+    fun dismissSetupProblems() = current.update { it.copy(setupProblems = emptySet()) }
+
     private fun run(live: Session, broadcast: Broadcast?) {
         live.jobs.launch { markConnection(live) }
         live.jobs.launch { keepSending(live) }
@@ -588,21 +608,28 @@ class LiveController(
             scenes.collection.map { it.activeSceneId }.distinctUntilChanged().drop(1).collect { live.mark(MarkKind.SCENE_CHANGED) }
         }
         val api = live.api
-        if (api == null || broadcast == null) return
-        live.jobs.launch { keepBroadcastLive(live, api, broadcast.id) }
-        live.jobs.launch { watchViewers(api, broadcast.id) }
+        if (api != null && broadcast != null) {
+            live.jobs.launch { keepBroadcastLive(live, api, broadcast.id) }
+            parts.studio?.let { live.jobs.launch { watchStatistics(live, it, broadcast.id) } }
+        } else if (parts.publicChat == null) {
+            return
+        }
         val chat = parts.chat ?: return
+        parts.publicChat?.use(broadcast == null)
         live.jobs.launch { alerts.run() }
+        spam.clear()
+        // 公開の配信を読んでいるだけのときは、消すことも止めることもできないので、選び出さない。
+        if (broadcast != null) live.jobs.launch { chat.batches("spam").collect(spam::accept) }
+        live.jobs.launch { chat.batches("insights").collect { live.insights.accept(it.events, parts.clock.epochMs()) } }
         live.jobs.launch {
-            spam.clear()
-            chat.batches("spam").collect(spam::accept)
+            current.map { it.publicLive }.distinctUntilChangedBy { it?.videoId }.collectLatest { if (it != null) watchPublic(live, it) }
         }
         // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
         val since = live.log.header.startedAtEpochMs - CLOCK_SLACK_MS
         live.jobs.launch { chat.batches("alert").collect { batch -> alerts.offer(batch.events.filter { it.publishedAtMs >= since }) } }
         live.jobs.launch {
-            combine(current.map { it.broadcast?.liveChatId }.distinctUntilChanged(), remote.map { it.isOn(Feature.CHAT) }) { id, on ->
-                id.takeIf { on }
+            combine(current.distinctUntilChangedBy { it.chatId }, remote) { now, config ->
+                now.chatId.takeIf { config.isOn(Feature.CHAT) && (now.publicLive == null || config.isOn(Feature.PUBLIC_CHAT)) }
             }.distinctUntilChanged().collect { id -> if (id != null) chat.start(id) else chat.stop() }
         }
         live.jobs.launch {
@@ -628,7 +655,7 @@ class LiveController(
         }
         foreground.leave()
         clearStage()
-        current.update { it.copy(publish = PublishState.Idle, broadcast = null, startedAtMs = null) }
+        current.update { it.copy(publish = PublishState.Idle, broadcast = null, startedAtMs = null, setupProblems = emptySet()) }
     }
 
     private suspend fun endLocked(live: Session, completeBroadcast: Boolean, sendRest: Boolean) {
@@ -650,10 +677,11 @@ class LiveController(
         val recap = Recap(
             summary = summary,
             title = current.value.broadcast?.title ?: live.title,
-            watchUrl = current.value.broadcast?.watchUrl,
+            watchUrl = current.value.run { broadcast?.watchUrl ?: publicLive?.watchUrl },
             recordings = (live.recordings + recording?.files.orEmpty()).map(File::getPath).distinct(),
             recordingInterrupted = live.recordingInterrupted || recording?.failure != null,
             leftOpenBroadcastId = broadcastId.takeIf { leftOpen },
+            insights = live.insights.snapshot().takeUnless { it.isEmpty },
         )
         recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
         if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
@@ -669,6 +697,9 @@ class LiveController(
                 startedAtMs = null,
                 broadcast = null,
                 viewers = null,
+                likes = null,
+                publicLive = null,
+                setupProblems = emptySet(),
                 sentKbps = 0,
                 micMuted = false,
                 finishedRecapId = recap.id,
@@ -708,6 +739,7 @@ class LiveController(
                 watchUrl = interrupted.broadcastId?.let { "https://www.youtube.com/watch?v=$it" },
                 recordings = files.map(File::getPath),
                 recordingInterrupted = files.isNotEmpty(),
+                insights = interrupted.insights,
             ),
         ).forEach { parts.sessionLogs.delete(it.id) }
     }
@@ -862,8 +894,8 @@ class LiveController(
             charging = state.charging,
             cpuPercent = live.load?.cpuPercent,
             memoryMb = live.load?.memoryMb,
-            chatReceived = if (live.api == null) 0 else parts.chat?.state?.value?.received ?: 0,
-            chatLagMs = if (live.api == null) null else parts.takeChatLagMs(),
+            chatReceived = if (current.value.chatId == null) 0 else parts.chat?.state?.value?.received ?: 0,
+            chatLagMs = if (current.value.chatId == null) null else parts.takeChatLagMs(),
             viewers = current.value.viewers,
         )
     }
@@ -896,17 +928,59 @@ class LiveController(
         }
     }
 
-    private suspend fun watchViewers(api: LiveApi, id: String) {
+    /** 見ている人の数と高評価。割り当てが減ってきたら、コメントを読む分を残すために間を広げる。 */
+    private suspend fun watchStatistics(live: Session, api: StatisticsApi, id: String) = keepReading {
+        val now = api.statistics(id)
+        current.update { it.copy(viewers = now.viewers, likes = now.likes) }
+        live.insights.statistics(parts.clock.epochMs(), now.viewers, now.likes)
+    }
+
+    private suspend fun watchPublic(live: Session, public: PublicLive) {
+        val api = parts.publicChat ?: return
+        show(live, public.concurrentViewers)
+        keepReading { show(live, api.find(public.videoId).concurrentViewers) }
+    }
+
+    private fun show(live: Session, viewers: Long?) {
+        current.update { it.copy(viewers = viewers) }
+        live.insights.statistics(parts.clock.epochMs(), viewers, likes = null)
+    }
+
+    private val pacer = QuotaPacer()
+
+    private suspend fun keepReading(read: suspend () -> Unit) {
         while (true) {
-            delay(VIEWERS_EVERY_MS)
+            delay(pacer.statisticsPeriodMs(parts.chat?.state?.value?.quotaRemaining ?: Int.MAX_VALUE))
             try {
-                val viewers = api.concurrentViewers(id)
-                current.update { it.copy(viewers = viewers) }
+                read()
             } catch (e: LiveApiException) {
                 if (e.error == LiveApiError.QUOTA_EXCEEDED) return
             }
         }
     }
+
+    /** 途中で落ちても移り変わりが残るように、ときどき書いておく。変わっていなければ書かない。 */
+    private suspend fun keepInsights(live: Session, open: OpenSession) {
+        var last: SessionInsights? = null
+        while (true) {
+            delay(INSIGHTS_EVERY_MS)
+            val now = live.insights.snapshot()
+            if (now.isEmpty || now == last) continue
+            last = now
+            openSessions.write(open.copy(insights = now))
+        }
+    }
+
+    /** 配信キーで配信しているときに、公開の配信の URL からコメントを読み始める（F-35）。探せなければ [LiveApiException]。 */
+    suspend fun readPublicChat(urlOrId: String): PublicLive? {
+        val api = parts.publicChat ?: return null
+        val found = api.find(urlOrId)
+        if (found.liveChatId == null) return null
+        current.update { if (it.stage == Stage.LIVE && it.broadcast == null) it.copy(publicLive = found) else it }
+        return found
+    }
+
+    fun stopPublicChat() = current.update { it.copy(publicLive = null, viewers = null) }
 
     // ---- 配信中の操作
 
@@ -1099,8 +1173,7 @@ class LiveController(
         const val GO_LIVE_POLL_MS = 5_000L
         const val BROADCAST_CHECK_MS = 5 * 60_000L
 
-        /** 1日の割り当てを使いすぎない間隔（24時間で1,440単位）。 */
-        const val VIEWERS_EVERY_MS = 60_000L
+        const val INSIGHTS_EVERY_MS = 60_000L
         const val COMPLETE_ATTEMPTS = 3
         const val API_TIMEOUT_MS = 15_000L
     }

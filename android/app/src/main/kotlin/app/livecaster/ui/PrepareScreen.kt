@@ -47,7 +47,7 @@ import app.livecaster.store.AppSettings
 import app.livecaster.store.Destination
 import app.livecaster.ui.icons.AppIcons
 
-enum class PanelKind { DESTINATION, SCENES, EFFECTS, MORE, STATUS, END, BROADCAST, CAMERA, SOUND, REACTIONS }
+enum class PanelKind { DESTINATION, SCENES, EFFECTS, MORE, STATUS, END, BROADCAST, CAMERA, SOUND, REACTIONS, PUBLIC_CHAT }
 
 /** 配信前の準備。映りを見ながら、足りないものだけを埋めて始める。 */
 @Composable

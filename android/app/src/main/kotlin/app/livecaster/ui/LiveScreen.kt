@@ -69,6 +69,7 @@ import app.livecaster.media.RecordingFailure
 import app.livecaster.media.RecordingState
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.icons.AppIcons
+import app.livecaster.ui.icons.StudioIcons
 import kotlinx.coroutines.delay
 
 /** 1秒ごとに進む、いまの時刻（単調時計）。 */
@@ -159,7 +160,13 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
                         modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                     ) {
                         Box(Modifier.weight(1f)) {
-                            if (settings.showComments && status.broadcast != null && model.chat != null && model.isOn(Feature.CHAT)) {
+                            if (status.broadcast == null && status.publicLive == null && model.canReadPublicChat) {
+                                Pill(Modifier.heightIn(min = 44.dp), onClick = { panel = PanelKind.PUBLIC_CHAT }) {
+                                    Icon(AppIcons.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("コメントを読む", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (settings.showComments && status.chatId != null && model.chat != null && model.isOn(Feature.CHAT)) {
                                 CommentOverlay(model, settings.commentScale, Modifier.heightIn(max = if (sideways) 170.dp else 250.dp), onOpen = { model.open(Screen.Comments) })
                             }
                         }
@@ -194,6 +201,7 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
             PanelKind.CAMERA -> CameraPanel(model, settings, status, onClose = { panel = null })
             PanelKind.SOUND -> SoundPanel(model, settings, onClose = { panel = null })
             PanelKind.REACTIONS -> ReactionPanel(model.controller::react, onClose = { panel = null })
+            PanelKind.PUBLIC_CHAT -> PublicChatPanel(model, status, onClose = { panel = null })
             PanelKind.STATUS -> StatusPanel(status, device, onClose = { panel = null })
             PanelKind.BROADCAST -> BroadcastPanel(model, status, onClose = { panel = null })
             PanelKind.END -> EndPanel(model, status, onClose = { panel = null })
@@ -226,6 +234,12 @@ private fun LiveHeader(model: AppViewModel, status: LiveStatus, device: DeviceSt
             status.viewers?.let {
                 Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "見ている人 ${countText(it)}人" }) {
                     Icon(AppIcons.Group, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(countText(it), style = MaterialTheme.typography.labelLarge.tabular)
+                }
+            }
+            status.likes?.let {
+                Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "高評価 ${countText(it)}" }) {
+                    Icon(StudioIcons.ThumbUp, contentDescription = null, modifier = Modifier.size(14.dp))
                     Text(countText(it), style = MaterialTheme.typography.labelLarge.tabular)
                 }
             }
@@ -357,6 +371,9 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         }
         if (status.apiProblem) {
             add { NoticeBar("YouTube に反映できませんでした。", action = "閉じる", onAction = model.controller::dismissApiProblem) }
+        }
+        status.setupProblems.text()?.let {
+            add { NoticeBar("$it。", action = "閉じる", onAction = model.controller::dismissSetupProblems) }
         }
         if (device.batteryPercent != null && device.batteryPercent <= 10 && device.charging != true) {
             add { NoticeBar("電池が残り${device.batteryPercent}%です。充電してください。", icon = AppIcons.BatteryStd) }

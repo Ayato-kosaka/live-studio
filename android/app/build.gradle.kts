@@ -6,7 +6,7 @@ plugins {
 
 /**
  * 版ごとに変わる接続先。秘密ではないが、値はリポジトリに置かず、`-P` か `~/.gradle/gradle.properties` で渡す。
- * 渡さない版は、その機能を出さずに動く（ログイン → 配信キー、遠隔設定 → 内蔵の既定値、要望 → 共有シート）。
+ * 渡さない版は、その機能を出さずに動く（ログイン → 配信キー、公開の配信のコメント → 出さない、遠隔設定 → 内蔵の既定値、要望 → 共有シート）。
  */
 fun setting(name: String): String = providers.gradleProperty("livecaster.$name").getOrElse("")
 
@@ -30,6 +30,8 @@ android {
 
         // Google Cloud にこのアプリ（パッケージ名と署名）の OAuth クライアントを登録した版だけ true にする。
         buildConfigField("boolean", "GOOGLE_SIGN_IN", (setting("googleSignIn") == "true").toString())
+        // ログインなしで公開の配信のコメントを読む鍵（F-35）。アプリに入るので、Google Cloud でこのアプリと YouTube Data API だけに絞ったものを渡す。
+        buildConfigField("String", "YOUTUBE_API_KEY", quoted(setting("youtubeApiKey")))
         buildConfigField("String", "REMOTE_CONFIG_URL", quoted(setting("remoteConfigUrl")))
         buildConfigField("String", "FEEDBACK_URL", quoted(setting("feedbackUrl")))
     }

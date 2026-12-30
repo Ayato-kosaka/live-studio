@@ -64,6 +64,10 @@ private val TIME = DateTimeFormatter.ofPattern("H:mm", Locale.JAPAN)
 
 fun timeText(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String = TIME.format(Instant.ofEpochMilli(epochMs).atZone(zone))
 
+private val DATE = DateTimeFormatter.ofPattern("M月d日（E）", Locale.JAPAN)
+
+fun dateText(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String = DATE.format(Instant.ofEpochMilli(epochMs).atZone(zone))
+
 /** 理由と、次にすること。 */
 data class Guidance(val title: String, val body: String)
 
@@ -104,7 +108,7 @@ fun ChatEvent.body(): String = when (this) {
     is ChatEvent.NewMember -> level
     is ChatEvent.MembershipGift -> level
     is ChatEvent.MembershipGiftReceived -> level
-    is ChatEvent.Gift -> altText
+    is ChatEvent.Gift -> if (jewels > 0) "${countText(jewels.toLong())} Jewels" else altText
     is ChatEvent.Poll -> question
     is ChatEvent.Notice -> text
     is ChatEvent.Deleted, is ChatEvent.UserBanned -> ""

@@ -2,6 +2,7 @@ package app.livecaster.live
 
 import app.livecaster.core.Clock
 import app.livecaster.core.control.QualityController
+import app.livecaster.core.metrics.InsightsRecorder
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.SessionLog
 import app.livecaster.core.metrics.SessionMark
@@ -57,6 +58,9 @@ internal class Session(
 
     /** 送信の始め直しを1つずつ行う（送信の失敗と、映像の作り直しが重なることがある）。 */
     val sending = Mutex()
+
+    /** 終えたあとに見せる移り変わり。 */
+    val insights = InsightsRecorder(log.header.startedAtEpochMs)
 
     val recordings = mutableListOf<File>()
     var recordingInterrupted = false

@@ -332,7 +332,7 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene, onDr
             if (draft.scene?.layers?.any { it is Layer.Drawing } == true) onDraw()
         }
         AddButton(AppIcons.Schedule, "時計") { add(NewLayers.clock(scene.orientation)) }
-        if (model.canSignIn) {
+        if (model.canSignIn || model.canReadPublicChat) {
             if (scene.layers.none { it is Layer.PinnedComment }) AddButton(AppIcons.PushPin, "固定コメント") { add(NewLayers.pinnedComment(scene.orientation)) }
             if (remote.isOn(Feature.COMMENT_OVERLAY) && scene.layers.none { it is Layer.Comments }) {
                 AddButton(AppIcons.Forum, "流れるコメント") { add(NewLayers.comments(scene.orientation)) }

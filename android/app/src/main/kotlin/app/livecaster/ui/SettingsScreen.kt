@@ -102,7 +102,7 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
             SectionTitle("配信中")
             SwitchRow("通話中はマイクを切る", settings.muteDuringCalls, { on -> model.change { it.copy(muteDuringCalls = on) } }, description = "話した内容が配信に入らないようにします")
             SettingRow("自動で省電力表示にする", value = dimText(settings.dimAfterMinutes), onClick = { dialog = SettingDialog.DIM })
-            if (model.canSignIn) SettingRow("コメントの字の大きさ", value = scaleText(settings.commentScale), onClick = { dialog = SettingDialog.COMMENT_SCALE })
+            if (model.canSignIn || model.canReadPublicChat) SettingRow("コメントの字の大きさ", value = scaleText(settings.commentScale), onClick = { dialog = SettingDialog.COMMENT_SCALE })
 
             SectionTitle("このアプリ")
             if (status.stage == Stage.PREPARING && model.isOn(Feature.COMPANION)) {

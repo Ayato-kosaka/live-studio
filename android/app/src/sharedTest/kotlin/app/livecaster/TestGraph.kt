@@ -31,6 +31,7 @@ import app.livecaster.device.ProcessLoad
 import app.livecaster.fake.FakeClock
 import app.livecaster.fake.FakeLiveApi
 import app.livecaster.fake.FakeLiveParts
+import app.livecaster.fake.FakePublicChat
 import app.livecaster.feedback.FeedbackSender
 import app.livecaster.input.LocalNetworks
 import app.livecaster.input.ScreenCapture
@@ -147,6 +148,15 @@ class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN, private val token: St
         return SignInStep.Done
     }
 
+    /** 切り替えた回数。 */
+    var switches = 0
+        private set
+
+    override suspend fun beginSwitch(): SignInStep {
+        switches++
+        return SignInStep.Done
+    }
+
     override fun finishSignIn(resultCode: Int, data: Intent?) = true
 
     override suspend fun accessToken(): Secret =
@@ -169,10 +179,14 @@ class TestApp(
     remoteJson: String? = null,
     val clock: Clock = FakeClock(),
     val directory: File = Files.createTempDirectory("app").toFile(),
+    publicChat: Boolean = false,
 ) {
     val context: Context = ApplicationProvider.getApplicationContext()
     val api = if (signIn) FakeLiveApi() else null
-    val parts = FakeLiveParts(clock, scope, api)
+    val parts = FakeLiveParts(clock, scope, api, publicChat = if (publicChat) FakePublicChat() else null)
+
+    /** ギフトの絵として返すもの。null なら取れない。 */
+    var picture: ByteArray? = null
     val device = FakeDevice()
     val foreground = FakeForeground()
     val auth = if (signIn) FakeSignIn() else null
@@ -204,6 +218,7 @@ class TestApp(
         screenCapture = screen,
         speech = speech,
         companionPorts = listOf(0),
+        images = Downloader { _, _, _ -> Fetched.Fresh(picture ?: throw IOException(), null) },
     )
 
     suspend fun change(transform: (AppSettings) -> AppSettings) {

@@ -13,7 +13,10 @@ import app.livecaster.core.youtube.AuthSession
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.IngestStatus
+import app.livecaster.core.youtube.BroadcastSetup
+import app.livecaster.core.youtube.Latency
 import app.livecaster.core.youtube.LiveApi
+import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
 import app.livecaster.fake.FakeEngine
@@ -80,7 +83,7 @@ class YouTubeWiringTest {
     @Test
     fun aBroadcastGoesOutIsReadAndEnds() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtube.baseUrl)
+        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtubeOrigin = youtube.baseUrl)
         val parts = object : LiveParts by real {
             override val engine: LiveEngine = FakeEngine(real.clock, scope)
             override fun newPublisher(delayMs: Long): StreamPublisher = FakePublisher(clock)
@@ -134,6 +137,68 @@ class YouTubeWiringTest {
         // 数秒の配信は、次の初期値の材料にしない。
         assertEquals(0, parts.profileStore.load().outcomes.size)
         assertEquals(AppSettings().quality, settings.data.first().quality)
+    }
+
+    /** 予約 → 枠の設定 → 広告 → 管理者 → 履歴を、アプリの組み立てのまま擬似 YouTube に通す（F-31〜F-34）。 */
+    @Test
+    fun theStudioPartsReachYouTube(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtubeOrigin = youtube.baseUrl)
+        val api = assertNotNull(real.liveApi)
+        val studio = assertNotNull(real.studio)
+        assertNull(real.publicChat)
+        val category = studio.categories("JP", "ja").first()
+        val image = folder.newFile("thumbnail.jpg").apply { writeBytes(byteArrayOf(-1, -40, -1, -32) + ByteArray(100)) }
+        val made = api.plan(
+            BroadcastSetups(studio),
+            NewBroadcast("夜の配信", Privacy.UNLISTED, madeForKids = false, scheduledStartMs = System.currentTimeMillis() + 3_600_000),
+            BroadcastSetup("夜の街を歩きます", category.id, Latency.LOW, dvr = false),
+            image,
+        )
+        assertEquals(emptySet(), made.problems)
+        val id = made.broadcast.id
+        assertEquals(listOf(id), api.upcomingBroadcasts().map { it.id })
+        assertEquals(104, youtube.thumbnailOf(id)?.size)
+        assertTrue("夜の街を歩きます" in youtube.broadcastJson(id).toString())
+        // 収益化していないチャンネル。
+        assertNull(studio.ads(id))
+
+        val chat = assertNotNull(made.broadcast.liveChatId)
+        val added = studio.addModerator(chat, "UC-helper")
+        assertEquals(listOf("UC-helper"), studio.moderators(chat).map { it.channelId })
+        studio.removeModerator(added.id)
+        assertEquals(emptyList(), youtube.moderatorChannels())
+
+        studio.deleteBroadcast(id)
+        assertEquals(emptyList(), api.upcomingBroadcasts())
+    }
+
+    /** ログインの設定が無く、API キーだけを渡した版（F-35）。 */
+    @Test
+    fun aKeyOnlyBuildReadsAPublicChat(): Unit = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        youtube.addLiveBroadcast("public-0001", "だれかの配信")
+        val real = DefaultLiveParts(context, null, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtube.baseUrl, apiKey = youtube.validApiKey)
+        assertNull(real.liveApi)
+        assertNull(real.studio)
+        val public = assertNotNull(real.publicChat)
+        val hub = assertNotNull(real.chat)
+        val found = public.find("https://www.youtube.com/live/public-0001")
+        assertEquals("だれかの配信", found.title)
+        val chat = assertNotNull(found.liveChatId)
+        public.use(true)
+        hub.start(chat)
+        youtube.post(chat, listOf(ChatEvent.Text("t1", System.currentTimeMillis(), ChatAuthor("UC1", "視聴者A"), "こんにちは")))
+        withTimeout(WAIT_MS) { hub.display.first { d -> d.events.any { it.id == "t1" } } }
+        hub.stop()
+    }
+
+    @Test
+    fun aBuildWithoutLoginOrKeyHasNoChat() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val real = DefaultLiveParts(context, null, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtube.baseUrl)
+        assertNull(real.publicChat)
+        assertNull(real.chat)
     }
 
     private suspend fun LiveController.await(ready: (LiveStatus) -> Boolean) = withTimeout(WAIT_MS) { status.first(ready) }

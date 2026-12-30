@@ -9,7 +9,6 @@ import app.livecaster.core.youtube.HttpResponse
 import app.livecaster.core.youtube.HttpTransport
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
-import app.livecaster.core.youtube.YOUTUBE_API_ORIGIN
 import app.livecaster.core.youtube.apiUrl
 import app.livecaster.core.youtube.authorize
 import app.livecaster.core.youtube.bodyText
@@ -38,7 +37,7 @@ class YouTubeChatSource(
     private val transport: HttpTransport,
     private val credential: ApiCredential,
     private val clock: Clock,
-    private val origin: String = YOUTUBE_API_ORIGIN,
+    private val origin: String,
     /** 金額・お知らせ・スタンプの説明の言葉。 */
     private val language: String = "ja",
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,

@@ -12,6 +12,7 @@ import app.livecaster.core.profile.ProfileStore
 import app.livecaster.core.remote.RemoteDecision
 import app.livecaster.core.scene.SceneStore
 import app.livecaster.core.youtube.LiveApi
+import app.livecaster.core.youtube.StudioApi
 import app.livecaster.media.LiveEngine
 import app.livecaster.stream.StreamPublisher
 import java.io.OutputStream
@@ -31,7 +32,13 @@ interface LiveParts {
     /** ログインの設定が無い版では null。そのとき画面にログインを出さず、配信キーだけで配信する（F-02）。 */
     val liveApi: LiveApi?
 
-    /** コメントの取得には認可が要るので、[liveApi] が無ければ null。 */
+    /** 枠の設定・広告・管理者・数。[liveApi] があるときだけある。 */
+    val studio: StudioApi? get() = null
+
+    /** ログインなしのコメント。API キーの無い版では null で、画面に項目を出さない（F-35）。 */
+    val publicChat: PublicChat? get() = null
+
+    /** コメントの取得には認可か API キーが要るので、[liveApi] も [publicChat] も無ければ null。 */
     val chat: ChatHub?
 
     /** 前に呼んでから、コメントが届いてから渡すまでに遅れた最大。測れなければ null。 */

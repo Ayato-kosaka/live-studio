@@ -9,6 +9,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.livecaster.AppGraph
+import app.livecaster.auth.SignInSession
 import app.livecaster.auth.SignInStep
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatEvent
@@ -72,6 +73,12 @@ sealed interface Screen {
 
     data object Restrictions : Screen
 
+    /** 枠の設定（F-31）。 */
+    data object BroadcastSetup : Screen
+
+    /** 予約した配信（F-31）。 */
+    data object Planned : Screen
+
     data object Scenes : Screen
 
     data class SceneEditor(val sceneId: String) : Screen
@@ -116,11 +123,17 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     val capabilities get() = graph.parts.engine.capabilities
     val moderation: Moderation? = graph.parts.liveApi?.let { api -> chat?.let { Moderation(api, it, graph.parts.clock) } }
 
+    /** 枠の設定・広告・管理者・履歴・ログインなしのコメント。 */
+    val studio = StudioModel(graph, viewModelScope, ::say)
+
     /** ログインの設定が無い版では、画面にログインを出さない。 */
     val canSignIn = graph.auth != null && graph.parts.liveApi != null
 
     /** 枠を作る・題を変えるところまで、このアプリでできる。 */
     val canUseAccount get() = canSignIn && isOn(Feature.BROADCAST_API)
+
+    /** 配信キーで配信しているときに、公開の配信のコメントを読める版か（F-35）。 */
+    val canReadPublicChat get() = graph.parts.publicChat != null && isOn(Feature.PUBLIC_CHAT) && isOn(Feature.CHAT)
 
     val settings: StateFlow<AppSettings?> = graph.settings.data.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     /** 配信中は変わらない。 */
@@ -153,7 +166,12 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { interruptedState.value = controller.interrupted() }
         viewModelScope.launch {
             // 配信が終わったら、止めた人の一覧を残さない。
-            status.map { it.stage }.distinctUntilChanged().collect { if (it == Stage.PREPARING) moderation?.clear() }
+            status.map { it.stage }.distinctUntilChanged().collect {
+                if (it == Stage.PREPARING) {
+                    moderation?.clear()
+                    studio.broadcastEnded()
+                }
+            }
         }
         viewModelScope.launch { authState.collect { if (it == AuthState.SIGNED_IN) refreshAccount() else accountState.value = AccountState() } }
     }
@@ -318,10 +336,18 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     // ---- アカウント
 
     /** 同意の画面が要るときだけ [openConsent] を呼ぶ。 */
-    fun signIn(openConsent: (IntentSender) -> Unit) {
+    fun signIn(openConsent: (IntentSender) -> Unit) = openSignIn(openConsent) { beginSignIn() }
+
+    /** 使うチャンネルを選び直す。やめたら、いまのチャンネルのまま。 */
+    fun switchAccount(openConsent: (IntentSender) -> Unit) {
+        // 配信中に替えると、いまの枠を操作できなくなる。
+        if (status.value.stage == Stage.PREPARING) openSignIn(openConsent) { beginSwitch() } else say("配信を終えてから切り替えてください")
+    }
+
+    private fun openSignIn(openConsent: (IntentSender) -> Unit, begin: suspend SignInSession.() -> SignInStep) {
         val auth = graph.auth ?: return
         viewModelScope.launch {
-            when (val step = auth.beginSignIn()) {
+            when (val step = auth.begin()) {
                 SignInStep.Done -> signedIn()
                 is SignInStep.NeedsConsent -> openConsent(step.sender)
                 SignInStep.Unavailable -> say("ログインできませんでした")
@@ -331,10 +357,13 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
 
     fun signInFinished(resultCode: Int, data: Intent?) {
         val auth = graph.auth ?: return
-        if (auth.finishSignIn(resultCode, data)) signedIn() else say("ログインしていません")
+        if (auth.finishSignIn(resultCode, data)) signedIn() else if (authState.value != AuthState.SIGNED_IN) say("ログインしていません")
     }
 
     private fun signedIn() {
+        // 別のチャンネルになっていることがある。前のものを出したままにしない。
+        accountState.value = AccountState()
+        studio.accountChanged()
         change { it.copy(destination = Destination.ACCOUNT) }
         refreshAccount()
     }
@@ -342,6 +371,9 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     fun signOut() {
         viewModelScope.launch {
             graph.auth?.signOut()
+            studio.accountChanged()
+            // 許可を取り消したら、受け取った数も持ち続けない。
+            graph.recaps.forgetYouTube()
             save { it.copy(destination = Destination.STREAM_KEY) }
         }
     }
@@ -382,7 +414,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
             Destination.ACCOUNT -> {
                 val kids = now.madeForKids
                 if (authState.value != AuthState.SIGNED_IN || now.title.isBlank() || kids == null) return false
-                StartRequest.NewBroadcast(now.title.trim(), now.privacy, kids)
+                StartRequest.NewBroadcast(now.title.trim(), now.privacy, kids, now.setup, graph.thumbnails.file(now.thumbnail))
             }
         }
         controller.start(request)

@@ -9,6 +9,7 @@ import app.livecaster.core.control.Resolution
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Orientation
+import app.livecaster.core.youtube.BroadcastSetup
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.media.AudioControls
 import java.io.IOException
@@ -71,6 +72,10 @@ data class AppSettings(
     val privacy: Privacy = Privacy.UNLISTED,
     /** 子ども向けかどうか。YouTube が必ず答えさせるので、選ぶまでは null。 */
     val madeForKids: Boolean? = null,
+    /** 説明・分類・遅延など。変えるまで、次の配信にも使う（F-31）。 */
+    val setup: BroadcastSetup = BroadcastSetup(),
+    /** サムネイル。[ThumbnailStore] の中の名前。 */
+    val thumbnail: String? = null,
     val orientation: Orientation = Orientation.PORTRAIT,
     val quality: QualityTarget = QualityTarget(),
     /** 使える端末でだけ効く。始められなければ H.264 で始める（F-27）。 */

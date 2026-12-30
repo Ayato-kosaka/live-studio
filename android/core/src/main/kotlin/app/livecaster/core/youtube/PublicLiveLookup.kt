@@ -10,7 +10,9 @@ data class PublicLive(
     val title: String,
     val liveChatId: String?,
     val concurrentViewers: Long? = null,
-)
+) {
+    val watchUrl: String get() = "https://www.youtube.com/watch?v=$videoId"
+}
 
 /**
  * ログインなしで、動画の URL からコメント欄を見つける。見つけた [PublicLive.liveChatId] を、
@@ -21,7 +23,7 @@ class PublicLiveLookup(
     transport: HttpTransport,
     key: ApiCredential.Key,
     quota: QuotaLedger,
-    origin: String = YOUTUBE_API_ORIGIN,
+    origin: String,
 ) {
     private val http = YouTubeHttp(transport, key, quota, origin)
 

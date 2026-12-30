@@ -51,6 +51,7 @@ import app.livecaster.store.AppSettings
 import app.livecaster.store.Destination
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.icons.AppIcons
+import app.livecaster.ui.icons.StudioIcons
 import kotlinx.coroutines.launch
 
 private const val MAX_TITLE = 100
@@ -157,10 +158,11 @@ private fun AccountSection(model: AppViewModel, settings: AppSettings, onClose: 
         Text(
             account.channel?.title ?: if (account.loading) "読み込んでいます" else "YouTube",
             style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
+        SecondaryButton("切替", onClick = { model.switchAccount { consent.launch(IntentSenderRequest.Builder(it).build()) } })
         IconButton(onClick = model::refreshAccount) { Icon(AppIcons.Restore, contentDescription = "読み直す") }
     }
     account.problem?.let { NoticeBar(it) }
@@ -200,6 +202,12 @@ private fun AccountSection(model: AppViewModel, settings: AppSettings, onClose: 
     Choice(Privacy.entries, settings.privacy, { choice -> model.change { it.copy(privacy = choice) } }, label = ::privacyText)
     Text("子ども向けの内容ですか", style = MaterialTheme.typography.bodyMedium)
     Choice(listOf(false, true), settings.madeForKids, { choice -> model.change { it.copy(madeForKids = choice) } }) { if (it) "子ども向け" else "子ども向けではない" }
+    if (model.studio.isAvailable) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("くわしい設定", icon = AppIcons.Tune, modifier = Modifier.weight(1f), onClick = { model.open(Screen.BroadcastSetup) })
+            SecondaryButton("予約", icon = StudioIcons.CalendarMonth, modifier = Modifier.weight(1f), onClick = { model.open(Screen.Planned) })
+        }
+    }
     PrimaryButton("決める", enabled = title.isNotBlank() && settings.madeForKids != null, onClick = onClose, modifier = Modifier.fillMaxWidth())
 }
 
@@ -311,7 +319,11 @@ fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, on
         )
         CaptionsRow(model)
         ConnectButtons(model, onClose)
-        if (live && status.broadcast != null) {
+        if (live && status.broadcast != null && model.isOn(Feature.ADS)) AdsSection(model, status.broadcast.id)
+        if (live && status.broadcast == null && model.canReadPublicChat) {
+            SecondaryButton(if (status.publicLive == null) "配信の URL からコメントを読む" else "読んでいる配信", icon = AppIcons.Chat, modifier = Modifier.fillMaxWidth(), onClick = { open(PanelKind.PUBLIC_CHAT) })
+        }
+        if (live && status.chatId != null) {
             SwitchRow(
                 "この画面にコメントを重ねる",
                 checked = settings.showComments,

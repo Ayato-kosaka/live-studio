@@ -85,7 +85,9 @@ fun AppRoot(model: AppViewModel) {
                 else -> LiveScreen(model, status)
             }
             Screen.Comments -> CommentsScreen(model, status)
-            Screen.Restrictions -> RestrictionsScreen(model)
+            Screen.Restrictions -> RestrictionsScreen(model, status)
+            Screen.BroadcastSetup -> BroadcastSetupScreen(model)
+            Screen.Planned -> PlannedScreen(model)
             Screen.Scenes -> ScenesScreen(model)
             is Screen.SceneEditor -> SceneEditorScreen(model)
             Screen.Library -> LibraryScreen(model)
