@@ -396,6 +396,11 @@ struct SupportTests {
         #expect(clockText(ms: 245_000) == "4:05")
         #expect(durationText(ms: 3_720_000) == "1時間2分")
         #expect(durationText(ms: 45_000) == "45秒")
+        #expect(clipped("あいう", to: 3) == "あいう")
+        // 絵文字は1つで何字分にもなる。途中では切らない。
+        #expect(clipped("あ👨‍👩‍👧い", to: 8) == "あ")
+        #expect(clipped("あ👨‍👩‍👧い", to: 9) == "あ👨‍👩‍👧")
+        #expect(oneLine("朝の\n散歩", 100) == "朝の散歩")
         #expect(speedText(kbps: 6_120) == "6.1 Mbps")
         #expect(countText(1_234_567) == "1,234,567")
         #expect(countText(-1_000) == "-1,000")

@@ -42,6 +42,19 @@ public func sizeText(bytes: Int64) -> String {
     bytes >= 1_000_000_000 ? "\(fixed(Double(bytes) / 1e9, 1)) GB" : "\(fixed(Double(bytes) / 1e6, 0)) MB"
 }
 
+/// YouTube と同じ数え方（UTF-16）で `limit` まで。絵文字の途中では切らない。
+public func clipped(_ text: String, to limit: Int) -> String {
+    var room = limit
+    let kept = text.prefix { character in
+        room -= String(character).utf16.count
+        return room >= 0
+    }
+    return kept.endIndex == text.endIndex ? text : String(kept)
+}
+
+/// 改行を抜いて、`limit` までにする。
+public func oneLine(_ text: String, _ limit: Int) -> String { clipped(text.contains(where: \.isNewline) ? text.filter { !$0.isNewline } : text, to: limit) }
+
 public func resolutionText(_ resolution: Resolution) -> String { "\(resolution.shortSide)p" }
 
 public func qualityText(_ target: QualityTarget) -> String { "\(resolutionText(target.resolution))・\(target.fps)コマ" }
@@ -127,7 +140,7 @@ extension ChatEvent {
         case .newMember(let e): e.level
         case .membershipGift(let e): e.level
         case .membershipGiftReceived(let e): e.level
-        case .gift(let e): e.altText
+        case .gift(let e): e.jewels > 0 ? "\(countText(Int64(e.jewels))) Jewels" : e.altText
         case .poll(let e): e.question
         case .notice(let e): e.text
         case .deleted, .userBanned: ""

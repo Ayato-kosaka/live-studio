@@ -220,11 +220,13 @@ public func latencyNote(_ latency: Latency) -> String {
     }
 }
 
-public func adText(_ schedule: AdSchedule) -> String {
-    switch schedule {
-    case .off: "入れない"
-    case .every(let seconds): "\(seconds / 60)分"
-    case .byYouTube: "おまかせ"
+extension AdSchedule {
+    public var text: String {
+        switch self {
+        case .off: "入れない"
+        case .every(let seconds): "\(seconds / 60)分"
+        case .byYouTube: "おまかせ"
+        }
     }
 }
 

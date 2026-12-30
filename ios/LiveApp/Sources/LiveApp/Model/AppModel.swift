@@ -14,7 +14,6 @@ public enum Screen: Hashable, Sendable {
     case notices
     case feedback
     case recaps
-    case moderators
     case reservations
     case setup
     case externalCamera
@@ -217,7 +216,7 @@ public final class AppModel {
 
     // MARK: 準備と配信
 
-    /// 画面が前に出た・許可が下りた・向きや画質を変えたとき。
+    /// 画面が前に出た・許可が下りたとき。向きや画質を変えたときは、進行の側が開き直す。
     public func openPreview() { order { await $0.openPreview() } }
 
     public func closePreview() { order { await $0.closePreview() } }
@@ -318,20 +317,23 @@ public final class AppModel {
     // MARK: 設定
 
     public func change(_ change: @escaping @Sendable (inout AppSettings) -> Void) {
-        change(&settings)
-        saving += 1
-        Task {
-            await save(change)
-            saving -= 1
-            if saving == 0 { settings = services.settings.value }
-        }
+        show(change)
+        Task { await write(change) }
     }
 
     @discardableResult
     func save(_ change: @Sendable (inout AppSettings) -> Void) async -> Bool {
-        // 書き終わるのを待たずに見せる。待つと、入れたスイッチが一瞬戻って見える。
+        show(change)
+        return await write(change)
+    }
+
+    /// 書き終わるのを待たずに見せる。待つと、入れたスイッチが一瞬戻って見える。
+    private func show(_ change: (inout AppSettings) -> Void) {
         change(&settings)
         saving += 1
+    }
+
+    private func write(_ change: @Sendable (inout AppSettings) -> Void) async -> Bool {
         let saved = await services.settings.save(change)
         saving -= 1
         if saving == 0 { settings = services.settings.value }
@@ -343,7 +345,6 @@ public final class AppModel {
         Task {
             await save { $0.orientation = orientation }
             await services.scenes.update { $0.active(for: orientation) }
-            openPreview()
         }
     }
 

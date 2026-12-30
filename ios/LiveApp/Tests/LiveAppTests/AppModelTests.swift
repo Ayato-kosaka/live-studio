@@ -108,6 +108,20 @@ struct AppModelTests {
         await app.end()
     }
 
+    /// 画質を変えたら、選んだ画質で映りを開き直す。前に出ていないあいだは、カメラを開かない。
+    @Test func changingTheQualityReopensThePreview() async {
+        let app = await ModelApp()
+        let model = app.model
+        model.setQuality(resolution: .p720, fps: 30)
+        await app.until("残らない") { model.services.settings.value.quality.resolution == .p720 }
+        #expect(app.parts.fakeEngine.told.withLock(\.prepared).isEmpty)
+        model.openPreview()
+        await app.until("開かない") { app.parts.fakeEngine.told.withLock(\.prepared).last?.quality.resolution == .p720 }
+        model.setOrientation(.landscape)
+        await app.until("開き直さない") { app.parts.fakeEngine.told.withLock(\.prepared).last?.orientation == .landscape }
+        await app.end()
+    }
+
     @Test func accountNeedsATitleAndTheKidsAnswer() async {
         let app = await ModelApp(signIn: true)
         let model = app.model
@@ -209,6 +223,17 @@ struct AppModelTests {
         #expect(model.path.isEmpty)
         await app.until("保存されない") { model.scenes.active?.layers.count == 2 }
         await app.end()
+    }
+
+    /// 上限を超える線は、前の線を消さずに断る。
+    @Test func tooManyStrokesAreRefused() throws {
+        var scene = Scene(id: "s", name: "場面")
+        let stroke = Stroke(points: [0, 0, 1, 1])
+        for _ in 0..<SceneCodec.maxStrokes { scene = try scene.drawing(stroke) }
+        #expect(throws: (any Error).self) { try scene.drawing(stroke) }
+        #expect(throws: (any Error).self) {
+            try Scene(id: "s", name: "場面").drawing(Stroke(points: Array(repeating: 0.5, count: SceneCodec.maxStrokePoints * 2 + 2)))
+        }
     }
 
     @Test func drawingAddsUndoesAndClears() async {

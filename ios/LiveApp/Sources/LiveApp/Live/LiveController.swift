@@ -169,6 +169,9 @@ public actor LiveController {
                     if case .captions(let layer) = $0 { layer.visible } else { false }
                 })
             },
+            follow([settings.state.changes], { PreviewSetting($0.settings.value) }) { me, _ in
+                if me.previewWanted, !me.status.value.isOnAir { me.openPreview() }
+            },
             follow([settings.state.changes, remote.changes], {
                 $0.remote.value.isOn(.beauty) ? $0.settings.value.effects : EffectSettings()
             }) { me, effects in
@@ -944,4 +947,19 @@ public actor LiveController {
     }
 
     func usedEffects() -> EffectSettings { trialEffects ?? shownEffects }
+}
+
+/// 変えたら、映りを開き直すもの。
+private struct PreviewSetting: Equatable {
+    let orientation: Orientation
+    let quality: QualityTarget
+    let hevc: Bool
+    let keyFrameSec: Int
+
+    init(_ settings: AppSettings) {
+        orientation = settings.orientation
+        quality = settings.quality
+        hevc = settings.hevc
+        keyFrameSec = settings.keyFrameSec
+    }
 }
