@@ -64,6 +64,11 @@ class LaunchTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             waitFor("配信先を決める")
             compose.onNodeWithText("配信先を決める").performClick()
+            // ログインを入れた版は、ログインの側から開く。
+            if (BuildConfig.GOOGLE_SIGN_IN) {
+                waitFor("Google でログイン")
+                compose.onNodeWithText("配信キー").performClick()
+            }
             waitFor("保存する")
             compose.onNode(hasSetTextAction()).performTextInput("abcd-efgh-ijkl-1234")
             it.recreate()
