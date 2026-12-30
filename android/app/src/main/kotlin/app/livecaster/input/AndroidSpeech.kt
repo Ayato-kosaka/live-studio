@@ -39,30 +39,30 @@ class AndroidSpeech(private val context: Context) : SpeechRecognition {
         val recognizer = create() ?: return SpeechSupport.NONE
         try {
             val answer = CompletableDeferred<SpeechSupport>()
-            recognizer.checkRecognitionSupport(
-                intent(),
-                context.mainExecutor,
-                object : RecognitionSupportCallback {
-                    override fun onSupportResult(support: RecognitionSupport) {
-                        answer.complete(
-                            when {
-                                support.installedOnDeviceLanguages.any(::isJapanese) -> SpeechSupport.READY
-                                support.pendingOnDeviceLanguages.any(::isJapanese) -> SpeechSupport.DOWNLOADING
-                                support.supportedOnDeviceLanguages.any(::isJapanese) -> SpeechSupport.DOWNLOADABLE
-                                else -> SpeechSupport.NONE
-                            },
-                        )
-                    }
-
-                    override fun onError(error: Int) {
-                        Log.w(TAG, "認識を使えるか分からない: $error")
-                        answer.complete(SpeechSupport.NONE)
-                    }
-                },
-            )
+            val asked = attempt { recognizer.checkRecognitionSupport(intent(), context.mainExecutor, SupportAnswer(answer)) }
+            if (!asked) return SpeechSupport.NONE
             return withTimeoutOrNull(SUPPORT_TIMEOUT_MS) { answer.await() } ?: SpeechSupport.NONE
         } finally {
             recognizer.destroy()
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private class SupportAnswer(private val answer: CompletableDeferred<SpeechSupport>) : RecognitionSupportCallback {
+        override fun onSupportResult(support: RecognitionSupport) {
+            answer.complete(
+                when {
+                    support.installedOnDeviceLanguages.any(::isJapanese) -> SpeechSupport.READY
+                    support.pendingOnDeviceLanguages.any(::isJapanese) -> SpeechSupport.DOWNLOADING
+                    support.supportedOnDeviceLanguages.any(::isJapanese) -> SpeechSupport.DOWNLOADABLE
+                    else -> SpeechSupport.NONE
+                },
+            )
+        }
+
+        override fun onError(error: Int) {
+            Log.w(TAG, "認識を使えるか分からない: $error")
+            answer.complete(SpeechSupport.NONE)
         }
     }
 
@@ -71,9 +71,10 @@ class AndroidSpeech(private val context: Context) : SpeechRecognition {
         main.post {
             val recognizer = create() ?: return@post
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                recognizer.triggerModelDownload(intent(), context.mainExecutor, DownloadEnd(recognizer))
+                val asked = attempt { recognizer.triggerModelDownload(intent(), context.mainExecutor, DownloadEnd(recognizer)) }
+                if (!asked) recognizer.destroy()
             } else {
-                recognizer.triggerModelDownload(intent())
+                attempt { recognizer.triggerModelDownload(intent()) }
                 recognizer.destroy()
             }
         }
@@ -119,15 +120,14 @@ class AndroidSpeech(private val context: Context) : SpeechRecognition {
             }
             recognizer = created
             created.setRecognitionListener(this)
-            created.startListening(
-                intent()
-                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
-                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                    .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
-                    // 音を閉じるまで、区切りごとに結果を出しながら続ける。
-                    .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE),
-            )
+            val request = intent()
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, audio)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
+                // 音を閉じるまで、区切りごとに結果を出しながら続ける。
+                .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            if (!attempt { created.startListening(request) }) end()
         }
 
         private fun end() {
@@ -180,11 +180,10 @@ class AndroidSpeech(private val context: Context) : SpeechRecognition {
 
     /** 端末の中だけで動くもの。無ければ null。 */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun create(): SpeechRecognizer? = try {
-        SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-    } catch (e: UnsupportedOperationException) {
-        Log.w(TAG, "端末内の認識が無い", e)
-        null
+    private fun create(): SpeechRecognizer? {
+        var created: SpeechRecognizer? = null
+        attempt { created = SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }
+        return created
     }
 
     private fun intent() = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -193,11 +192,20 @@ class AndroidSpeech(private val context: Context) : SpeechRecognition {
         .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
 
-    private fun isJapanese(tag: String) = tag == "ja" || tag.startsWith("ja-")
-
     private companion object {
         const val TAG = "AndroidSpeech"
         const val SAMPLE_RATE = 16_000
         const val SUPPORT_TIMEOUT_MS = 5_000L
+
+        fun isJapanese(tag: String) = tag == "ja" || tag.startsWith("ja-")
+
+        /** 認識のアプリが壊れていると例外が来る。主スレッドで投げたままにすると、アプリごと落ちて配信が切れる。 */
+        inline fun attempt(ask: () -> Unit): Boolean = try {
+            ask()
+            true
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "認識に頼めない: ${e.javaClass.simpleName}")
+            false
+        }
     }
 }
