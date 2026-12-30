@@ -1,0 +1,34 @@
+package app.livecaster.media.input
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.HandlerThread
+import app.livecaster.core.scene.CameraFacing
+import app.livecaster.media.audio.AudioRecordMic
+import app.livecaster.media.camera.CameraCatalog
+import app.livecaster.media.camera.CameraFrameSource
+import app.livecaster.media.camera.CameraGroup
+
+/** 端末のカメラとマイク。 */
+class DeviceInputs(context: Context) : MediaInputs {
+    private val context = context.applicationContext
+    private val catalog by lazy { CameraCatalog.read(this.context) }
+    private val group = CameraGroup()
+
+    // カメラの開け閉めは順番を守るため、1本のスレッドで全部行う。アプリと同じ長さで持つ。
+    private val handler by lazy { Handler(HandlerThread("camera").apply { start() }.looper) }
+
+    override val capabilities get() = catalog.capabilities
+
+    override val followsDeviceRotation get() = true
+
+    override fun hasPermission(): Boolean = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        .all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+
+    override fun createVideo(facing: CameraFacing): FrameSource =
+        CameraFrameSource(context, catalog.cameras.getValue(facing), handler, group)
+
+    override fun createMic(): MicSource = AudioRecordMic(context)
+}

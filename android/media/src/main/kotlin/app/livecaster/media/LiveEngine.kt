@@ -145,6 +145,8 @@ data class EngineStats(
     val composeMsP95: Float? = null,
     /** 0〜1。画面の音量計に使う。 */
     val micPeak: Float = 0f,
+    /** BGM の曲を読めない（消された・許可が切れた・対応していない形）。配信は続くので、画面で選び直しを促す。 */
+    val bgmFailed: Boolean = false,
 )
 
 /** 素材の名前（場面の `assetId`）から中身のファイルを引く。無ければ null で、その貼り付けは描かない。 */

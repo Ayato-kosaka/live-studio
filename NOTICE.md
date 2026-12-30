@@ -24,15 +24,25 @@
 | Android Gradle Plugin | 9.5.3 | Apache-2.0 |
 | Turbine | 1.2.1 | Apache-2.0 |
 | AndroidX Test（runner・ext-junit・espresso） | 1.7.0・1.3.0・3.7.0 | Apache-2.0 |
+| AndroidX Test（core・rules） | 1.7.0 | Apache-2.0 |
+| Robolectric（映像と音の試験） | 4.18.1 | MIT |
+| Bouncy Castle（Robolectric が連れてくる） | 1.86 | MIT と同じ文面（Bouncy Castle Licence） |
+| ASM（Robolectric が連れてくる） | 9.11.1 | BSD-3-Clause |
+| Tomcat Annotations API（Robolectric に要る型を、下の外した部品の代わりに出す） | 9.0.125 | Apache-2.0 |
+| LWJGL（core・egl・opengles） | 3.4.3 | BSD-3-Clause |
 | JUnit 4 | 4.13.2 | **EPL-1.0**（例外。理由は `docs/decisions.md`） |
 | Hamcrest（JUnit 4 が連れてくる） | 1.3 | BSD-3-Clause |
 
-## 試験から別のプログラムとして呼ぶだけのもの
+Robolectric がこのほかに連れてくるもの（Guava・Conscrypt・AutoValue・SnakeYAML・sqlite4java など）は Apache-2.0。`javax.annotation-api`（CDDL・GPL）と `icu4j`（Unicode）は、試験でも使わないように外している。
+
+## 試験のときに OS のものを使うだけのもの
 
 アプリにもリポジトリにも入れず、コードも写していない。
 
 | 道具 | 版 | ライセンス | 使うところ |
 |---|---|---|---|
 | ffmpeg・ffprobe | 6.1 以上（OS の配布物） | LGPL-2.1 以上・GPL-2 以上（作り方による） | 送信の結合試験。素材を作り、RTMP を受け、届いたものを検査する |
+| Mesa（EGL・GLES のソフトウェア描画） | OS の配布物 | MIT | 映像の試験。GPU の無い場所で本物のシェーダーを動かす |
+| glslang（glslangValidator） | OS の配布物 | BSD-3-Clause・Apache-2.0・MIT ほか（一部に例外つきの GPL-3。呼ぶだけで配らない） | 映像の試験。シェーダーの文法を検査する |
 
 RTMP(S) の送信は公開された仕様から自分で書いていて、外の部品は使っていない。

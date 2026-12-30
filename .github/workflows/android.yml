@@ -44,10 +44,17 @@ jobs:
           cache-dependency-path: |
             android/gradle/libs.versions.toml
             android/gradle/wrapper/gradle-wrapper.properties
-      - name: 送信の結合試験で受信サーバーと検査に使う ffmpeg を入れる
+      - name: 送信の結合試験に使う ffmpeg と、描画の試験に使う Mesa（ソフトウェア描画）・シェーダーの文法検査を入れる
         working-directory: .
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          ffmpeg glslang-tools libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri
       - name: JVM の試験
+        env:
+          # 描画の試験は、GPU の代わりが無い手元では飛ばす。ここでは飛ばさずに失敗させる。
+          LIVECASTER_REQUIRE_GL: "1"
+          # 試験の名前が日本語なので、ファイル名に使えるようにする。
+          LC_ALL: C.UTF-8
         run: ./gradlew --no-daemon jvmTest
       - name: lint
         run: ./gradlew --no-daemon lintDebug
