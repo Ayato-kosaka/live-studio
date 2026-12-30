@@ -1,0 +1,11 @@
+// 版ごとに決まる接続先。空のままでもビルドでき、配信キーで配信できる（その機能だけが画面に出ない）。
+// 値はリポジトリに置かない。同じ場所の Local.xcconfig（git の対象外）に書く。
+// URL の「//」は注釈とみなされるので、https:/$()/example.com のように書く。
+LC_BUNDLE_ID = app.livecaster
+LC_GOOGLE_CLIENT_ID =
+LC_YOUTUBE_API_KEY =
+LC_REMOTE_CONFIG_URL =
+LC_FEEDBACK_URL =
+// 実機に入れるときだけ要る。
+DEVELOPMENT_TEAM =
+#include? "Local.xcconfig"

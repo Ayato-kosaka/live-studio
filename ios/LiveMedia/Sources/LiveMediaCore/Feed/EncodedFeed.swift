@@ -24,10 +24,11 @@ public protocol AudioDecoding: AnyObject {
     func decode(_ data: Data) throws -> [Float]
 }
 
-/// 符号化されたまま届く映像と音（F-17 の外部カメラ）を、復号して場面に映す。
+/// 符号化されたまま届く映像と音（F-17 の外部カメラ・F-20 の画面）を、復号して場面に映す。
 ///
 /// 映像は場面に出ているあいだだけ、音は混ぜられているあいだだけ復号する。
 /// つながっていないあいだ・場面に出していないあいだの計算は無い。
+/// 裏に回って復号も描画もできないときは、`relay` で、符号化されたまま渡せる。
 final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
     /// 無線の揺れを吸う長さ。映像と音で同じだけ遅らせるので、口と声はずれない。
     static let delayMs: Int64 = 150
@@ -41,9 +42,14 @@ final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
     private let decoders: any DecoderFactory
     private let queue: any WorkQueue
 
+    private enum Reader {
+        case show(@Sendable (FeedEvent) -> Void)
+        case relay(@Sendable (RelayEvent) -> Void)
+    }
+
     // ここから下は `queue` の上だけで触る。
     private var clock = PlayoutClock(delayUs: delayMs * 1_000)
-    private var onEvent: (@Sendable (FeedEvent) -> Void)?
+    private var reader: Reader?
     private var format: VideoFormat?
     private var decoder: (any VideoDecoding)?
     /// 前の復号器の絵を、いまのものと取り違えないための番号。
@@ -66,9 +72,13 @@ final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
 
     // MARK: - 合成の側
 
-    func open(onEvent: @escaping @Sendable (FeedEvent) -> Void) {
+    func open(onEvent: @escaping @Sendable (FeedEvent) -> Void) { read(.show(onEvent)) }
+
+    func relay(onEvent: @escaping @Sendable (RelayEvent) -> Void) { read(.relay(onEvent)) }
+
+    private func read(_ reader: Reader) {
         queue.post { [self] in
-            self.onEvent = onEvent
+            self.reader = reader
             lost = false
             restartSilence()
         }
@@ -76,7 +86,7 @@ final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
 
     func close() {
         queue.post { [self] in
-            onEvent = nil
+            reader = nil
             silence?.cancel()
             closeVideo()
         }
@@ -108,7 +118,7 @@ final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
             switch frame.kind {
             case .audio: decodeAudio(frame)
             case .video:
-                guard onEvent != nil else { return }
+                guard reader != nil else { return }
                 if waiting.count >= Self.maxWaiting {
                     waiting.removeAll()
                     needsKey = true
@@ -155,8 +165,16 @@ final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
                 return
             }
             waiting.removeFirst()
-            decode(frame)
+            if case .relay(let send) = reader { pass(frame, send) } else { decode(frame) }
         }
+    }
+
+    private func pass(_ frame: EncodedFrame, _ send: @Sendable (RelayEvent) -> Void) {
+        guard !needsKey || frame.isKeyFrame, let format else { return }
+        needsKey = false
+        lost = false
+        restartSilence()
+        send(.frame(frame, format, atNs: clock.dueUs(ptsUs: frame.dtsUs, nowUs: queue.nowNs / 1_000) * 1_000))
     }
 
     private func decode(_ frame: EncodedFrame) {
@@ -191,7 +209,7 @@ final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
     }
 
     private func show(_ image: any MediaImage, _ format: VideoFormat, _ id: Int) {
-        guard id == decoderId, let onEvent else { return }
+        guard id == decoderId, case .show(let onEvent) = reader else { return }
         restartSilence()
         if lost {
             lost = false
@@ -213,9 +231,12 @@ final class EncodedFeed: VideoFeed, EncodedFrameSink, @unchecked Sendable {
 
     private func markLost() {
         silence?.cancel()
-        guard let onEvent, !lost else { return }
+        guard let reader, !lost else { return }
         lost = true
-        onEvent(.lost(true))
+        switch reader {
+        case .show(let send): send(.lost(true))
+        case .relay(let send): send(.lost)
+        }
     }
 
     // MARK: - 音

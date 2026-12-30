@@ -92,11 +92,14 @@ public struct AppServices: Sendable {
     public var recordings: URL
     public var signIn: (any SignIn)?
     public var publicLives: (any PublicLiveFinder)?
+    /// リモコン（F-19）。無ければ画面に出さない。
+    public var companion: CompanionNetwork?
 
     public init(
         parts: any LiveParts, controller: LiveController, device: any DeviceMonitor, settings: SettingsStore, scenes: SceneRepository,
         keys: StreamKeyStore, assets: AssetLibrary, recaps: RecapStore, remote: RemoteConfigRepository, feedback: FeedbackSender,
-        app: AppInfo, recordings: URL, signIn: (any SignIn)? = nil, publicLives: (any PublicLiveFinder)? = nil
+        app: AppInfo, recordings: URL, signIn: (any SignIn)? = nil, publicLives: (any PublicLiveFinder)? = nil,
+        companion: CompanionNetwork? = nil
     ) {
         self.parts = parts
         self.controller = controller
@@ -112,5 +115,6 @@ public struct AppServices: Sendable {
         self.recordings = recordings
         self.signIn = signIn
         self.publicLives = publicLives
+        self.companion = companion
     }
 }

@@ -63,7 +63,12 @@ extension AppModel {
 
     // MARK: 広告（F-32）
 
-    public func insertAd() { Task { say(await services.controller.insertAd() ? "広告を入れました" : "広告を入れられませんでした") } }
+    /// 入れられたら true。
+    public func insertAd() async -> Bool {
+        let done = await services.controller.insertAd()
+        say(done ? "広告を入れました" : "広告を入れられませんでした")
+        return done
+    }
 
     public func setAds(_ schedule: AdSchedule) {
         Task { if await !services.controller.setAds(schedule) { say("広告の間隔を変えられませんでした") } }

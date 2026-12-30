@@ -13,6 +13,8 @@ extension Scene {
     public var alert: Layer.Alert? { first { if case .alert(let layer) = $0 { layer } else { nil } } }
     public var pinnedComment: Layer.PinnedComment? { first { if case .pinnedComment(let layer) = $0 { layer } else { nil } } }
     public var comments: Layer.Comments? { first { if case .comments(let layer) = $0 { layer } else { nil } } }
+    public var captions: Layer.Captions? { first { if case .captions(let layer) = $0 { layer } else { nil } } }
+    public var playlist: Layer.Playlist? { first { if case .playlist(let layer) = $0 { layer } else { nil } } }
     public var drawing: Layer.Drawing? { first { if case .drawing(let layer) = $0 { layer } else { nil } } }
 
     /// `source` の映像を出しているか。
@@ -51,10 +53,36 @@ extension Scene {
         }
     }
 
+    /// 字幕の置き場所を出し入れする。消さずに隠すので、置いた場所と字の見た目が残る。
+    public func withCaptions(_ on: Bool) throws -> Scene {
+        if let captions { return try settingVisible(captions.id, on) }
+        return on ? try addingLayer(NewLayers.captions(orientation)) : self
+    }
+
     /// 固定したコメントの置き場所を足す。隠してあれば出す。
     public func withPinnedComment() throws -> Scene {
         if let hidden = pinnedComment { return try settingVisible(hidden.id, true) }
         return try addingLayer(NewLayers.pinnedComment(orientation))
+    }
+
+    /// 線を1本足す。描く場所が無ければ作る。上限を超えるなら投げる（描いたものを、断りなく消さない）。
+    /// `stroke` の点は、映像の全体に対する割合。
+    public func drawing(_ stroke: Stroke) throws -> Scene {
+        let sheet = drawing
+        let frame = sheet?.frame ?? .full
+        let placed = Stroke(points: stroke.points.enumerated().map { index, value in
+            index % 2 == 0 ? (value - frame.x) / frame.width : (value - frame.y) / frame.height
+        }, color: stroke.color, width: stroke.width)
+        let strokes = (sheet?.strokes ?? []) + [placed]
+        guard strokes.count <= SceneCodec.maxStrokes, strokes.reduce(0, { $0 + $1.points.count / 2 }) <= SceneCodec.maxStrokePoints else { throw TooManyStrokes() }
+        guard var sheet else {
+            guard case .drawing(var layer) = NewLayers.drawing() else { return self }
+            layer.strokes = strokes
+            return try addingLayer(.drawing(layer))
+        }
+        sheet.strokes = strokes
+        sheet.visible = true
+        return try updatingLayer(sheet.id) { [sheet] in $0 = .drawing(sheet) }
     }
 
     /// 値の範囲を破らない変更だけに使う。破ったら元のまま返す（指の操作の途中で落とさないため）。
@@ -63,6 +91,8 @@ extension Scene {
         return (try? updatingLayer(id, change)) ?? self
     }
 }
+
+struct TooManyStrokes: Error {}
 
 extension Scene {
     /// (`x`, `y`) にあるいちばん手前のもの。全面に敷いて固定したカメラと、固定したお絵描きは選ばない。`aspect` は幅÷高さ。

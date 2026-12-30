@@ -82,6 +82,9 @@ private struct Rig {
         return now
     }
 
+    /// 拡張に頼んだ形。
+    var shapes: [ScreenShape?] { events.all.compactMap { if case .screen(let shape) = $0 { .some(shape) } else { nil } } }
+
     var isFatal: Bool { events.all.contains { if case .fatal = $0 { true } else { false } } }
 
     func set(_ change: @escaping @Sendable (inout VideoSettings) -> Void) {
@@ -231,6 +234,61 @@ struct VideoPipelineTests {
         // 形が替わるたびに、キーフレームから始まる。
         let first = try #require(all.dropFirst(before + away.count).first)
         #expect(first.isKeyFrame)
+    }
+
+    @Test func 裏では画面の拡張の映像をそのまま流し_途切れたら待機の画に戻す() async throws {
+        let feed = FakeFeed()
+        let screen = Layer.feed(.init(id: "screen", frame: .full, source: .screen))
+        let shown = Scene(id: "s", name: "s", layers: [camera, screen])
+        let rig = Rig(shown, settings: { $0.feeds = [.screen: feed] })
+        rig.run(200)
+        #expect(rig.shapes.isEmpty, "配信の前から拡張を待っている")
+        try await rig.start()
+        rig.run(3_000)
+        #expect(rig.shapes == [ScreenShape(width: 1_080, height: 1_920, fps: 30, bitrateKbps: 6_000, codec: .h264, isShown: true)])
+        #expect(feed.onRelay.withLock { $0 } == nil, "表にいるのに、そのまま流している")
+        rig.pipeline.setBackground(true)
+        rig.world.advance(500)
+        #expect(rig.problems()["background"] == .background)
+
+        func pass(_ ms: Int64, from: Int = 0) {
+            for i in from..<from + Int(ms / 33) {
+                let data = Data([0, 0, 0, 1, i % 30 == 0 ? 0x65 : 0x41]) + Data("screen".utf8)
+                let frame = try! EncodedFrame(kind: .video, data: data, ptsUs: Int64(i) * 33_000, isKeyFrame: i % 30 == 0)
+                feed.onRelay.withLock { $0 }?(.frame(frame, videoFormat(1_080, 1_920), atNs: rig.world.nowNs))
+                rig.world.advance(33)
+            }
+        }
+        // キーフレームが来るまでは、待機の画のまま。
+        pass(660, from: 10)
+        #expect(label(rig.sink.frames.last).contains("しばらくお待ちください"))
+        let before = rig.sink.frames.count
+        pass(5_000)
+        let passed = rig.sink.frames.dropFirst(before)
+        #expect((145...156).contains(passed.count), "\(passed.count)")
+        #expect(passed.dropFirst(2).allSatisfy { label($0) == "screen" })
+        #expect(rig.problems().isEmpty)
+        #expect(rig.encoders.state.withLock { $0.live.isEmpty }, "裏で符号化器を使っている")
+
+        feed.onRelay.withLock { $0 }?(.lost)
+        rig.world.advance(1_000)
+        #expect(rig.problems()["background"] == .background)
+        #expect(label(rig.sink.frames.last).contains("しばらくお待ちください"))
+        pass(1_000)
+        #expect(label(rig.sink.frames.last) == "screen")
+        // 場面から外したら、画面を流さない。受け口は、配信が終わるまで残す。
+        rig.set { $0.scene = Scene(id: "t", name: "t", layers: [camera]) }
+        rig.world.advance(500)
+        #expect(label(rig.sink.frames.last).contains("しばらくお待ちください"))
+        #expect(rig.shapes.last??.isShown == false)
+        rig.set { $0.scene = shown }
+        rig.pipeline.setBackground(false)
+        rig.run(1_000)
+        #expect(label(rig.sink.frames.last).contains("BACK") && rig.problems().isEmpty)
+        let times = rig.sink.frames.map(\.ptsUs)
+        #expect(zip(times, times.dropFirst()).allSatisfy { $0 < $1 && $1 - $0 < 200_000 })
+        try await rig.world.finish { [pipeline = rig.pipeline] in await pipeline.stopEncoding() }
+        #expect(rig.shapes.count > 1 && rig.shapes.last! == nil)
     }
 
     @Test func 待機の画は解像度と絵が変わったら作り直し_符号化器は同時に2つまで() async throws {
@@ -535,6 +593,18 @@ struct CameraPlanTests {
         #expect(near(gains.red, 1) && near(gains.green, 2) && near(gains.blue, 4))
         let high = CameraChoices.whiteBalanceGains(red: 1, green: .nan, blue: 20, max: 4)
         #expect(high.green == 1 && high.blue == 4)
+    }
+
+    @Test func 広く撮るときだけ別のカメラを開く() {
+        #expect(CameraChoices.lens(zoom: 0.5, hasUltraWide: true) == (true, 1))
+        #expect(CameraChoices.lens(zoom: 0.75, hasUltraWide: true) == (true, 1.5))
+        #expect(CameraChoices.lens(zoom: 1, hasUltraWide: true) == (false, 1))
+        #expect(CameraChoices.lens(zoom: 0.5, hasUltraWide: false) == (false, 1))
+        #expect(CameraChoices.lens(zoom: 3, hasUltraWide: true) == (false, 3))
+    }
+
+    @Test func 裏に回ったための中断は知らせず_取り上げられたら知らせる() {
+        #expect((1...6).map { CameraInterruption.failure(reason: $0) } == [nil] + Array(repeating: .cameraBusy, count: 5))
     }
 
     @Test func 熱の知らせを両OSと同じ段に直す() {

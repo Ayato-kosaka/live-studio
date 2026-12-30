@@ -38,6 +38,12 @@ public struct PtsGate: Sendable {
         lastUs = us
         return us
     }
+
+    /// 捨てられないコマ（もう符号化してある映像）の時刻。使えない時刻なら、前のすぐ後に置く。
+    public mutating func place(_ atNs: Int64) -> Int64 {
+        lastUs = max((atNs - startNs) / 1_000, lastUs + 1)
+        return lastUs
+    }
 }
 
 /// キーフレームの間隔を時刻で守る。符号化器にコマの数で頼むと、熱でコマ数が落ちたとき間隔が延び、YouTube の上限にかかる。

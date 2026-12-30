@@ -15,6 +15,9 @@ captures/
 DerivedData/
 *.xcodeproj/
 xcuserdata/
+# XcodeGen が作る Info.plist と、手元だけの接続先
+ios/App/Generated/
+ios/App/Config/Local.xcconfig
 
 # 鍵・配信キー・トークン。置き場は手元か CI の秘密だけ
 *.jks

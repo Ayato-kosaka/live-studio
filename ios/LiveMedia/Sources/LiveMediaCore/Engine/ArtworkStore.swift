@@ -154,3 +154,9 @@ final class AnimationStore: @unchecked Sendable {
         return step
     }
 }
+
+/// 動く画像の1コマを出しておく長さ。
+public enum AnimationDelay {
+    /// 10ミリ秒以下は「決めていない」の意味で書かれていることが多い。ブラウザと同じく100ミリ秒とみなす。
+    public static func ms(seconds: Double) -> Int { seconds.isFinite && seconds > 0.0105 ? Int(min(seconds * 1_000, 60_000).rounded()) : 100 }
+}

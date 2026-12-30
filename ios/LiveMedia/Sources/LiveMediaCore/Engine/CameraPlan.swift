@@ -72,6 +72,16 @@ public enum CameraChoices {
             .min { (formats[$0].maxFps, formats[$0].isBinned ? 0 : 1) < (formats[$1].maxFps, formats[$1].isBinned ? 0 : 1) }
     }
 
+    /// 背面で 1 倍より広く撮るための、もう1つのカメラとの画角の比。
+    public static let ultraWideZoom: Float = 0.5
+
+    /// 倍率から、開くカメラとその中での倍率を決める。広い方は 1 倍より小さいときだけ開く（2台を束ねた仮想のカメラは、
+    /// 使わない方の読み出しにも電力を使うため、頼らない）。
+    public static func lens(zoom: Float, hasUltraWide: Bool) -> (isUltraWide: Bool, factor: Float) {
+        if hasUltraWide, zoom < 1 { return (true, max(zoom / ultraWideZoom, 1)) }
+        return (false, max(zoom, 1))
+    }
+
     /// 前後同時のとき、費用（`hardwareCost`・`systemPressureCost`。1を超えると動かない）が収まるまで順に落とす段。
     /// 小窓から先に落とす。主の画の解像度と滑らかさを、いちばん後まで守る。
     public static func multiCamSteps(shortSide: Int, fps: Int) -> [MultiCamStep] {
@@ -142,6 +152,13 @@ public enum ThermalMap {
         default: .none
         }
     }
+}
+
+/// `AVCaptureSession` が中断した理由を、利用者への知らせに直す。
+public enum CameraInterruption {
+    /// `AVCaptureSession.InterruptionReason` の生の値。裏に回った（1）は、映像の側が自分で知っているので知らせない。
+    /// 熱で止められた（5）も、冷えれば OS が戻すので、待てば直るものとして扱う。
+    public static func failure(reason: Int) -> EngineFailure? { reason == 1 ? nil : .cameraBusy }
 }
 
 /// 同じ種類の不具合が2か所で起きても、片方が直っただけで消さない。1つのスレッドから使うか、錠の中で使う。

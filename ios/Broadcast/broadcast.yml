@@ -1,0 +1,42 @@
+# 端末の画面を撮る拡張（F-20）。ios/App/project.yml の `include` から読む。
+targets:
+  Broadcast:
+    type: app-extension
+    platform: iOS
+    # 場所は、この字を読み込む側ではなく、このファイルから数える。
+    sources:
+      - path: SampleHandler.swift
+      # 拡張は、アプリと別に申告が要る。
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        # 後ろの部分は ScreenShare.extensionSuffix と同じ。
+        PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID).broadcast
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: LiveMedia
+        product: LiveMediaBroadcast
+    info:
+      path: Generated/Broadcast-Info.plist
+      properties:
+        CFBundleDisplayName: Live Caster
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    entitlements:
+      path: Generated/Broadcast.entitlements
+      properties:
+        # アプリと拡張の共有の置き場。名前は ScreenShare.groupId と同じ作り。
+        com.apple.security.application-groups: [group.$(LC_BUNDLE_ID)]
+
+  LiveCaster:
+    dependencies:
+      - target: Broadcast
+    entitlements:
+      path: Generated/LiveCaster.entitlements
+      properties:
+        com.apple.security.application-groups: [group.$(LC_BUNDLE_ID)]

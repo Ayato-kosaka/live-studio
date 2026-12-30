@@ -43,6 +43,8 @@ final class VideoPipeline: @unchecked Sendable {
         /// 動画と曲の貼り付けの音。流していなければ nil。
         case playlistAudio((any PcmSource)?)
         case cameraPressure(ThermalStatus?)
+        /// 端末の画面を撮る拡張（F-20）に頼む形。いまの配信で1度も場面に出していなければ nil。
+        case screen(ScreenShape?)
     }
 
     /// 符号化しているあいだだけある。
@@ -139,6 +141,11 @@ final class VideoPipeline: @unchecked Sendable {
     private var renderFailures = 0
     private var inFlight = 0
 
+    /// 裏で、符号化されたまま流している画面の映像。
+    private var relay: (any VideoFeed)?
+    private var relaying = false
+    private var screen: ScreenShape?
+
     private var standby: StandbyLoop?
     private var standbyWanted = false
 
@@ -199,6 +206,7 @@ final class VideoPipeline: @unchecked Sendable {
                 encoderFailures = 0
                 if background { onEvent(.problem(place: Self.backgroundPlace, .background)) }
                 openEncoder()
+                syncScreen()
                 wantStandby()
                 hold(afterNs: 0)
             }
@@ -214,6 +222,7 @@ final class VideoPipeline: @unchecked Sendable {
                 firstFrameTimer?.cancel()
                 standbyTimer?.cancel()
                 closeEncoder()
+                syncScreen()
                 standby = nil
                 done.resume()
             }
@@ -289,6 +298,7 @@ final class VideoPipeline: @unchecked Sendable {
         session = nil
         for timer in [holdTimer, reopenTimer, firstFrameTimer, standbyTimer] { timer?.cancel() }
         closeEncoder()
+        syncScreen()
         for open in feeds.values { open.feed.close() }
         feeds.removeAll()
         playlist.close()
@@ -386,6 +396,7 @@ final class VideoPipeline: @unchecked Sendable {
             plan: plan, shortSide: quality.resolution.shortSide, fps: quality.fps, controls: settings.controls, focusAt: focusAt()
         ))
         syncFeeds()
+        syncScreen()
         playlist.sync(settings.scene, paused: !allows(.playlist) || background)
     }
 
@@ -424,6 +435,50 @@ final class VideoPipeline: @unchecked Sendable {
                 queue.post { [weak self] in self?.onFeed(source, feed, event) }
             }
         }
+    }
+
+    /// 端末の画面（F-20）。拡張に頼む形を伝え、裏にいるあいだは、拡張が作った映像をそのまま配信に流す。
+    private func syncScreen() {
+        let shown = settings.scene.shows(.screen)
+        let spec = spec
+        // 1度出したら、配信が終わるまで受け口を残す。場面を替えるたびに、撮り直しの許可を求めないため。
+        let next = session != nil && (shown || screen != nil) ? ScreenShape(
+            width: spec.width, height: spec.height, fps: spec.fps, bitrateKbps: spec.bitrateKbps, codec: spec.codec, isShown: shown
+        ) : nil
+        if next != screen {
+            screen = next
+            onEvent(.screen(next))
+        }
+        let wanted = background && shown && session != nil ? settings.feeds[.screen] : nil
+        guard relay !== wanted else { return }
+        relay?.close()
+        relay = wanted
+        stopRelaying()
+        wanted?.relay { [weak self, queue = parts.queue] event in queue.post { [weak self] in self?.onRelay(wanted, event) } }
+    }
+
+    private func onRelay(_ feed: (any VideoFeed)?, _ event: RelayEvent) {
+        guard relay === feed, session != nil else { return }
+        guard case .frame(let frame, let format, let atNs) = event else { return stopRelaying() }
+        // 方式が違うと、受け手が受け取れない。頼み直した形で届くまで待つ。
+        guard relaying || frame.isKeyFrame, format.codec == spec.codec, let ptsUs = session?.gate.place(atNs),
+              let placed = try? EncodedFrame(kind: .video, data: frame.data, ptsUs: ptsUs, isKeyFrame: frame.isKeyFrame) else { return }
+        if !relaying {
+            relaying = true
+            onEvent(.problem(place: Self.backgroundPlace, nil))
+        }
+        hub.onVideoFormat(format)
+        hub.onFrame(placed)
+        counts.withLock { $0.encoded += 1 }
+    }
+
+    /// 画面の映像が途切れた。待機の画に戻す。
+    private func stopRelaying() {
+        guard relaying else { return }
+        relaying = false
+        guard background, session != nil else { return }
+        onEvent(.problem(place: Self.backgroundPlace, .background))
+        showStandby()
     }
 
     private func onFeed(_ source: FeedSource, _ feed: any VideoFeed, _ event: FeedEvent) {
@@ -713,13 +768,18 @@ final class VideoPipeline: @unchecked Sendable {
         shown = nil
         // 外の映像の復号も、裏では動かない。
         syncInputs()
-        guard session != nil else { return }
+        if session != nil { showStandby() }
+    }
+
+    private func showStandby() {
         if let standby { hub.onVideoFormat(standby.format) }
         standby?.rewind()
         hold(afterNs: 0)
     }
 
     private func sendStandby() {
+        // 画面の映像が流れているあいだは要らない。途切れたら、また始める。
+        if relaying { return holdTimer = nil }
         hold(afterNs: Int64(1_000_000_000) / Int64(max(1, standby?.format.fps ?? Self.basicFps)))
         guard standby != nil, let ptsUs = session?.gate.next(parts.queue.nowNs - latencyNs) else { return }
         if let frame = standby?.advance(ptsUs: ptsUs) {

@@ -1,7 +1,9 @@
 package app.livecaster
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import app.livecaster.auth.SignInSession
 import app.livecaster.auth.SignInStep
 import app.livecaster.core.Clock
+import app.livecaster.core.net.LocalAddress
 import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.remote.Platform
 import app.livecaster.core.remote.RemoteContext
@@ -29,6 +32,10 @@ import app.livecaster.fake.FakeClock
 import app.livecaster.fake.FakeLiveApi
 import app.livecaster.fake.FakeLiveParts
 import app.livecaster.feedback.FeedbackSender
+import app.livecaster.input.LocalNetworks
+import app.livecaster.input.ScreenCapture
+import app.livecaster.input.SpeechRecognition
+import app.livecaster.input.SpeechSupport
 import app.livecaster.live.ForegroundHost
 import app.livecaster.remote.Downloader
 import app.livecaster.remote.Fetched
@@ -43,6 +50,7 @@ import app.livecaster.ui.LiveCasterTheme
 import app.livecaster.ui.LocalPreview
 import java.io.File
 import java.io.IOException
+import java.net.InetAddress
 import java.nio.file.Files
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.CoroutineDispatcher
@@ -76,6 +84,59 @@ class FakeForeground : ForegroundHost {
     override suspend fun leave() {
         running = false
     }
+
+    override suspend fun allowScreen() = running && screenAllowed
+
+    var screenAllowed = true
+}
+
+class FakeSpeech : SpeechRecognition {
+    var support = SpeechSupport.NONE
+    var downloads = 0
+    val sessions = mutableListOf<Session>()
+
+    inner class Session(val audio: ParcelFileDescriptor, val listener: SpeechRecognition.Listener) : AutoCloseable {
+        var closed = false
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    override suspend fun support() = support
+
+    override fun download() {
+        downloads++
+    }
+
+    override fun start(audio: ParcelFileDescriptor, listener: SpeechRecognition.Listener) = Session(audio, listener).also { sessions += it }
+}
+
+class FakeScreen : ScreenCapture {
+    inner class Session(val withAudio: Boolean, val onStopped: () -> Unit) : ScreenCapture.Session {
+        override fun createVideo() = error("仮のエンジンは開かない")
+
+        override val audio = null
+        var closed = false
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    var opened: Session? = null
+
+    override fun open(resultCode: Int, data: Intent?, withAudio: Boolean, onStopped: () -> Unit) =
+        if (resultCode == Activity.RESULT_OK) Session(withAudio, onStopped).also { opened = it } else null
+}
+
+class FakeNetwork : LocalNetworks {
+    var allowed = true
+    var addresses = listOf(LocalAddress(InetAddress.getByName("192.168.1.20"), 24))
+
+    override fun allowed() = allowed
+
+    override fun addresses() = addresses
 }
 
 class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN, private val token: String = "fake") : SignInSession {
@@ -115,6 +176,9 @@ class TestApp(
     val device = FakeDevice()
     val foreground = FakeForeground()
     val auth = if (signIn) FakeSignIn() else null
+    val network = FakeNetwork()
+    val screen = FakeScreen()
+    val speech = FakeSpeech()
     val graph = AppGraph(
         context = context,
         parts = parts,
@@ -136,6 +200,10 @@ class TestApp(
         directory = directory,
         recordingDirectory = File(directory, "recordings"),
         io = io,
+        network = network,
+        screenCapture = screen,
+        speech = speech,
+        companionPorts = listOf(0),
     )
 
     suspend fun change(transform: (AppSettings) -> AppSettings) {

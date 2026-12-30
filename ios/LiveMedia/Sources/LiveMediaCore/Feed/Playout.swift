@@ -31,9 +31,11 @@ public struct PlayoutClock: Sendable {
 
     /// あとどれだけ待って出すか。0 ならすぐ。
     public func waitUs(ptsUs: Int64, nowUs: Int64) -> Int64 {
-        guard let base else { return 0 }
-        return min(max(ptsUs + base + delayUs - nowUs, 0), Self.maxWaitUs)
+        min(max(dueUs(ptsUs: ptsUs, nowUs: nowUs) - nowUs, 0), Self.maxWaitUs)
     }
+
+    /// 出す時刻。届くのが遅れたものは、過ぎた時刻になる。
+    public func dueUs(ptsUs: Int64, nowUs: Int64) -> Int64 { base.map { ptsUs + $0 + delayUs } ?? nowUs }
 
     public mutating func reset() {
         currentMin = nil

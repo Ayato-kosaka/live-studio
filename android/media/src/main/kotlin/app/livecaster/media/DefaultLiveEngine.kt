@@ -103,6 +103,7 @@ class DefaultLiveEngine internal constructor(
         quality = INITIAL_QUALITY,
     )
     private var audioControls = AudioControls()
+    private var micTap: MicTap? = null
     private var previewTarget: Triple<Surface, Int, Int>? = null
     private var config: EngineConfig? = null
     private var recorder: Recorder? = null
@@ -144,6 +145,7 @@ class DefaultLiveEngine internal constructor(
             audio = AudioEngine(context, inputs.createMic(), audioListener).also {
                 it.controls = audioControls
                 it.feeds = settings.feeds.audio()
+                it.micTap = micTap
             }
         }
         val failure = pipeline.awaitReady()
@@ -237,6 +239,11 @@ class DefaultLiveEngine internal constructor(
     }
 
     private fun Map<FeedSource, FeedInput>.audio() = mapNotNull { (source, input) -> input.audio?.let { source to it } }.toMap()
+
+    override fun setMicTap(tap: MicTap?) = synchronized(lock) {
+        micTap = tap
+        audio?.micTap = tap
+    }
 
     override fun setEffects(effects: EffectSettings) = change { copy(effects = effects) }
 

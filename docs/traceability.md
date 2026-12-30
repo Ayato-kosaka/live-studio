@@ -30,11 +30,11 @@
 | F-14 記録とまとめ・JSON | OW-006 | `live/LiveController`（1秒ごと）→ core `FileSessionLog`、`ui/RecapScreen` | core `FileSessionLogTest`、app `StandOnJvmTest`（書き出しに鍵・コメント・名前が無いこと）・`YouTubeWiringTest` | 試験済み（ファイルを渡す画面は実機で見る） |
 | F-15 要望・更新のお知らせ | OW-016・017 | `ui/SettingsScreen` → `feedback/FeedbackSender`・`remote/RemoteConfigRepository`（設定の丸印は、未読のお知らせか新しい版） | app `RemoteConfigTest`・`ScreensTest` | 実機待ち（受け取り先の URL がまだ無い。無い版は共有の画面を開く） |
 | F-16 遠隔の設定と停止 | OW-022 | `remote/RemoteConfigRepository` → core `remote/`、各画面と `live/LiveController` が `isOn` を見る | core `RemoteConfigReaderTest`、app `RemoteConfigTest`・`LiveControllerTest` | 実機待ち（配る先の URL がまだ無い） |
-| F-17 外部カメラ | OW-011 | 型 `Layer.Feed` と、つなぐ口 `LiveEngine.setFeed`（映像と音を配信に混ぜるところまで動く） | media `GeometryTest`・`AudioTest`、core `SceneCodecTest` | 未実装（担当 input） |
+| F-17 外部カメラ | OW-011 | `ui/InputScreens`・`ui/SceneEditorScreen` → `input/ExternalCamera` → stream `receive/RtmpReceiver`（合言葉・同じ回線だけ）→ media `input/feed/EncodedFeed`（復号・そろえ）→ `LiveEngine.setFeed` | stream `RtmpReceiverTest`（ffmpeg から本物の映像を送る）、media `PlayoutTest`・`GeometryTest`、core `LocalNetworkTest`、app `ExternalCameraTest`・`ScreensTest` | 実機待ち（端末の復号・Wi-Fi の揺れ・熱） |
 | F-18 AI サムネイル・ショート | OW-018 | — | — | 未実装（仕様で公開後） |
-| F-19 リモコン | PRISM の63機能 | core `companion/` | core `CompanionTest` | 未実装（担当 input） |
-| F-20 画面の配信 | PRISM の63機能 | F-17 と同じ口 | F-17 と同じ | 未実装（担当 input） |
-| F-21 自動字幕 | PRISM の63機能 | `Layer.Captions` と、`OverlayContent.caption` を描くところ | media `OverlayTest` | 未実装（担当 input） |
+| F-19 リモコン | PRISM の63機能 | 受ける側: `ui/CompanionScreens` → `input/CompanionDesk`・`CompanionControl` → core `companion/CompanionHost`。つなぐ側: `input/CompanionRemote` → core `CompanionClient`。つなぎ方は `companion-protocol.md` | core `CompanionLinkTest`・`CompanionTest`、app `CompanionTest`・`ScreensTest`（どれも本物のソケット） | 実機待ち（2台の端末・iPhone との相互）。カメラを止める・感情の効果は、受けても何もしない |
+| F-20 画面の配信 | PRISM の63機能 | `ui/InputScreens` → `input/ScreenShare`・`live/LiveService`（前面サービスの種類）→ media `input/screen/ScreenFeed` → `LiveEngine.setFeed`。操作の部品は `input/FloatingControls` | media `ScreenSizeTest`、app `ScreenShareTest`・`ScreensTest` | 実機待ち（画面と端末の音の取り込み・前面サービス・浮く部品） |
+| F-21 自動字幕 | PRISM の63機能 | `ui/InputScreens`・`ui/SceneEditorScreen` → `input/Captions`（いつ聞くか・熱・やり直し）→ `input/AndroidSpeech`（端末内の認識だけ）、音は media `LiveEngine.setMicTap` から | app `CaptionsTest`・`ScreensTest`、media `OverlayTest` | 実機待ち（認識そのもの・配信とのマイクの共用・熱） |
 | F-22 動画・再生リスト・オープニング | PRISM の63機能 | `Layer.Playlist`・`Opening` | core `SceneCodecTest` | 未実装（担当 media） |
 | F-23 お絵描き | PRISM の63機能 | `Layer.Drawing` | core `SceneCodecTest` | 未実装（担当 media） |
 | F-24 QR | PRISM の63機能 | `Layer.Qr` | core `SceneCodecTest` | 未実装（担当 media） |
@@ -51,7 +51,7 @@
 | F-35 ログインなしのコメント | PRISM の63機能 | core `PublicLiveLookup` | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
 | F-36 素材の一覧 | PRISM の63機能 | `store/AssetStore` | — | 未実装（担当 media） |
 
-F-17・F-19〜F-36 の「場所」は、先に置いた型と口。画面からは、まだどれも使えない。PRISM の番号ごとの状態は `prism-coverage.md`。
+「未実装」の行の「場所」は、先に置いた型と口。画面からは、まだ使えない。PRISM の番号ごとの状態は `prism-coverage.md`。
 
 ## たどって見つけ、直した切れ目
 
@@ -88,3 +88,60 @@ F-17・F-19〜F-36 の「場所」は、先に置いた型と口。画面から�
 
 - 配信キーだけの配信では、コメントを読まない。core には公開の配信のコメントを読む口（`PublicLiveLookup`）がある。API キーをビルドの設定で渡すと決めたので、F-35 でつなぐ
 - 投げ銭の通知に「この段より上だけ」を選ぶ欄が無い（判定は `AlertQueue` にある）。仕様は求めていない
+
+# 機能と、実装・試験の対応（iPhone の画面とアプリ本体）
+
+`ios/App`・`ios/LiveApp` の分。映像・音・送信（`ios/LiveMedia`・`ios/LiveStream`）は含めない。2026-12-30 の状態。
+
+**`ios/App`（SwiftUI）は未コンパイル。** Mac が無く、文法（`swiftc -parse`）と、XcodeGen で `project.yml` からプロジェクトを作れることまでを Linux で確かめた。ビルド・画面・E2E（`tools/e2e-ios.sh`）は、まだ1度も動かしていない。
+だから画面を持つ機能は、試験が通っていても「Mac 待ち」と書く。試験は全部 `ios/LiveApp/Tests` のもので、画面を通さず `AppModel`（画面の値と頼み）から先を試す。
+
+通しの試験は、画面と撮影のほかを本物にした形（`StandTests`。相手は `tools/stand` の擬似 YouTube と ffmpeg の受信）が Linux で通っている: 開始 → 配信枠が始まる → コメント → 固定 → 回線断と復帰 → 終了 → まとめ → 書き出しに鍵と名前が無いこと → 受けた映像の検査。
+
+| 機能 | 実装の場所（画面 → 進行 → 処理） | 走った試験 | 状態 |
+|---|---|---|---|
+| F-02 ログインと配信枠・配信キー | `UI/Panels` → `Model/AppModel+Account` → LiveCore `GoogleSignIn`、`Platform/GoogleConsent`・`Platform/KeychainVault` | `AppModelTests`・`PartsTests` | Mac 待ち。本物の Google のログインは、クライアントの登録後に実機で |
+| F-03 続きから配信 | `UI/PrepareScreen`・`UI/Panels` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち（2台の端末での引き継ぎ） |
+| F-06 貼り付けと場面 | `UI/ScenesScreen`・`UI/SceneEditorScreen`・`UI/LayerControls` → `Scene/` → `Store/SceneRepository` | `PartsTests` | Mac 待ち |
+| F-07 ブラウザウィジェット | `Platform/WidgetPainter`（WKWebView の画を渡す）、開く・回数は `Picture/WidgetPlan` | `PartsTests` | Mac 待ち（取り出しの重さと熱は実機） |
+| F-09 コメントの取得は1か所 | `Live/LiveController` → LiveCore `DefaultChatHub` | `LiveControllerTests`・`AppModelTests` | Mac 待ち |
+| F-10 固定・送信・非表示・追放 | `UI/CommentsScreen` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests` | Mac 待ち |
+| F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち |
+| F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Store/Records`・LiveCore `FileSessionLog` | `LiveControllerTests`・`PartsTests` | Mac 待ち |
+| F-15 お知らせ・要望 | `UI/SettingsScreen` → `Remote/Feedback` | `PartsTests` | Mac 待ち（受け取り先が未定） |
+| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`・`LiveControllerTests` | Mac 待ち |
+| F-19 リモコン | `UI/CompanionScreens` → `Companion/`、暗号は `Platform/SystemCiphers` | `CompanionTests`（Android の見本 `testdata/companion` と同じ鍵・証明・暗号文になること、外れた合言葉、切れたとき） | Mac 待ち（実機どうし・Android との相互） |
+| F-23 お絵描き・F-24 QR | `UI/Stage`・`UI/LayerControls` → `Picture/PictureBoard` → `Platform/ScreenPainter`・`Platform/Pictures` | `PartsTests`・`AppModelTests` | Mac 待ち（別の端末で QR を読む） |
+| F-26 コメントを重ねる・自動で消す | `Live/CommentOverlay` → `Picture/PictureBoard` | `LiveControllerTests` | Mac 待ち（毎秒500件での見え方と熱） |
+| F-31 枠の設定と予約 | `UI/StudioScreens` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（本物の YouTube） |
+| F-32 広告 | `UI/Panels` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（収益化しているチャンネル） |
+| F-33 管理者・ギフト | `UI/CommentsScreen`・`UI/StudioScreens` → `Live/Moderation` | `PartsTests`・`StudioTests` | Mac 待ち |
+| F-34 高評価・公開のコメント | `UI/LiveScreen`・`UI/Panels` → `Live/LiveController+Watching` | `AppModelTests`・`LiveControllerTests` | Mac 待ち |
+| F-35 まとめの移り変わり | `UI/RecapScreen` → `Store/Records` | `StudioTests` | Mac 待ち |
+| F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` | `PartsTests` | Mac 待ち |
+| ほかの担当の機能の、設定と操作（F-01・04・05・08・12・17・20〜22・25・27〜30） | `UI/LiveScreen`・`UI/Panels`・`UI/SoundPanel`・`UI/InputScreens`・`UI/SettingsScreen` → `Live/LiveController` → `LiveEngine` の口 | `LiveControllerTests`・`ScreenTextTests` | Mac 待ち |
+
+# 機能と、実装・試験の対応（iPhone の映像・音・送信）
+
+`ios/LiveStream`・`ios/LiveMedia`・`ios/Broadcast` の分。2026-12-30 の状態。画面と進行は、上の節。
+
+**Apple の枠組みに触る所（`Sources/LiveMedia`・`LiveMediaParts`・`LiveMediaBroadcast`、`NetworkChannel`、`ios/Broadcast`）は未コンパイル。** Mac が無い。文法と、公式文書の宣言から書き起こした仮の枠組みに対する型の検査だけを Linux で行った（`NetworkChannel` は文法と文書の照合だけ）。
+試験は全部 Linux で走らせたもの。`LiveStream` は本物の TCP の回線と ffmpeg を相手に、`LiveMediaCore` は仮の端末（カメラ・符号化器・描画）と手で進める時計で動かす。だから、映像が実機で出ること・画質・熱・電池は、どの行もまだ確かめていない。
+
+| 機能 | 実装の場所（判断 → 端末に触る所） | 走った試験 | 状態 |
+|---|---|---|---|
+| F-01 開始・終了・再接続 | LiveStream `RtmpStreamPublisher`・`PublishLink`・`SendQueue` → `Net/NetworkChannel` | `DeliveryTests`（ffmpeg が受けて ffprobe で照合・細い回線・切断）・`ReconnectTests`・`RejectionTests`（断られた理由・鍵が文に出ないこと）・`SendQueueTests`・`WireTests` | 実機待ち（TLS と本物の YouTube） |
+| F-04 カメラと消音 | `Engine/CameraPlan`・`Engine/VideoPipeline` → `CaptureCameras`・`EngineMicrophone` | `CameraPlanTests`・`VideoPipelineTests`・`EngineTests` | 実機待ち（前後同時・向き・割り込みからの戻り） |
+| F-05 美肌・色 | `Look/Effects`・`DrawUniforms` → `Shaders/Compose.metal`・`MetalRenderer` | `EffectTests`・`GeometryTests`・`ShaderTests`（シェーダーを CPU で動かす） | 実機待ち（見た目・GPU の重さ） |
+| F-08 BGM・F-29 音 | `Audio/` → `EngineMicrophone`・`AssetMediaReader` | `MixingTests`・`PcmTests`・`NoiseTests`・`AudioProgramTests`・`SoundEngineTests` | 実機待ち（聞こえ方・マイクの切替） |
+| F-11 熱・回線の自動制御 | LiveCore の判断を `Engine/VideoPipeline`・`CameraPlan` が受ける | `VideoPipelineTests`・`CameraPlanTests` | 実機待ち（境目の温度） |
+| F-12 録画 | `Record/Mp4Writer`・`Record/Recorder` | `RecorderTests`・`SampleFormatTests`・`SinkHubTests`（ffprobe で照合。分割・空き不足・書き込みの遅れ・前回の書きかけの片づけ） | 実機待ち（長時間） |
+| F-17 外部カメラ | LiveStream `Receive/` → `Feed/ExternalCamera`・`Feed/EncodedFeed` → `ToolboxDecoders`・`NetworkAddresses` | `ReceiverTests`（ffmpeg から受ける・合言葉・壊れた入力）・`PlayoutTests`・`EncodedFeedTests` | 実機待ち（市販のカメラ・ローカルネットワークの許可） |
+| F-20 画面の配信 | `Screen/ScreenSender`・`ScreenReceiver`・`ScreenLink`、裏での受け渡しは `Engine/VideoPipeline` → `LiveMediaBroadcast`・`ios/Broadcast` | `ScreenSenderTests`・`ScreenLinkTests`（送信から受信までを本物の回線で通す）・`VideoPipelineTests`・`EngineTests`・`ReceiverTests` | 実機待ち（拡張のメモリの上限・端末内の回線・向き・端末の音）。ほかのアプリの上ではカメラの小窓を重ねられない |
+| F-21 字幕 | `Captions/` → `OnDeviceSpeech` | `CaptionsTests` | 実機待ち（認識の正しさ・熱） |
+| F-22 動画・再生リスト・オープニング | `Playlist/PlaylistPlayer` → `AssetMediaReader` | `PlaylistTests` | 実機待ち（形式ごとの再生） |
+| F-25 動き | `Overlay/Motion`・`Overlay/TextPlan` → `CoreTextPainter` | `OverlayTests`・`TextPlanTests` | 実機待ち（字の見た目） |
+| F-27 画質の拡張 | `Engine/VideoPipeline`（1440p・60コマ・HEVC・キーフレームの間隔。使えなければ戻す） → `ToolboxEncoders` | `VideoPipelineTests`・`DeliveryTests` | 実機待ち（機種ごとの上限） |
+| F-28 カメラの手動設定・カメラのオフ | `Engine/CameraPlan` → `CaptureCameras` | `CameraPlanTests`・`VideoPipelineTests` | 実機待ち |
+| F-30 遅延 | LiveStream `DelayLine`・`RtmpStreamPublisher` | `DelayLineTests`・`ReconnectTests` | 実機待ち（1440p で60秒溜めたときのメモリ） |
+| 裏に回ったとき | `Engine/StandbyLoop`・`Engine/VideoPipeline` | `VideoPipelineTests`・`EngineTests` | 実機待ち（音が続くこと・電話） |

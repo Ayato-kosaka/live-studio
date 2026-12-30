@@ -233,6 +233,28 @@ final class FakeEncoders: VideoEncoderFactory {
     var current: FakeEncoder? { state.withLock { $0.live.last } }
 }
 
+/// 大きさを読み取れる、本物の書き方の SPS（ISO/IEC 14496-10 の 7.3.2.1）。`tag` は、ほかの条件のものと見分けるための印。
+func realSps(_ width: Int, _ height: Int, tag: Int) -> Data {
+    var bits = ""
+    func fixed(_ value: Int, _ count: Int) { bits += String(repeating: "0", count: count - String(value, radix: 2).count) + String(value, radix: 2) }
+    func golomb(_ value: Int) {
+        let text = String(value + 1, radix: 2)
+        bits += String(repeating: "0", count: text.count - 1) + text
+    }
+    for byte in [0x67, 0x42, tag, 0x1F] { fixed(byte, 8) }
+    let (across, down) = ((width + 15) / 16, (height + 15) / 16)
+    for value in [0, 0, 2, 1] { golomb(value) }
+    fixed(0, 1)
+    golomb(across - 1)
+    golomb(down - 1)
+    fixed(0b111, 3)
+    for value in [0, (across * 16 - width) / 2, 0, (down * 16 - height) / 2] { golomb(value) }
+    fixed(0b01, 2)
+    while bits.count % 8 != 0 { bits += "0" }
+    let all = Array(bits)
+    return Data(stride(from: 0, to: all.count, by: 8).map { UInt8(String(all[$0..<$0 + 8]), radix: 2)! })
+}
+
 final class FakeEncoder: VideoEncoding, @unchecked Sendable {
     let spec: VideoSpec
     var bitrates: [Int] = []
@@ -255,7 +277,7 @@ final class FakeEncoder: VideoEncoding, @unchecked Sendable {
         let key = count == 0 || forceKey
         if count == 0 {
             onOutput(.format(try! VideoFormat(
-                width: spec.width, height: spec.height, fps: spec.fps, bitrateKbps: spec.bitrateKbps, sps: Data([0x67, 0x42, UInt8(spec.fps), 0x1F]), pps: Data([0x68, 1])
+                width: spec.width, height: spec.height, fps: spec.fps, bitrateKbps: spec.bitrateKbps, sps: realSps(spec.width, spec.height, tag: spec.fps), pps: Data([0x68, 1])
             )))
         }
         count += 1
@@ -272,6 +294,9 @@ final class FakeEncoder: VideoEncoding, @unchecked Sendable {
 
 final class FakeFeed: VideoFeed {
     let state = Mutex((onEvent: (@Sendable (FeedEvent) -> Void)?.none, opens: 0, closes: 0))
+    let onRelay = Mutex<(@Sendable (RelayEvent) -> Void)?>(nil)
+
+    func relay(onEvent: @escaping @Sendable (RelayEvent) -> Void) { onRelay.withLock { $0 = onEvent } }
 
     func open(onEvent: @escaping @Sendable (FeedEvent) -> Void) {
         state.withLock {
@@ -285,6 +310,7 @@ final class FakeFeed: VideoFeed {
             $0.onEvent = nil
             $0.closes += 1
         }
+        onRelay.withLock { $0 = nil }
     }
 
     func emit(_ event: FeedEvent) { state.withLock { $0.onEvent }?(event) }

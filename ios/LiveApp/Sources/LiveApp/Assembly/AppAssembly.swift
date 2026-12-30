@@ -51,11 +51,13 @@ public struct AppPlatform: Sendable {
     public var makeEngine: @Sendable (any AssetResolver, any LiveClock) -> any LiveEngine
     public var makePublisher: @Sendable (any LiveClock) -> any StreamPublisher & AnyObject
     public var consent: GoogleSignIn.Consent
+    public var companion: CompanionNetwork?
 
     public init(
         clock: any LiveClock = SystemLiveClock(), transport: any HTTPTransport, device: any DeviceMonitor, host: any LiveHost,
         vault: any SecretVault, makeEngine: @escaping @Sendable (any AssetResolver, any LiveClock) -> any LiveEngine,
-        makePublisher: @escaping @Sendable (any LiveClock) -> any StreamPublisher & AnyObject, consent: @escaping GoogleSignIn.Consent
+        makePublisher: @escaping @Sendable (any LiveClock) -> any StreamPublisher & AnyObject, consent: @escaping GoogleSignIn.Consent,
+        companion: CompanionNetwork? = nil
     ) {
         self.clock = clock
         self.transport = transport
@@ -65,6 +67,7 @@ public struct AppPlatform: Sendable {
         self.makeEngine = makeEngine
         self.makePublisher = makePublisher
         self.consent = consent
+        self.companion = companion
     }
 }
 
@@ -112,7 +115,8 @@ extension AppServices {
             parts: parts, controller: controller, device: platform.device, settings: settings, scenes: scenes, keys: keys, assets: assets,
             recaps: recaps, remote: remote, feedback: FeedbackSender(url: configuration.feedbackUrl, transport: transport), app: app,
             recordings: recordings, signIn: signIn,
-            publicLives: apiKey.map { PublicLiveLookup(transport: transport, key: $0, quota: quota, clock: clock, origin: origin) }
+            publicLives: apiKey.map { PublicLiveLookup(transport: transport, key: $0, quota: quota, clock: clock, origin: origin) },
+            companion: platform.companion
         )
     }
 

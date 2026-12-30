@@ -40,6 +40,7 @@ import app.livecaster.media.input.FrameRequest
 import app.livecaster.media.input.FrameSource
 import app.livecaster.media.input.PatternSource
 import app.livecaster.media.input.SyntheticInputs
+import app.livecaster.media.input.feed.EncodedFeed
 import app.livecaster.media.overlay.WebWidget
 import java.io.File
 import java.util.Collections
@@ -191,6 +192,30 @@ class EngineE2eTest {
         assertColor(Color.BLUE, picture.at(0.82f, 0.9f), "小窓は前のカメラ")
         val textRow = (0 until picture.width / 2).map { picture.getPixel(it, (picture.height * 0.3f).toInt()) }
         assertTrue("文字の下地", textRow.any { Color.red(it) > 190 && Color.blue(it) > 190 && Color.green(it) < 90 })
+    }
+
+    /** 自分の送り出しを外部カメラの代わりに受け、端末の復号器で戻した絵が場面に映ること。 */
+    @Test
+    fun encodedFeed_isDecodedIntoTheSceneAndDisappearsWhenItEnds() = runBlocking<Unit> {
+        Screen(480, 848).use { screen ->
+            EncodedFeed().use { feed ->
+                val engine = create()
+                val box = Frame(0.6f, 0.6f, 0.3f, 0.3f)
+                engine.setScene(scene.copy(layers = listOf(camera, Layer.Feed("feed", box, source = FeedSource.EXTERNAL_CAMERA))))
+                engine.setFeed(FeedSource.EXTERNAL_CAMERA, feed)
+                engine.attachPreview(screen.surface, screen.width, screen.height)
+                engine.ready()
+                engine.addSink(feed)
+                engine.start()
+                // 絵のいちばん上にある白い帯が、箱の中のいちばん上に来る。
+                waitFor("復号した絵") { screen.picture?.let { Color.red(it.at(0.75f, 0.615f)) > 190 && Color.blue(it.at(0.75f, 0.615f)) > 190 } == true }
+                engine.removeSink(feed)
+                feed.onEnded()
+                waitFor("切れたら消える") { screen.picture?.let { Color.red(it.at(0.75f, 0.615f)) < 90 } == true }
+                engine.stop()
+                assertEquals(EngineState.Ready, engine.state.value)
+            }
+        }
     }
 
     @Test

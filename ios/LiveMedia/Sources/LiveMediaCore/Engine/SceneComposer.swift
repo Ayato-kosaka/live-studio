@@ -17,6 +17,21 @@ public struct DrawItem: Sendable {
     public var height: Float
     /// 角の丸みの半径（画素）。0 なら計算ごと外す。
     public var cornerRadius: Float
+
+    public init(
+        image: any MediaImage, position: Affine, uv: Affine, opacity: Float, isVideo: Bool, beauty: BeautyPlan?, width: Float, height: Float,
+        cornerRadius: Float
+    ) {
+        self.image = image
+        self.position = position
+        self.uv = uv
+        self.opacity = opacity
+        self.isVideo = isVideo
+        self.beauty = beauty
+        self.width = width
+        self.height = height
+        self.cornerRadius = cornerRadius
+    }
 }
 
 /// 場面と、いま届いている絵から、描くものの並びを作る。毎コマ呼ぶ。`queue` の上だけで使う。

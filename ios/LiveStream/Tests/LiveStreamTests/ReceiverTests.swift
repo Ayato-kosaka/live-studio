@@ -34,8 +34,8 @@ struct ReceiverTests {
         let receiver: RtmpReceiver
         var port = 0
 
-        init() async throws {
-            receiver = RtmpReceiver(key: Secret("ab12cd34"), clock: SystemLiveClock(), server: PosixByteListener(), listener: heard)
+        init(_ source: ReceiveSource = .externalCamera) async throws {
+            receiver = RtmpReceiver(key: Secret("ab12cd34"), clock: SystemLiveClock(), server: PosixByteListener(), listener: heard, source: source)
             port = try await receiver.start(ports: [0])
         }
 
@@ -97,6 +97,31 @@ struct ReceiverTests {
         let format = try #require(notes.video.first)
         try (start + format.sps + start + format.pps + rig.heard.of(.video).reduce(into: Data()) { $0 += $1.data }).write(to: file)
         #expect(try Ffmpeg.decodeErrors(file) == "")
+    }
+
+    @Test(arguments: [(VideoCodec.hevc, 640, 360), (.h264, 2_560, 1_440)])
+    func 自分の拡張が送る映像は_HEVCでも1440pでも受ける(_ codec: VideoCodec, _ width: Int, _ height: Int) async throws {
+        let clip = try Clip.make(codec: codec, width: width, height: height, seconds: 2, kbps: 1_000)
+        let rig = try await Rig(.ownScreen)
+        let publisher = RtmpStreamPublisher(clock: SystemLiveClock(), channels: PosixChannel.Factory())
+        defer { publisher.close() }
+        publisher.onVideoFormat(clip.video)
+        publisher.onAudioFormat(clip.audio)
+        try publisher.start(PublishTarget(url: "rtmp://127.0.0.1:\(rig.port)/live", streamKey: Secret("ab12cd34")))
+        for _ in 0..<750 where !publisher.state.value.isLive { try await Task.sleep(for: .milliseconds(20)) }
+        clip.frames.forEach(publisher.onFrame)
+        let sent = clip.frames.filter { $0.kind == .video }
+        try await rig.wait("届かない") { $0.frames.filter { $0.kind == .video }.count == sent.count }
+        let got = rig.heard.of(.video)
+        let format = try #require(rig.heard.notes.video.first)
+        #expect(format == clip.video)
+        func pictures(_ frame: EncodedFrame) -> Data {
+            var kept = Data()
+            frame.data.withUnsafeBytes { data in Nal.forEachPicture(data, codec: codec) { kept.append(contentsOf: data[$0]) } }
+            return kept
+        }
+        #expect(sent.map(pictures) == got.map(pictures))
+        #expect(sent.map(\.isKeyFrame) == got.map(\.isKeyFrame))
     }
 
     @Test func 順番を入れ替えて符号化した映像も_表示の時刻と復号の時刻の両方で届く() async throws {
@@ -229,6 +254,13 @@ struct ReceiverTests {
             do { _ = try media.video(data, timestampMs: 0) } catch { #expect(error is UnsupportedMedia) }
             if !data.isEmpty { data[0] = 0xAF }
             _ = media.audio(data, timestampMs: 0)
+        }
+        // 自分の拡張からの形でも同じ。
+        for _ in 0..<20_000 {
+            var media = IncomingMedia(.ownScreen)
+            media.metadata(.object(["width": .number(640), "height": .number(360)]))
+            let data = [UInt8.random(in: 0...1, using: &random) == 0 ? 0x90 : 0x93, 0x68, 0x76, 0x63, 0x31] + random.bytes(Int.random(in: 0..<80, using: &random))
+            do { _ = try media.video(data, timestampMs: 0) } catch { #expect(error is UnsupportedMedia) }
         }
         // 正しい形の中身を1バイトずつ壊しても、落ちない。
         let clip = try Self.small.get()

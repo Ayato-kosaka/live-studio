@@ -128,6 +128,15 @@ data class BgmSettings(
     }
 }
 
+/** 配信に入れる前のマイクの音の受け手。 */
+fun interface MicTap {
+    /**
+     * 48kHz・モノラル・16ビット。消音中は呼ばれない。[pcm] は使い回すので、残すなら写す。
+     * 音のスレッドから呼ぶので、待たない・例外を投げない。
+     */
+    fun onMic(pcm: ShortArray)
+}
+
 data class AudioControls(
     /** マイクの消音。BGM と通知の音は止めない。音のデータは無音で送り続ける（止めると YouTube が異常とみなすため）。 */
     val micMuted: Boolean = false,
@@ -226,6 +235,9 @@ interface LiveEngine : AutoCloseable {
      * 届かなくなっても配信は続く（[EngineFailure.FEED] を [problems] に出す）。
      */
     fun setFeed(source: FeedSource, input: FeedInput?)
+
+    /** マイクの音を横から受ける（F-21 の字幕）。null でやめる。受け手が遅れても・失敗しても、配信の音は変わらない。 */
+    fun setMicTap(tap: MicTap?)
 
     fun setEffects(effects: EffectSettings)
 

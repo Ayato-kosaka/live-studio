@@ -1,0 +1,101 @@
+name: ios
+
+# 非公開リポジトリの無料の分を使い切らないように:
+# - iPhone に関わるファイルが変わったときだけ動く
+# - 同じ枝に積み直したら、前の回を止める
+# - macOS の分は Linux の10倍で数えられるので、main に入ったときと手で起こしたときだけ
+on:
+  pull_request:
+    paths: &ios_paths
+      - "ios/**"
+      - "testdata/**"
+      - "tools/stand/**"
+      - "tools/e2e-ios.sh"
+      - ".github/workflows/ios.yml"
+  push:
+    branches: [main]
+    paths: *ios_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Linux の試験（${{ matrix.package }}）
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [LiveCore, LiveStream, LiveMedia, LiveApp]
+    env:
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 送信の結合試験に使う ffmpeg を入れる
+        run: apt-get update && apt-get install -y --no-install-recommends ffmpeg
+      - run: swift test --package-path ios/${{ matrix.package }}
+
+  stand:
+    name: 通しの試験（画面と撮影のほかは本物）
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 30
+    env:
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ffmpeg
+      - run: tools/e2e-ios.sh
+
+  app:
+    name: シミュレーターの組み立てと E2E
+    needs: [check, stand]
+    if: github.event_name != 'pull_request'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: XcodeGen（配布物の中身を確かめる）と、受けた映像を調べる ffmpeg を入れる
+        env:
+          VERSION: 2.49.1
+          SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          brew install ffmpeg
+      - name: 組み立て・部品の試験・E2E
+        run: tools/e2e-ios.sh
+      - name: 出荷用の設定でも組み立てられることを見る（署名はしない）
+        run: >-
+          xcodebuild build -project ios/App/LiveCaster.xcodeproj -scheme LiveCaster -configuration Release
+          -destination "generic/platform=iOS" -derivedDataPath ios/App/build/DerivedData CODE_SIGNING_ALLOWED=NO
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-e2e
+          path: ios/App/build/E2E.xcresult
+          if-no-files-found: ignore
+          retention-days: 7

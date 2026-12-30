@@ -1,0 +1,141 @@
+# iPhone のアプリ。`xcodegen generate --spec ios/App/project.yml` で LiveCaster.xcodeproj を作る（作ったものは git に入れない）。
+name: LiveCaster
+# 端末の画面を撮る拡張と、アプリとの共有の置き場（F-20）。
+include: [../Broadcast/broadcast.yml]
+options:
+  bundleIdPrefix: app.livecaster
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: ja
+  createIntermediateGroups: true
+
+configFiles:
+  Debug: Config/App.xcconfig
+  Release: Config/App.xcconfig
+
+settings:
+  base:
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    GENERATE_INFOPLIST_FILE: NO
+
+packages:
+  LiveCore: { path: ../LiveCore }
+  LiveStream: { path: ../LiveStream }
+  LiveMedia: { path: ../LiveMedia }
+  LiveApp: { path: ../LiveApp }
+
+targets:
+  LiveCaster:
+    type: application
+    platform: iOS
+    sources: [App, Platform, Shared, UI, Resources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID)
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - package: LiveCore
+      - package: LiveStream
+      - package: LiveMedia
+        products: [LiveMedia, LiveMediaCore]
+      - package: LiveApp
+      - target: LiveActivity
+    info:
+      path: Generated/LiveCaster-Info.plist
+      properties:
+        CFBundleDisplayName: Live Caster
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [ja]
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: { UIColorName: LaunchBackground }
+        UIUserInterfaceStyle: Dark
+        UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
+        # 向きは、選んだ配信の向きに合わせてアプリが決める。
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # 配信中にほかのアプリへ移っても、マイクの音と待機の絵で配信を続ける。
+        UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
+        NSCameraUsageDescription: 配信に映像を映すために使います。
+        NSMicrophoneUsageDescription: 配信に声を入れるために使います。
+        NSSpeechRecognitionUsageDescription: 話した言葉を字幕にして、配信に出すために使います。
+        NSPhotoLibraryAddUsageDescription: 録画を写真に保存するために使います。
+        NSLocalNetworkUsageDescription: 同じ Wi-Fi の外部カメラとリモコンにつなぐために使います。
+        # 暗号は OS のものだけを使う。申告の答えは docs/store/app-store.md 3章で確かめる。
+        ITSAppUsesNonExemptEncryption: false
+        # 平文の通信は同じ機械・同じ回線の中だけ。通しの試験の相手（tools/stand）につなぐため。
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        LCGoogleClientID: $(LC_GOOGLE_CLIENT_ID)
+        LCYouTubeAPIKey: $(LC_YOUTUBE_API_KEY)
+        LCRemoteConfigURL: $(LC_REMOTE_CONFIG_URL)
+        LCFeedbackURL: $(LC_FEEDBACK_URL)
+
+  # ロック画面と Dynamic Island の、配信中の印。
+  LiveActivity:
+    type: app-extension
+    platform: iOS
+    sources: [LiveActivity, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID).liveactivity
+        SKIP_INSTALL: YES
+    info:
+      path: Generated/LiveActivity-Info.plist
+      properties:
+        CFBundleDisplayName: Live Caster
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
+
+  # Apple の枠組みに触る部品の試験（暗号・キーチェーン・絵）。
+  LiveCasterTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Tests
+      - path: ../../testdata/companion
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: LiveCaster
+
+  # 画面を押すだけでたどる、通しの試験。相手は tools/stand（起動は tools/e2e-ios.sh）。
+  LiveCasterUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID).uitests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: LiveCaster
+
+schemes:
+  LiveCaster:
+    build:
+      targets:
+        LiveCaster: all
+        LiveCasterTests: [test]
+        LiveCasterUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets: [LiveCasterTests, LiveCasterUITests]
+      language: ja
+      region: JP
+    archive:
+      config: Release

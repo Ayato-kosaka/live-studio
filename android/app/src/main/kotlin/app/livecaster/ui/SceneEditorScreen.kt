@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +85,9 @@ import app.livecaster.core.scene.setLayerLocked
 import app.livecaster.core.scene.setLayerOpacity
 import app.livecaster.core.scene.setLayerVisible
 import app.livecaster.core.scene.updateLayer
+import app.livecaster.input.SpeechSupport
+import app.livecaster.input.captions
+import app.livecaster.input.newCaptions
 import app.livecaster.scene.pip
 import app.livecaster.scene.snapped
 import app.livecaster.scene.style
@@ -289,7 +293,15 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene) {
         if (model.capabilities.frontAndBackTogether && remote.isOn(Feature.DUAL_CAMERA) && scene.pip == null) {
             AddButton(AppIcons.PictureInPictureAlt, "もう1つのカメラ") { draft.change { it.withPip(true) } }
         }
+        val captions by model.graph.captions.state.collectAsStateWithLifecycle()
+        if (remote.isOn(Feature.CAPTIONS) && captions.support == SpeechSupport.READY && scene.captions == null) {
+            AddButton(AppIcons.TextFields, "字幕") { add(newCaptions(scene.orientation)) }
+        }
+        if (remote.isOn(Feature.EXTERNAL_CAMERA) && scene.layers.none { it is Layer.Feed && it.source == FeedSource.EXTERNAL_CAMERA }) {
+            AddButton(AppIcons.Videocam, "外部カメラ") { add(NewLayers.externalCamera(scene.orientation)) }
+        }
     }
+    LaunchedEffect(Unit) { model.graph.captions.check() }
     if (materials) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             remote.materials.forEach { material ->
@@ -383,8 +395,9 @@ private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) 
         is Layer.Alert -> AlertControls(model, layer) { group, change -> edit(group) { change(it as Layer.Alert) } }
         is Layer.PinnedComment -> SwitchRow("名前も出す", layer.showAuthor, { on -> edit { (it as Layer.PinnedComment).copy(showAuthor = on) } }, horizontalPadding = 0.dp)
         is Layer.CameraPip -> LabeledSlider("角の丸み", layer.cornerRadius, { value -> edit("corner") { (it as Layer.CameraPip).copy(cornerRadius = value) } }, onFinished = draft::endGroup)
+        is Layer.Feed -> FeedControls(layer, onFinished = draft::endGroup) { group, change -> edit(group) { change(it as Layer.Feed) } }
         is Layer.Camera, is Layer.Image,
-        is Layer.Feed, is Layer.Playlist, is Layer.Qr, is Layer.Comments, is Layer.Captions, is Layer.Drawing -> Unit
+        is Layer.Playlist, is Layer.Qr, is Layer.Comments, is Layer.Captions, is Layer.Drawing -> Unit
     }
     layer.style?.let { style -> StyleControls(style, onFinished = draft::endGroup) { group, next -> edit(group) { it.withStyle(next) } } }
     if (layer !is Layer.Camera || layer.frame != Frame.FULL) {

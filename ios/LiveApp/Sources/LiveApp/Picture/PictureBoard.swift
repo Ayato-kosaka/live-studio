@@ -28,6 +28,14 @@ public struct PictureRequest: Equatable, Sendable {
     /// 字の大きさ・線の太さの元になる、画面の短辺（画素）。
     public let shortSide: Int
     public let content: Content
+
+    public init(layerId: String, width: Int, height: Int, shortSide: Int, content: Content) {
+        self.layerId = layerId
+        self.width = width
+        self.height = height
+        self.shortSide = shortSide
+        self.content = content
+    }
 }
 
 /// 映像に重ねるコメント1行。

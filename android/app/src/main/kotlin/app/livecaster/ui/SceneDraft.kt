@@ -3,6 +3,7 @@ package app.livecaster.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
@@ -110,6 +111,14 @@ object NewLayers {
         // 既定のページの縦横比（800×600）に合わせる。
         frame = if (orientation == Orientation.PORTRAIT) Frame(0.15f, 0.2f, 0.7f, 0.295f) else Frame(0.34f, 0.1f, 0.32f, 0.427f),
         url = url,
+    )
+
+    /** 横長の映像に合わせた大きさ。 */
+    fun externalCamera(orientation: Orientation) = Layer.Feed(
+        id = newId(),
+        frame = if (orientation == Orientation.PORTRAIT) Frame(0.05f, 0.12f, 0.9f, 0.285f) else Frame(0.52f, 0.05f, 0.45f, 0.45f),
+        source = FeedSource.EXTERNAL_CAMERA,
+        cornerRadius = 0.04f,
     )
 
     /** [ratio] は画像の幅÷高さ。 */

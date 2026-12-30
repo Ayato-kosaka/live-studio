@@ -137,8 +137,15 @@ public final class NetworkChannel: ByteChannel {
     }
 }
 
-/// `ByteListener` を Network.framework で。同じ回線の相手だけを受ける。
+/// `ByteListener` を Network.framework で。
 public final class NetworkListener: ByteListener {
+    public enum Reach: Sendable {
+        /// 同じ回線の相手だけ。ローカルネットワークの許可が要る。
+        case localNetwork
+        /// この端末の中だけ。
+        case thisDevice
+    }
+
     private struct State {
         var listener: NWListener?
         var closed = false
@@ -150,7 +157,10 @@ public final class NetworkListener: ByteListener {
     private let stopped: AsyncStream<Void>
     private let stop: AsyncStream<Void>.Continuation
 
-    public init() {
+    private let reach: Reach
+
+    public init(_ reach: Reach = .localNetwork) {
+        self.reach = reach
         (stopped, stop) = AsyncStream.makeStream()
     }
 
@@ -160,8 +170,11 @@ public final class NetworkListener: ByteListener {
         let parameters = NWParameters(tls: nil, tcp: tcp)
         parameters.acceptLocalOnly = true
         parameters.allowLocalEndpointReuse = true
-        parameters.prohibitedInterfaceTypes = [.cellular]
-        guard let number = UInt16(exactly: port), let endpoint = NWEndpoint.Port(rawValue: number) else { throw ChannelError.lost("port") }
+        switch reach {
+        case .localNetwork: parameters.prohibitedInterfaceTypes = [.cellular]
+        case .thisDevice: parameters.requiredInterfaceType = .loopback
+        }
+        guard let number = UInt16(exactly: port), let endpoint = number == 0 ? .any : NWEndpoint.Port(rawValue: number) else { throw ChannelError.lost("port") }
         let listener = try NWListener(using: parameters, on: endpoint)
         listener.newConnectionHandler = { onAccept(NetworkChannel(accepted: $0)) }
         listener.stateUpdateHandler = { [weak self] in self?.onState($0) }

@@ -3,7 +3,7 @@
 公開版までに対応すると決めた63機能（オーナー 2026-12-30）を、1件ずつ Android のコードでたどった結果。
 2026-12-30、担当を分ける前の状態。機能を足したら、同じ変更でその行を直す。
 
-**ある 26・一部 17・無い 20（計63）。** iPhone は、中核（`ios/LiveCore`）だけがあり、アプリはまだ無い。「iPhone」の列は、作れるかどうか。
+**ある 29・一部 19・無い 15（計63）。** iPhone は、画面とアプリ本体（`ios/App`）を書いたが、Mac が無く未コンパイル。「iPhone」の列は、作れるかどうか（実装の場所と確かめた段は `traceability.md` の iPhone の節）。
 
 - **ある** — 画面から使えて、本物の処理につながっている。端末や本物の YouTube で動いたという意味ではない（確かめた段は `traceability.md`）
 - **一部** — 使えるが、PRISM にある働きの一部が無い
@@ -18,6 +18,7 @@
 | PF-008 バックグラウンド配信（iPhone） | 裏に回ると、カメラの映像を送れない [A1] | 待機の絵と音声で配信を続け、戻ったら映像も戻す |
 | PF-067 他アプリの上に浮く操作部品（iPhone） | 浮く部品を出す公式の口が無い | ロック画面の表示 [A11] |
 | PF-067 通話中のマイク（iPhone） | 通話中は、マイクが使えなくなる [A12] | 通話が終わったら自動で戻す |
+| PF-066 画面配信でのカメラの小窓（iPhone） | ほかのアプリを映しているあいだは、カメラが使えず小窓を重ねられない [A1] | 本アプリを開いているあいだは重ねる。裏では画面と音声だけを送る |
 | PF-066・067 端末の音（Android） | 相手のアプリが許していない音は取り込めない [N1] | マイクの音で配信を続ける |
 | PF-057 USB の外部カメラ（iPhone） | iPad だけ [A6] | RTMP で受ける |
 
@@ -90,18 +91,18 @@
 | PF-054 | 手動の撮影設定 | 一部 | `ui/Panels`（明るさの補正だけ） | ピント・ISO・ホワイトバランス・シャッター速度 | 可能 | media F-28 |
 | PF-055 | 前面カメラの左右反転 | 無い | 型 `mirrored` と描く処理だけ | 前のカメラの左右反転の入切 | 可能 | media F-28 |
 | PF-056 | ライト | ある | `ui/LiveScreen` | — | 可能 | — |
-| PF-057 | 外部カメラの接続 | 無い | 型 `Layer.Feed` と、つなぐ口 `setFeed` だけ | RTMP の受信・復号・アドレスの案内 | 可能（RTMP の受信 [A5]）。USB の外部カメラは iPad だけ [A6] | input F-17 |
+| PF-057 | 外部カメラの接続 | ある | stream `receive/`・media `input/feed/`・app `input/ExternalCamera`・`ui/InputScreens` | — | 可能（RTMP の受信 [A5]）。USB の外部カメラは iPad だけ [A6] | input F-17 |
 | PF-058 | マイクのオフ・カメラのオフ | 一部 | `ui/LiveScreen`（消音） | カメラのオフと待機の絵 | 可能 | media F-28 |
 | PF-059 | 外部マイク | 一部 | OS が選んだマイクを使う | 使うマイクの選択（有線・USB・Bluetooth） | 可能 | media F-29 |
 | PF-060 | BGM | 一部 | `ui/Panels`・media `audio/`（端末の曲1曲） | 端末の曲の並び。内蔵の曲は確認待ち | 可能。ただし保護された曲は使えない [A7] | media F-29 |
 | PF-061 | 音量ミキサー | 一部 | `ui/Panels`（BGM と通知の音量） | マイク・外部の音・動画を含む音量の一覧 | 可能 | media F-29 |
 | PF-062 | 雑音の抑制 | 無い | — | 雑音を減らす入切 | 可能 [A8]（PRISM は iPhone で提供していない） | media F-29 |
 | PF-064 | 配信の自動保存 | ある | media `record/` | — | 可能 | — |
-| PF-066 | スマホの画面配信 | 無い | 型 `Layer.Feed` と、つなぐ口 `setFeed` だけ | 画面の取り込み（MediaProjection） | 可能（配信用の拡張 [A9]） | input F-20 |
-| PF-067 | 画面配信の補助 | 無い | — | 端末の音 [N1]・待機の画面・浮く操作部品。通話中のマイクは確認待ち | 端末の音・待機の画面は可能 [A10]。他アプリの上に浮く部品は公式の口が無い（ロック画面の表示 [A11] で代える）。通話中のマイクは不可 [A12] | input F-20 |
+| PF-066 | スマホの画面配信 | ある | media `input/screen/`・app `input/ScreenShare`・`ui/InputScreens` | — | 可能（配信用の拡張 [A9]） | input F-20 |
+| PF-067 | 画面配信の補助 | 一部 | 端末の音 [N1] は media `ScreenFeed`、待機の画面は app `input/ScreenShare`、浮く操作部品は app `input/FloatingControls` | 通話中のマイクは確認待ち | 端末の音・待機の画面は可能 [A10]。他アプリの上に浮く部品は公式の口が無い（ロック画面の表示 [A11] で代える）。通話中のマイクは不可 [A12] | input F-20 |
 | PF-071 | 配信の分析レポート | 一部 | `ui/RecapScreen`（時間・途切れ・最大視聴・コメント数・画質・熱） | 投げ銭の合計・視聴者数の推移・盛り上がった時刻。文字起こしと AI の要約は F-18 と一緒に決める | 可能 | service F-34 |
-| PF-072 | 配信中の自動字幕 | 無い | 型 `Layer.Captions` と描く処理だけ | 端末内の音声認識 [N3] | 可能（端末内の認識 [A13]。iOS 26 からは新しい口 [A14]） | input F-21 |
-| PF-075 | リモコン | 無い | 型 `CompanionCommand`・`CompanionStatus` だけ | つなぐ手順・合言葉・リモコンの画面 | 可能 | input F-19 |
+| PF-072 | 配信中の自動字幕 | ある | app `input/Captions`・`input/AndroidSpeech` [N3]・media `MicTap` | — | 可能（端末内の認識 [A13]。iOS 26 からは新しい口 [A14]） | input F-21 |
+| PF-075 | リモコン | 一部 | core `companion/`（つなぎ方は `companion-protocol.md`）・app `input/CompanionDesk`・`CompanionRemote`・`ui/CompanionScreens` | カメラを止める・感情の効果は、受けるだけ（F-28・F-25 ができたらつなぐ） | 可能 | input F-19 |
 | PF-078 | RTMPの手入力 | 一部 | `ui/PrepareScreen`（配信キー） | 任意の送り先は作らない（OW-002。YouTube 専用） | 可能（同じ範囲） | 対象外 |
 | PF-079 | アカウントと履歴 | 一部 | `auth/GoogleAuthSession`・`ui/RecapScreen`（直近30件） | アカウントの切替・履歴の一覧。アプリ独自の会員登録は作らない | 可能 | service F-34 |
 | PF-080 | 更新のお知らせ | ある | `remote/RemoteConfigRepository`（配る URL が未定） | — | 可能 | — |

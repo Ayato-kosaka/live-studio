@@ -14,11 +14,12 @@ public enum Screen: Hashable, Sendable {
     case notices
     case feedback
     case recaps
-    case moderators
     case reservations
     case setup
     case externalCamera
     case screenShare
+    case companion
+    case companionRemote
     case recap(String)
     case licenses
 }
@@ -83,6 +84,14 @@ public final class AppModel {
     /// 編集中の場面。画面の向きが変わっても失わないように、ここに持つ。
     public var draft: SceneDraft?
 
+    /// 別の端末から操作される側と、操作する側（F-19）。使えない版では nil。
+    @ObservationIgnored public private(set) lazy var desk = services.companion.map {
+        CompanionDesk($0, clock: services.parts.clock, status: { [unowned self] in companionStatus }, apply: { [weak self] in self?.apply($0) })
+    }
+    @ObservationIgnored public private(set) lazy var companionRemote = services.companion.map {
+        CompanionRemote($0, clock: services.parts.clock, name: services.app.deviceName)
+    }
+
     public init(_ services: AppServices) {
         self.services = services
         let (controller, parts) = (services.controller, services.parts)
@@ -106,7 +115,10 @@ public final class AppModel {
         }
         mirror(services.device.state) { $0.device = $1 }
         mirror(services.settings.state) { me, saved in if me.saving == 0 { me.settings = saved } }
-        mirror(controller.remote) { $0.remote = $1 }
+        mirror(controller.remote) { me, remote in
+            me.remote = remote
+            if !remote.isOn(.companion) { me.desk?.turn(false) }
+        }
         mirror(services.scenes.collection) { $0.scenes = $1 }
         mirror(services.recaps.recaps) { $0.recaps = $1 }
         mirror(services.assets.assets) { $0.assets = $1 }
@@ -217,7 +229,23 @@ public final class AppModel {
 
     // MARK: 準備と配信
 
-    /// 画面が前に出た・許可が下りた・向きや画質を変えたとき。
+    /// 画面が前に出た・許可が下りたとき。向きや画質を変えたときは、進行の側が開き直す。
+    /// アプリが前に出た・裏に回った。`camera` は、カメラとマイクを使ってよいか。
+    public func onVisible(_ on: Bool, camera: Bool) {
+        companionRemote?.setVisible(on)
+        guard on else { return closePreview() }
+        // リモコンにしているあいだは、手元のカメラを開かない。
+        if camera, path.last != .companionRemote { openPreview() }
+        refreshRemote()
+    }
+
+    /// リモコンにする画面を開いた・閉じた。手元のカメラは要らない。開いたままだと、電池と熱を使う。
+    public func onRemoteScreen(_ shown: Bool, camera: Bool) {
+        if shown { return closePreview() }
+        companionRemote?.disconnect()
+        if camera { openPreview() }
+    }
+
     public func openPreview() { order { await $0.openPreview() } }
 
     public func closePreview() { order { await $0.closePreview() } }
@@ -318,20 +346,23 @@ public final class AppModel {
     // MARK: 設定
 
     public func change(_ change: @escaping @Sendable (inout AppSettings) -> Void) {
-        change(&settings)
-        saving += 1
-        Task {
-            await save(change)
-            saving -= 1
-            if saving == 0 { settings = services.settings.value }
-        }
+        show(change)
+        Task { await write(change) }
     }
 
     @discardableResult
     func save(_ change: @Sendable (inout AppSettings) -> Void) async -> Bool {
-        // 書き終わるのを待たずに見せる。待つと、入れたスイッチが一瞬戻って見える。
+        show(change)
+        return await write(change)
+    }
+
+    /// 書き終わるのを待たずに見せる。待つと、入れたスイッチが一瞬戻って見える。
+    private func show(_ change: (inout AppSettings) -> Void) {
         change(&settings)
         saving += 1
+    }
+
+    private func write(_ change: @Sendable (inout AppSettings) -> Void) async -> Bool {
         let saved = await services.settings.save(change)
         saving -= 1
         if saving == 0 { settings = services.settings.value }
@@ -343,7 +374,6 @@ public final class AppModel {
         Task {
             await save { $0.orientation = orientation }
             await services.scenes.update { $0.active(for: orientation) }
-            openPreview()
         }
     }
 

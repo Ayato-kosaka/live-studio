@@ -118,11 +118,14 @@ public struct AppInfo: Equatable, Sendable {
     /// 例 `iPhone12,3`。
     public let deviceModel: String
     public let osVersion: String
+    /// リモコンの相手に見せる名前。
+    public let deviceName: String
 
-    public init(version: String, build: Int, deviceModel: String, osVersion: String) {
+    public init(version: String, build: Int, deviceModel: String, osVersion: String, deviceName: String = "iPhone") {
         self.version = version
         self.build = build
         self.deviceModel = deviceModel
         self.osVersion = osVersion
+        self.deviceName = deviceName
     }
 }
