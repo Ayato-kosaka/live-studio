@@ -1,0 +1,10 @@
+{
+  "name": "6Mbpsから急に1.5Mbpsになったら、数秒でさばける量まで下げる。コマ数はまだ落とさない",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100}, "repeat": {"times": 30, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 30000, "connected": true, "queuedMs": 1200, "queuedBytes": 900000, "sentKbps": 1500}, "expect": {"videoBitrateKbps": {"gte": 3000, "lt": 6000}, "limits": ["NETWORK"]}},
+    {"input": {"type": "network", "atMs": 31000, "connected": true, "queuedMs": 1900, "queuedBytes": 1425000, "sentKbps": 1500}, "repeat": {"times": 4, "everyMs": 1000}, "expect": {"videoBitrateKbps": {"gte": 1000, "lte": 3000}}},
+    {"input": {"type": "network", "atMs": 35000, "connected": true, "queuedMs": 1900, "queuedBytes": 1425000, "sentKbps": 1500}, "expect": {"videoBitrateKbps": {"gte": 1000, "lte": 1500}, "fps": 30, "resolution": "P1080"}},
+    {"input": {"type": "network", "atMs": 36000, "connected": true, "queuedMs": 250, "queuedBytes": 187500, "sentKbps": 1500}, "repeat": {"times": 59, "everyMs": 1000}, "expect": {"videoBitrateKbps": {"gte": 1000, "lte": 1500}, "fps": 30}}
+  ]
+}

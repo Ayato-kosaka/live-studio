@@ -1,0 +1,9 @@
+{
+  "name": "熱のセンサーが何も返さない機種では、選んだ画質のまま続ける。回線の制御は効く",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 10000}, "repeat": {"times": 60, "everyMs": 10000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 620000, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100}, "repeat": {"times": 5, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 630000, "connected": true, "queuedMs": 3000, "queuedBytes": 2250000, "sentKbps": 2000}, "repeat": {"times": 3, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "videoBitrateKbps": {"lt": 6000}, "limits": ["NETWORK"]}}
+  ]
+}

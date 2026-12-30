@@ -21,7 +21,7 @@
 | APK を作る | `./gradlew assembleDebug`（`app/build/outputs/apk/debug/app-debug.apk`） |
 | つないだ端末・エミュレーターで E2E | `./gradlew connectedDebugAndroidTest` |
 
-共有の作業機では `--no-daemon --max-workers=2` を付けます。
+共有の作業機では `--no-daemon --max-workers=2` を付けます。試験の名前が日本語なので、`LANG` が無い環境では先に `export LC_ALL=C.UTF-8` が要ります。
 
 ### GitHub Actions
 

@@ -1,0 +1,9 @@
+{
+  "name": "2回続けて遅ければ、既定値と実績のあいだから始める",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1798365600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 2000}]},
+    {"startedAtEpochMs": 1798279200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 2000}]}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}},
+  "expect": {"config": {"target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBitrateKbps": {"gt": 2000, "lt": 6000}}, "reasons": ["NETWORK_HISTORY"]}
+}

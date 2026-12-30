@@ -1,0 +1,10 @@
+{
+  "name": "冷えている途中で値が取れなくなったら、戻すのも止める",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "batteryC": 43.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 10000, "batteryC": 36.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 20000}, "repeat": {"times": 4, "everyMs": 10000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 60000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 71000}, "repeat": {"times": 60, "everyMs": 10000}, "expect": {"thermalLevel": "HOT"}}
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "35℃の屋外のように温度が上がり続けたら、見えにくいものから順に落とし、下限で配信を続ける。予測が取れない機種でも電池の温度だけで動く",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "batteryC": 35.0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "batteryC": 37.0}, "repeat": {"times": 18, "everyMs": 10000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 200000, "status": "NONE", "batteryC": 39.0}, "expect": {"thermalLevel": "WARM", "widgetFps": {"lt": 15}, "beauty": "FULL", "preview": "FULL", "fps": 30, "resolution": "P1080", "videoBitrateKbps": 6000, "limits": ["THERMAL"]}},
+    {"input": {"type": "thermal", "atMs": 210000, "status": "NONE", "batteryC": 40.0}, "repeat": {"times": 10, "everyMs": 10000}, "expect": {"thermalLevel": "WARM", "beauty": "LIGHT", "preview": "FULL", "fps": 30, "resolution": "P1080"}},
+    {"input": {"type": "thermal", "atMs": 310000, "status": "NONE", "batteryC": 42.0}, "expect": {"thermalLevel": "HOT", "beauty": {"in": ["LIGHT", "OFF"]}, "preview": "REDUCED", "fps": 24, "resolution": "P1080"}},
+    {"input": {"type": "thermal", "atMs": 320000, "status": "NONE", "batteryC": 43.0}, "repeat": {"times": 10, "everyMs": 10000}, "expect": {"thermalLevel": "HOT", "preview": "REDUCED", "fps": 24, "resolution": "P720", "videoBitrateKbps": {"gte": 1000, "lte": 4000}}},
+    {"input": {"type": "thermal", "atMs": 420000, "status": "NONE", "batteryC": 45.0}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15, "widgetFps": {"gte": 1, "lte": 2}, "beauty": "OFF", "videoBitrateKbps": {"gte": 1000, "lte": 2500}, "limits": ["THERMAL"]}},
+    {"input": {"type": "thermal", "atMs": 430000, "status": "NONE", "batteryC": 48.0}, "repeat": {"times": 360, "everyMs": 10000}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}}
+  ]
+}

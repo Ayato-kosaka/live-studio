@@ -1,0 +1,11 @@
+{
+  "name": "利用者がとても低いビットレートを選んでも、そのまま始められる",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1798365600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1798279200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1798192800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1798106400000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P480", "fps": 15, "videoBitrateKbps": 600}},
+  "expect": {"config": {"target": {"resolution": "P480", "fps": 15, "videoBitrateKbps": 600}, "startBitrateKbps": 600, "minBitrateKbps": 600}, "reasons": []}
+}

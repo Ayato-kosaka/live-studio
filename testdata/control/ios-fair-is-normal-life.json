@@ -1,0 +1,7 @@
+{
+  "name": "iPhoneの fair は撮影中ずっと出るので、続いても美肌・コマ数・解像度は落とさない",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "LIGHT"}, "expect": {"thermalLevel": "WARM", "beauty": "FULL", "preview": "FULL", "fps": 30, "resolution": "P1080", "videoBitrateKbps": 6000}},
+    {"input": {"type": "thermal", "atMs": 30000, "status": "LIGHT"}, "repeat": {"times": 120, "everyMs": 30000}, "expect": {"thermalLevel": "WARM", "beauty": "FULL", "preview": "FULL", "fps": 30, "resolution": "P1080", "videoBitrateKbps": 6000}}
+  ]
+}

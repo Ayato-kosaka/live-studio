@@ -1,0 +1,6 @@
+{
+  "name": "3つの境目の並びが崩れていたら、組ごと捨てる",
+  "remote": {"version": 1, "thermal": {"warmBatteryC": 43}},
+  "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
+  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.75}, "widgetFps": 15, "ignored": ["thermal.batteryC"]}
+}

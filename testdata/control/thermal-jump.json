@@ -1,0 +1,7 @@
+{
+  "name": "OSがいきなり危険と知らせたら、段を飛ばしてすぐ下限まで落とす",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE"}, "expect": {"thermalLevel": "NORMAL"}},
+    {"input": {"type": "thermal", "atMs": 1000, "status": "CRITICAL"}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}}
+  ]
+}

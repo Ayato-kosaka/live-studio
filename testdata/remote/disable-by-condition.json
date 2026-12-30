@@ -1,0 +1,6 @@
+{
+  "name": "書いた条件を全部満たす端末だけで止める",
+  "remote": {"version": 1, "revision": "r2", "disable": [{"feature": "DUAL_CAMERA", "platforms": ["ANDROID"], "deviceModels": ["SM-A566B"]}, {"feature": "BEAUTY", "deviceModels": ["SM-S921B"]}, {"feature": "BGM", "maxAppVersion": "1.4.0"}, {"feature": "RECORDING", "maxAppVersion": "1.3.9"}, {"feature": "CHAT", "minOsMajor": 37}, {"feature": "WIDGET", "minAppVersion": "1.3", "maxOsMajor": 36}]},
+  "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
+  "expect": {"disabled": ["DUAL_CAMERA", "WIDGET", "BGM"], "ignored": []}
+}

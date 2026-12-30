@@ -9,6 +9,7 @@ android/            Gradle（AGP 9.5.3・Kotlin 2.5.0・compileSdk 37.1・target
     scene/          場面・貼り付けの型と保存（JSON）
     youtube/        YouTube Data API / OAuth の口
     metrics/        1秒ごとの記録とまとめ
+    remote/         遠隔の設定を読み、止める機能と数を決める（取りに行くのは app）
     encoded/        符号化済みの映像・音の型（media が作り、stream と録画が受け取る）
   stream/           純粋な Kotlin/JVM。RTMP(S) 送信・再接続・送信待ちの管理
   media/            Android ライブラリ。カメラ・GPU 合成・符号化・音・録画

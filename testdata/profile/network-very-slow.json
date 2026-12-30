@@ -1,0 +1,15 @@
+{
+  "name": "どれだけ遅い実績でも、下限より下からは始めない",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1798365600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1798279200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1798192800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1798106400000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1798020000000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1797933600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1797847200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]},
+    {"startedAtEpochMs": 1797760800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 200}]}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}},
+  "expect": {"config": {"startBitrateKbps": 1000, "minBitrateKbps": 1000, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}}, "reasons": ["NETWORK_HISTORY"]}
+}

@@ -1,0 +1,10 @@
+{
+  "name": "記録が飛んだ間を、熱かった・切れていたとみなさない",
+  "header": {"sessionId": "s1", "startedAtEpochMs": 1798452000000, "deviceModel": "test", "osVersion": "0", "appVersion": "1.0.0"},
+  "records": [
+    {"type": "sample", "atMs": 1000, "quality": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}, "encodedFps": 30, "sentKbps": 6000, "queuedMs": 50, "droppedByEncoder": 0, "droppedByNetwork": 0, "connected": true, "thermalStatus": "SEVERE"},
+    {"type": "sample", "atMs": 2000, "quality": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}, "encodedFps": 30, "sentKbps": 6000, "queuedMs": 50, "droppedByEncoder": 0, "droppedByNetwork": 0, "connected": true, "thermalStatus": "SEVERE"},
+    {"type": "sample", "atMs": 3602000, "quality": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}, "encodedFps": 30, "sentKbps": 6000, "queuedMs": 50, "droppedByEncoder": 0, "droppedByNetwork": 0, "connected": true, "thermalStatus": "SEVERE"}
+  ],
+  "expect": {"durationMs": 3602000, "severeMs": 6000}
+}

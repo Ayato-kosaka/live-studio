@@ -1,0 +1,8 @@
+{
+  "name": "熱で送る量を減らしているあいだは、回線の余力を試していないので、回線の分を上げない",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 2500, "queuedBytes": 1875000, "sentKbps": 2500}, "repeat": {"times": 4, "everyMs": 1000}, "expect": {"videoBitrateKbps": {"lt": 6000}}},
+    {"input": {"type": "thermal", "atMs": 4000, "batteryC": 46.0}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}},
+    {"input": {"type": "network", "atMs": 5000, "connected": true, "queuedMs": 20, "queuedBytes": 15000, "sentKbps": 1600}, "repeat": {"times": 600, "everyMs": 1000}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15, "limits": ["THERMAL", "NETWORK"]}}
+  ]
+}

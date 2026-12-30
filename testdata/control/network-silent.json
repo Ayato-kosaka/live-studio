@@ -1,0 +1,9 @@
+{
+  "name": "送信の状況が届かないあいだは安定とみなさず、上げない",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 2000, "queuedBytes": 1500000, "sentKbps": 2000}, "repeat": {"times": 10, "everyMs": 1000}, "expect": {"videoBitrateKbps": {"lt": 6000}}},
+    {"input": {"type": "network", "atMs": 10000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 3000}, "expect": {"limits": ["NETWORK"]}},
+    {"input": {"type": "tick", "atMs": 11000}, "repeat": {"times": 600, "everyMs": 1000}, "expect": {"videoBitrateKbps": {"lt": 6000}, "limits": ["NETWORK"]}},
+    {"input": {"type": "network", "atMs": 611000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 3000}, "expect": {"videoBitrateKbps": {"lt": 6000}, "limits": ["NETWORK"]}}
+  ]
+}

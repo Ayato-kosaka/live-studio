@@ -1,0 +1,6 @@
+{
+  "name": "読めない条件・知らない機能は、止めずに捨てる。ほかの行は使う",
+  "remote": {"version": 1, "disable": [{"feature": "BEAUTY", "maxAppVersion": "new"}, {"feature": "CAMERA"}, {"feature": "BGM", "region": "JP"}, "WIDGET", {"feature": "RECORDING", "platforms": []}, {"feature": "CHAT"}]},
+  "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
+  "expect": {"disabled": ["CHAT"], "ignored": ["disable[0]", "disable[1]", "disable[2]", "disable[3]", "disable[4]"]}
+}

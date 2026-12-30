@@ -1,0 +1,13 @@
+{
+  "name": "戻すのは60秒ごとに1段ずつ。コマ数を先に、ビットレートを後に戻し、選んだ値で止まる",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 6000, "queuedBytes": 4500000, "sentKbps": 300}, "repeat": {"times": 60, "everyMs": 1000}, "expect": {"videoBitrateKbps": 1000, "fps": 15}},
+    {"input": {"type": "network", "atMs": 60000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 1100}, "repeat": {"times": 60, "everyMs": 1000}, "expect": {"videoBitrateKbps": 1000, "fps": 15}},
+    {"input": {"type": "network", "atMs": 120000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 1100}, "expect": {"videoBitrateKbps": 1000, "fps": 24}},
+    {"input": {"type": "network", "atMs": 121000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 1100}, "repeat": {"times": 59, "everyMs": 1000}, "expect": {"videoBitrateKbps": 1000, "fps": 24}},
+    {"input": {"type": "network", "atMs": 180000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 1100}, "expect": {"videoBitrateKbps": 1000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 181000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 1100}, "repeat": {"times": 59, "everyMs": 1000}, "expect": {"videoBitrateKbps": 1000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 240000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 1100}, "expect": {"videoBitrateKbps": {"gt": 1000, "lte": 2000}, "fps": 30}},
+    {"input": {"type": "network", "atMs": 241000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 1100}, "repeat": {"times": 900, "everyMs": 1000}, "expect": {"videoBitrateKbps": 6000, "fps": 30, "limits": []}}
+  ]
+}

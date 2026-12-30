@@ -26,12 +26,21 @@ Android（Kotlin）と iOS（Swift）が**同じファイル**を読む。片方
 | 場所 | 中身 | 流し方 |
 |---|---|---|
 | `control/` | `config`（省けば既定）と `steps`。各 `step` は `input`・`expect`、くり返すときは `repeat` | `input` を渡し、`repeat` があれば `atMs` を `everyMs` ずつ進めて合計 `times` 回渡し、最後の状態を `expect` と比べる |
+| `control-trace/` | `config`・長い `inputs`・状態が変わった時点の一覧 `changes` | 全部の入力を流し、状態が前と違った入力の番号（0から）と状態が、`changes` と**1つ残らず**同じこと |
 | `chat/api/` | YouTube の応答 `response` と、読んだ結果 `expect` | 応答を読み、`expect` の全部の欄が等しいこと |
 | `chat/hub/` | 取得口を開くたびに返す `opens` と、窓口の結果 `expect` | 順に渡し、`pinAfterOpen` があればそこで固定し、数・渡した順・固定・画面を比べる |
 | `scene/valid/` | 保存した場面そのもの | 読めること。書き出して読み直しても同じになること |
 | `scene/invalid/` | 読んではいけない場面 | 失敗すること。失敗の文に URL が入らないこと |
 | `profile/` | `profile`・`context` と、最初の画質の `expect` | 提案を作って比べる |
+| `metrics/` | `header`・`records` と、まとめの `expect` | 順に数えて、まとめを比べる |
+| `remote/` | 届いた設定 `remote`（無ければ、届かなかった）・端末 `context` と、読んだ結果の `expect` | 設定を文字のまま読ませて比べる |
 | `load/` | コメントの負荷の形 | 下の決まりで発生させる |
+
+### `control-trace/` の直し方
+
+`control/` は仕様で決まることを幅で確かめる。`control-trace/` は、両 OS の細かい食い違い（端数・同じ時刻の扱い）を見つけるためのもの。
+判断を意図して変えたら、Kotlin の試験が書き出す `android/core/build/control-trace/` の中身を**読んで確かめてから** `changes` に写す。
+`limits` は `THERMAL`・`NETWORK` の順、整数の割り算は切り捨て。
 
 ### `load/` の発生の決まり（乱数を使わない）
 

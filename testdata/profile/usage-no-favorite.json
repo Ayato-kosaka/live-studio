@@ -1,0 +1,10 @@
+{
+  "name": "いつも違う場面なら、場面は提案しない",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1798365600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "sceneId": "a"},
+    {"startedAtEpochMs": 1798279200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "sceneId": "b"},
+    {"startedAtEpochMs": 1798192800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "sceneId": "c"}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}},
+  "expect": {"sceneId": null, "reasons": []}
+}

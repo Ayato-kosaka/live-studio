@@ -1,0 +1,10 @@
+{
+  "name": "前の実績から低く始めたら、60秒の安定ごとに選んだ値まで上げていく",
+  "config": {"startBitrateKbps": 2500},
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 2600}, "repeat": {"times": 60, "everyMs": 1000}, "expect": {"videoBitrateKbps": 2500, "limits": ["NETWORK"]}},
+    {"input": {"type": "network", "atMs": 60000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 2600}, "repeat": {"times": 3, "everyMs": 1000}, "expect": {"videoBitrateKbps": 2500}},
+    {"input": {"type": "network", "atMs": 63000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 2600}, "expect": {"videoBitrateKbps": {"gt": 2500, "lt": 6000}, "limits": ["NETWORK"]}},
+    {"input": {"type": "network", "atMs": 64000, "connected": true, "queuedMs": 50, "queuedBytes": 37500, "sentKbps": 2600}, "repeat": {"times": 240, "everyMs": 1000}, "expect": {"videoBitrateKbps": 6000, "limits": []}}
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "iPhoneの serious はコマ数から、続けば解像度、critical で下限",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "SEVERE"}, "expect": {"thermalLevel": "HOT", "fps": 24, "resolution": "P1080", "preview": "REDUCED"}},
+    {"input": {"type": "tick", "atMs": 59999}, "expect": {"thermalLevel": "HOT", "resolution": "P1080"}},
+    {"input": {"type": "tick", "atMs": 60000}, "expect": {"thermalLevel": "HOT", "resolution": "P720"}},
+    {"input": {"type": "thermal", "atMs": 70000, "status": "CRITICAL"}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}}
+  ]
+}

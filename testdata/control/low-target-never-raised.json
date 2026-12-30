@@ -1,0 +1,9 @@
+{
+  "name": "720p・24fps・3Mbpsを選んだら、どれだけ余裕があってもそれより上げない。熱では解像度とコマ数を下限まで落とす",
+  "config": {"target": {"resolution": "P720", "fps": 24, "videoBitrateKbps": 3000}, "startBitrateKbps": 3000},
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 10, "queuedBytes": 7500, "sentKbps": 3100}, "repeat": {"times": 600, "everyMs": 1000}, "expect": {"resolution": "P720", "fps": 24, "videoBitrateKbps": 3000, "limits": []}},
+    {"input": {"type": "thermal", "atMs": 600000, "batteryC": 43.0}, "expect": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24, "videoBitrateKbps": 3000, "limits": ["THERMAL"]}},
+    {"input": {"type": "thermal", "atMs": 610000, "batteryC": 46.0}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}}
+  ]
+}

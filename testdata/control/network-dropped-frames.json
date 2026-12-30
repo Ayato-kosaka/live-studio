@@ -1,0 +1,8 @@
+{
+  "name": "送信待ちが短く見えても、映像を捨てたなら詰まっているとみなす",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100}, "repeat": {"times": 10, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 10000, "connected": true, "queuedMs": 100, "queuedBytes": 75000, "sentKbps": 4000, "droppedVideoFrames": 30}, "expect": {"videoBitrateKbps": {"gte": 1000, "lt": 6000}, "limits": ["NETWORK"]}},
+    {"input": {"type": "network", "atMs": 11000, "connected": true, "queuedMs": 100, "queuedBytes": 75000, "sentKbps": 4000, "droppedVideoFrames": 30}, "repeat": {"times": 30, "everyMs": 1000}, "expect": {"videoBitrateKbps": {"gte": 1000, "lt": 6000}, "fps": 30}}
+  ]
+}

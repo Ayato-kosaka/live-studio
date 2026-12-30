@@ -3,12 +3,17 @@ package app.livecaster.core
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.control.QualityState
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.profile.StartSuggestion
+import app.livecaster.core.remote.RemoteDecision
 import app.livecaster.core.testdata.ChatApiCase
 import app.livecaster.core.testdata.ChatHubCase
 import app.livecaster.core.testdata.ControlCase
+import app.livecaster.core.testdata.ControlTrace
 import app.livecaster.core.testdata.Expect
+import app.livecaster.core.testdata.MetricsCase
 import app.livecaster.core.testdata.ProfileCase
+import app.livecaster.core.testdata.RemoteCase
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -35,6 +40,20 @@ class TestDataShapeTest {
     fun 調整の見本は期待の欄が型にある() {
         for (case in ProfileCase.all()) {
             assertFieldsExist(StartSuggestion.serializer().descriptor, case.expect, case.name)
+        }
+    }
+
+    @Test
+    fun まとめと遠隔の設定の見本は期待の欄が型にある() {
+        MetricsCase.all().forEach { assertFieldsExist(SessionSummary.serializer().descriptor, it.expect, it.name) }
+        RemoteCase.all().forEach { assertFieldsExist(RemoteDecision.serializer().descriptor, it.expect, it.name) }
+    }
+
+    @Test
+    fun 長い流れの見本は時刻が戻らず_十分に状態が変わる() {
+        for (trace in ControlTrace.all()) {
+            assertEquals(trace.inputs.map { it.atMs }.sorted(), trace.inputs.map { it.atMs }, trace.name)
+            assertTrue(trace.changes.size >= 20, trace.name)
         }
     }
 

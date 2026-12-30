@@ -1,0 +1,10 @@
+{
+  "name": "同じような条件で3回続けて早く熱くなったら、720pから始める",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1798365600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 33.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}},
+    {"startedAtEpochMs": 1798279200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 33.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}},
+    {"startedAtEpochMs": 1798192800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 33.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "charging": false, "batteryC": 33.0},
+  "expect": {"config": {"target": {"resolution": "P720", "fps": 30, "videoBitrateKbps": {"gte": 1500, "lte": 4000}}}, "reasons": ["HEAT_HISTORY"]}
+}

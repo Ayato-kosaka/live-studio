@@ -1,0 +1,10 @@
+{
+  "name": "熱と回線の両方が画質を求めたら低い方を採り、片方が戻っても、もう片方の分は残す",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100}, "repeat": {"times": 5, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 5000, "connected": true, "queuedMs": 6000, "queuedBytes": 4500000, "sentKbps": 300}, "repeat": {"times": 60, "everyMs": 1000}, "expect": {"videoBitrateKbps": 1000, "fps": 15, "limits": ["NETWORK"]}},
+    {"input": {"type": "thermal", "atMs": 65000, "batteryC": 43.0}, "expect": {"thermalLevel": "HOT", "videoBitrateKbps": 1000, "fps": 15, "limits": ["THERMAL", "NETWORK"]}},
+    {"input": {"type": "thermal", "atMs": 66000, "batteryC": 36.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "network", "atMs": 67000, "connected": true, "queuedMs": 6000, "queuedBytes": 4500000, "sentKbps": 300}, "repeat": {"times": 130, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "videoBitrateKbps": 1000, "fps": 15, "limits": ["NETWORK"]}}
+  ]
+}

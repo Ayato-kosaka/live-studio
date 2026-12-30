@@ -1,0 +1,11 @@
+{
+  "name": "戻る途中で温度が上がり直したら、60秒を数え直す",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "batteryC": 42.5}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 10000, "batteryC": 38.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 60000, "batteryC": 41.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 70000, "batteryC": 38.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 129999}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 130000}, "expect": {"thermalLevel": "WARM"}}
+  ]
+}

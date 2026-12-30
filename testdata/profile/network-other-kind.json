@@ -1,0 +1,12 @@
+{
+  "name": "Wi-Fiが遅かった実績を、モバイル回線に当てはめない",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1798365600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "WIFI", "seconds": 7000, "sustainedKbps": 1500}]},
+    {"startedAtEpochMs": 1798279200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "WIFI", "seconds": 7000, "sustainedKbps": 1500}]},
+    {"startedAtEpochMs": 1798192800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "WIFI", "seconds": 7000, "sustainedKbps": 1500}]},
+    {"startedAtEpochMs": 1798106400000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "WIFI", "seconds": 7000, "sustainedKbps": 1500}]},
+    {"startedAtEpochMs": 1798020000000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "networks": [{"kind": "WIFI", "seconds": 7000, "sustainedKbps": 1500}]}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}},
+  "expect": {"config": {"target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBitrateKbps": 6000, "minBitrateKbps": 1000, "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45}}, "reasons": []}
+}

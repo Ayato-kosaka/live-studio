@@ -1,0 +1,12 @@
+{
+  "name": "夏に熱くなった実績で、冷えた端末の画質を決めない",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1789812000000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 37.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}},
+    {"startedAtEpochMs": 1789725600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 37.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}},
+    {"startedAtEpochMs": 1789639200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 37.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}},
+    {"startedAtEpochMs": 1789552800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 37.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}},
+    {"startedAtEpochMs": 1789466400000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 37.0, "maxThermalLevel": "HOT", "secondsToLevel": {"WARM": 300, "HOT": 600}}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "charging": false, "batteryC": 22.0},
+  "expect": {"config": {"target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBitrateKbps": 6000, "minBitrateKbps": 1000, "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45}}, "reasons": []}
+}

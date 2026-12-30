@@ -1,0 +1,54 @@
+package app.livecaster.core.remote
+
+import app.livecaster.core.control.QualityConfig
+import app.livecaster.core.control.ThermalThresholds
+import kotlinx.serialization.Serializable
+
+/**
+ * 遠隔から止められる機能（F-16）。止めても配信そのものは続けられるものだけを並べる
+ * （送信・カメラ・自動制御を止める口は作らない）。
+ */
+@Serializable
+enum class Feature {
+    DUAL_CAMERA,
+    BEAUTY,
+    WIDGET,
+    BGM,
+    RECORDING,
+    CHAT,
+    CHAT_MODERATION,
+    BROADCAST_API,
+    PERSONALIZATION,
+}
+
+@Serializable
+enum class Platform { ANDROID, IOS }
+
+/** 止めるかどうかを決めるための、この端末の情報。 */
+@Serializable
+data class RemoteContext(
+    val platform: Platform,
+    /** 例 `1.4.0`。 */
+    val appVersion: String,
+    /** 例 `SM-A566B`・`iPhone12,3`。 */
+    val deviceModel: String,
+    /** Android は API の番号、iOS は版の頭の数。 */
+    val osMajor: Int,
+)
+
+/**
+ * 遠隔の設定を読んだ結果。**配信を始める前に1回だけ**作り、配信中は変えない（途中で画質や機能が勝手に変わるのを防ぐ）。
+ */
+@Serializable
+data class RemoteDecision(
+    /** この設定の名前。記録に残し、どの設定で起きたことかを後から引く。設定が無ければ null。 */
+    val revision: String? = null,
+    val disabled: Set<Feature> = emptySet(),
+    val thermal: ThermalThresholds = ThermalThresholds(),
+    /** ウィジェットの更新頻度の上限。 */
+    val widgetFps: Int = QualityConfig.MAX_WIDGET_FPS,
+    /** 範囲の外などで捨てた項目の名前。記録に残して、設定の間違いに気付けるようにする。 */
+    val ignored: List<String> = emptyList(),
+) {
+    fun allows(feature: Feature): Boolean = feature !in disabled
+}

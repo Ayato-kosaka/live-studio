@@ -1,0 +1,10 @@
+{
+  "name": "端末に合わせて境目を下げたら、その温度から落とし始める",
+  "config": {"thermal": {"warmBatteryC": 36.0, "hotBatteryC": 39.0, "criticalBatteryC": 42.0}},
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "batteryC": 35.9}, "expect": {"thermalLevel": "NORMAL"}},
+    {"input": {"type": "thermal", "atMs": 10000, "batteryC": 36.0}, "expect": {"thermalLevel": "WARM"}},
+    {"input": {"type": "thermal", "atMs": 20000, "batteryC": 39.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 30000, "batteryC": 42.0}, "expect": {"thermalLevel": "CRITICAL"}}
+  ]
+}

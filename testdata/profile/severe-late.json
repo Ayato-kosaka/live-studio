@@ -1,0 +1,15 @@
+{
+  "name": "OSがなかなか危険と言わない端末でも、落とし始めの温度は上げない",
+  "profile": {"version": 1, "enabled": true, "outcomes": [
+    {"startedAtEpochMs": 1798365600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}},
+    {"startedAtEpochMs": 1798279200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}},
+    {"startedAtEpochMs": 1798192800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}},
+    {"startedAtEpochMs": 1798106400000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}},
+    {"startedAtEpochMs": 1798020000000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}},
+    {"startedAtEpochMs": 1797933600000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}},
+    {"startedAtEpochMs": 1797847200000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}},
+    {"startedAtEpochMs": 1797760800000, "durationSec": 7200, "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBatteryC": 30.0, "batteryCAtSevere": 48.0, "maxThermalLevel": "HOT", "secondsToLevel": {"HOT": 5000}}
+  ]},
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}},
+  "expect": {"config": {"target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBitrateKbps": 6000, "minBitrateKbps": 1000, "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45}}}
+}

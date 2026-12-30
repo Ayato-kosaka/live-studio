@@ -1,0 +1,6 @@
+{
+  "name": "1行も測れなかった配信でも、まとめが作れる",
+  "header": {"sessionId": "s1", "startedAtEpochMs": 1798452000000, "deviceModel": "test", "osVersion": "0", "appVersion": "1.0.0"},
+  "records": [],
+  "expect": {"durationMs": 0, "sampleCount": 0, "averageKbps": 0, "averageFps": 0, "disconnects": 0, "maxBatteryC": null, "batteryPercentUsed": null, "severeMs": null, "peakViewers": null, "chatReceived": 0}
+}

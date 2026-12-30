@@ -1,0 +1,6 @@
+{
+  "name": "版は数として比べる（1.10 は 1.9 より新しい）",
+  "remote": {"version": 1, "disable": [{"feature": "BGM", "maxAppVersion": "1.9"}, {"feature": "WIDGET", "minAppVersion": "1.9"}]},
+  "context": {"platform": "ANDROID", "appVersion": "1.10.0-beta", "deviceModel": "SM-A566B", "osMajor": 36},
+  "expect": {"disabled": ["WIDGET"], "ignored": []}
+}

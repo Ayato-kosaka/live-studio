@@ -1,0 +1,8 @@
+{
+  "name": "端末が冷たくても、カメラの圧力が上がれば落とす",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "cameraStatus": "NONE"}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 1000, "status": "NONE", "cameraStatus": "SEVERE"}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 2000, "status": "LIGHT", "cameraStatus": "SHUTDOWN"}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}}
+  ]
+}

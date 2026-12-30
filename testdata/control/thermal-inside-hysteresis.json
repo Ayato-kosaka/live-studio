@@ -1,0 +1,9 @@
+{
+  "name": "境目を少し下回っただけでは、何分たっても戻さない",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "batteryC": 42.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 10000, "batteryC": 40.6}, "repeat": {"times": 60, "everyMs": 10000}, "expect": {"thermalLevel": "HOT", "fps": 24}},
+    {"input": {"type": "thermal", "atMs": 610000, "batteryC": 40.4}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 670000}, "expect": {"thermalLevel": "WARM"}}
+  ]
+}

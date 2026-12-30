@@ -1,0 +1,9 @@
+{
+  "name": "切れているあいだは画質を変えない。つながった直後に溜まった分を送っていても、詰まりとみなさない",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100}, "repeat": {"times": 30, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 30000, "connected": false, "queuedMs": 2000, "queuedBytes": 1500000, "sentKbps": 0}, "repeat": {"times": 120, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 150000, "connected": true, "queuedMs": 2000, "queuedBytes": 1500000, "sentKbps": 3000, "droppedVideoFrames": 900}, "repeat": {"times": 2, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 152000, "connected": true, "queuedMs": 100, "queuedBytes": 75000, "sentKbps": 6100, "droppedVideoFrames": 900}, "repeat": {"times": 60, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}}
+  ]
+}

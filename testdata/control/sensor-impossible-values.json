@@ -1,0 +1,8 @@
+{
+  "name": "ありえない電池の温度・負の予測は、値が無いのと同じに扱う",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "batteryC": 30.0}, "expect": {"thermalLevel": "NORMAL"}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "headroom": -1.0, "batteryC": 250.0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 20000, "status": "NONE", "batteryC": -273.0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}}
+  ]
+}

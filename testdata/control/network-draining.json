@@ -1,0 +1,14 @@
+{
+  "name": "送信待ちが長くても、減り続けているあいだはそれ以上下げない",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100}, "repeat": {"times": 10, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 10000, "connected": true, "queuedMs": 2600, "queuedBytes": 1950000, "sentKbps": 3000}, "expect": {"videoBitrateKbps": 3000}},
+    {"input": {"type": "network", "atMs": 11000, "connected": true, "queuedMs": 2300, "queuedBytes": 1725000, "sentKbps": 4000}, "expect": {"videoBitrateKbps": 3000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 12000, "connected": true, "queuedMs": 2000, "queuedBytes": 1500000, "sentKbps": 4000}, "expect": {"videoBitrateKbps": 3000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 13000, "connected": true, "queuedMs": 1700, "queuedBytes": 1275000, "sentKbps": 4000}, "expect": {"videoBitrateKbps": 3000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 14000, "connected": true, "queuedMs": 1400, "queuedBytes": 1050000, "sentKbps": 4000}, "expect": {"videoBitrateKbps": 3000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 15000, "connected": true, "queuedMs": 1100, "queuedBytes": 825000, "sentKbps": 4000}, "expect": {"videoBitrateKbps": 3000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 16000, "connected": true, "queuedMs": 800, "queuedBytes": 600000, "sentKbps": 4000}, "expect": {"videoBitrateKbps": 3000, "fps": 30}},
+    {"input": {"type": "network", "atMs": 17000, "connected": true, "queuedMs": 500, "queuedBytes": 375000, "sentKbps": 4000}, "expect": {"videoBitrateKbps": 3000, "fps": 30}}
+  ]
+}

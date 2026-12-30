@@ -1,0 +1,8 @@
+{
+  "name": "1秒だけ詰まってすぐ流れたら、下げるのは1回・半分までにとどめる",
+  "steps": [
+    {"input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100}, "repeat": {"times": 30, "everyMs": 1000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "network", "atMs": 30000, "connected": true, "queuedMs": 1000, "queuedBytes": 750000, "sentKbps": 50}, "expect": {"videoBitrateKbps": {"gte": 3000, "lt": 6000}}},
+    {"input": {"type": "network", "atMs": 31000, "connected": true, "queuedMs": 300, "queuedBytes": 225000, "sentKbps": 9000}, "repeat": {"times": 30, "everyMs": 1000}, "expect": {"videoBitrateKbps": {"gte": 3000, "lt": 6000}, "fps": 30}}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "戻してすぐまた熱くなったら、次に戻すまでの待ちを延ばす。落ち着いたら60秒に戻る",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "batteryC": 42.5}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 10000, "batteryC": 40.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 70000}, "expect": {"thermalLevel": "WARM", "resolution": "P1080"}},
+    {"input": {"type": "thermal", "atMs": 80000, "batteryC": 42.5}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 90000, "batteryC": 40.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 150000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 209999}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 210000}, "expect": {"thermalLevel": "WARM"}},
+    {"input": {"type": "tick", "atMs": 810000}, "expect": {"thermalLevel": "WARM"}},
+    {"input": {"type": "thermal", "atMs": 820000, "batteryC": 42.5}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 830000, "batteryC": 40.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 890000}, "expect": {"thermalLevel": "WARM"}}
+  ]
+}

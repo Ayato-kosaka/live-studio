@@ -1,0 +1,7 @@
+{
+  "name": "OSが終了まぎわと知らせても、下限のまま続ける。CRITICALより下は無い",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "EMERGENCY", "headroom": 1.6, "batteryC": 52.0}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "SHUTDOWN", "headroom": 2.0, "batteryC": 58.0}, "repeat": {"times": 30, "everyMs": 10000}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15, "limits": ["THERMAL"]}}
+  ]
+}

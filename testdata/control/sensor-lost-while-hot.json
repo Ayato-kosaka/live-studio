@@ -1,0 +1,11 @@
+{
+  "name": "熱いときに全部の値が取れなくなったら、冷えたとはみなさず、その段を保つ。戻ってきてから60秒を数える",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "SEVERE", "headroom": 0.95, "batteryC": 43.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 10000}, "repeat": {"times": 180, "everyMs": 10000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 1900000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 1910000, "status": "NONE", "headroom": 0.4, "batteryC": 36.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 1969999}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 1970000}, "expect": {"thermalLevel": "WARM"}}
+  ]
+}

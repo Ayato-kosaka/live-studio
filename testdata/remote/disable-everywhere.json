@@ -1,0 +1,6 @@
+{
+  "name": "条件を書かなければ、全部の端末で止める",
+  "remote": {"version": 1, "revision": "r1", "disable": [{"feature": "WIDGET", "note": "更新で止まる不具合"}]},
+  "context": {"platform": "IOS", "appVersion": "1.4.0", "deviceModel": "iPhone12,3", "osMajor": 26},
+  "expect": {"disabled": ["WIDGET"], "ignored": []}
+}

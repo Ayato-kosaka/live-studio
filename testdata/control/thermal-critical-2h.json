@@ -1,0 +1,12 @@
+{
+  "name": "CRITICALが2時間続いても下限のまま変わらず、冷えたら60秒ごとに1段ずつ戻る",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "CRITICAL", "batteryC": 46.0}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "CRITICAL", "batteryC": 46.0}, "repeat": {"times": 719, "everyMs": 10000}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}},
+    {"input": {"type": "thermal", "atMs": 7200000, "status": "NONE", "batteryC": 36.0}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}},
+    {"input": {"type": "thermal", "atMs": 7210000, "status": "NONE", "batteryC": 36.0}, "repeat": {"times": 5, "everyMs": 10000}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}},
+    {"input": {"type": "thermal", "atMs": 7260000, "status": "NONE", "batteryC": 36.0}, "expect": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24}},
+    {"input": {"type": "thermal", "atMs": 7270000, "status": "NONE", "batteryC": 36.0}, "repeat": {"times": 6, "everyMs": 10000}, "expect": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 30}},
+    {"input": {"type": "thermal", "atMs": 7330000, "status": "NONE", "batteryC": 36.0}, "repeat": {"times": 6, "everyMs": 10000}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}}
+  ]
+}
