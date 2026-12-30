@@ -165,7 +165,19 @@ class DefaultPersonalizer(
 
     private fun distance(a: EffectSettings, b: EffectSettings): Int =
         thousandths(a.smoothing, b.smoothing) + thousandths(a.brightness, b.brightness) +
-            thousandths(a.contrast, b.contrast) + thousandths(a.saturation, b.saturation) + thousandths(a.warmth, b.warmth)
+            thousandths(a.contrast, b.contrast) + thousandths(a.saturation, b.saturation) + thousandths(a.warmth, b.warmth) +
+            faceValues(a).zip(faceValues(b)).sumOf { (x, y) -> thousandths(x, y) } +
+            // 選んだ種類が違えば、つまみを端から端まで動かしたのと同じだけ離れているとみなす。
+            listOf(a.makeup.look to b.makeup.look, a.filter?.id to b.filter?.id, a.accessory to b.accessory).count { (x, y) -> x != y } * 1000
+
+    private fun faceValues(e: EffectSettings): List<Float> = with(e.shape) {
+        listOf(slim, chin, jaw, cheekbone, forehead, eyeSize, eyeDistance, eyeTilt, noseBridge, noseWing, mouthSize, mouthCorner)
+    } + with(e.skin) {
+        listOf(brightness, tone, gloss, darkCircle, smileLine, teeth, eyes, contour)
+    } + with(e.makeup) {
+        // 選んでいないメイクの濃さは、見た目に出ない。
+        if (look == null) listOf(0f, 0f, 0f, 0f, 0f, 0f) else listOf(amount, lip, cheek, brow, shadow, liner)
+    } + (e.filter?.amount ?: 0f)
 
     /** 端数は切り捨て（四捨五入は、負の数の .5 の向きが OS の標準ライブラリで違うため）。 */
     private fun thousandths(a: Float, b: Float): Int = abs((a * 1000).toInt() - (b * 1000).toInt())

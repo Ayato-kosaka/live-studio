@@ -245,46 +245,6 @@ fun ScenePanel(model: AppViewModel, onClose: () -> Unit) {
     }
 }
 
-/** 美肌と色（F-05）。動かしているあいだも、映像にそのまま出る。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun EffectsPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit) {
-    val remote by model.remote.collectAsStateWithLifecycle()
-    var effects by remember { mutableStateOf(settings.effects) }
-    fun show(next: EffectSettings, save: Boolean) {
-        effects = next
-        if (save) model.setEffects(next) else model.controller.showEffects(next)
-    }
-    BottomPanel("補正", onClose) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip("なし", selected = effects.isNeutral, onClick = { show(EffectSettings(), save = true) })
-            remote.presets.forEach { preset ->
-                ChoiceChip(preset.name, selected = effects.preset == preset.name, onClick = { show(preset.effects.copy(preset = preset.name), save = true) })
-            }
-        }
-        val done = { model.setEffects(effects) }
-        LabeledSlider("美肌", effects.smoothing, { show(effects.copy(smoothing = it, preset = null), save = false) }, onFinished = done)
-        SignedSlider("明るさ", effects.brightness, { show(effects.copy(brightness = it, preset = null), save = false) }, done)
-        SignedSlider("くっきり", effects.contrast, { show(effects.copy(contrast = it, preset = null), save = false) }, done)
-        SignedSlider("鮮やかさ", effects.saturation, { show(effects.copy(saturation = it, preset = null), save = false) }, done)
-        SignedSlider("色のあたたかさ", effects.warmth, { show(effects.copy(warmth = it, preset = null), save = false) }, done)
-    }
-}
-
-/** 真ん中が 0 のつまみ。真ん中の近くでは 0 に吸い付け、「切ったつもりで切れていない」を防ぐ。 */
-@Composable
-private fun SignedSlider(label: String, value: Float, onChange: (Float) -> Unit, onFinished: () -> Unit) {
-    val shown = Math.round(value * 100)
-    LabeledSlider(
-        label,
-        value,
-        { onChange(if (kotlin.math.abs(it) < 0.04f) 0f else it) },
-        range = -1f..1f,
-        valueText = if (shown > 0) "+$shown" else "$shown",
-        onFinished = onFinished,
-    )
-}
-
 /** カメラの細かい操作・録画・BGM。 */
 @Composable
 fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, onClose: () -> Unit) {
