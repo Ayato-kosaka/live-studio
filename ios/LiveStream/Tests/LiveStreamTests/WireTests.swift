@@ -173,4 +173,34 @@ import Testing
         #expect(timeline.map(.video, ptsUs: 90_000, nowMs: 10) == 100)
         #expect(timeline.map(.video, ptsUs: 110_000, nowMs: 20) == 110)
     }
+
+    /// 熱で映像の符号化だけが何秒も遅れて出てくることがある。作り直しと取り違えると、遅れるたびに配信の時刻が先へ飛ぶ。
+    @Test func 片方だけが何秒遅れて届いても_時刻は先へ飛ばない() {
+        var timeline = Timeline()
+        for second in Int64(1)...60 {
+            let nowMs = second * 1_000
+            #expect(timeline.map(.audio, ptsUs: nowMs * 1_000, nowMs: nowMs) == nowMs)
+            if second > 5 { #expect(timeline.map(.video, ptsUs: (nowMs - 5_000) * 1_000, nowMs: nowMs) == nowMs - 5_000) }
+        }
+    }
+
+    @Test func 作り直しの前の残りが後から届いても_もう片方の続きはずれない() {
+        var timeline = Timeline()
+        _ = timeline.map(.video, ptsUs: 60_000_000, nowMs: 60_000)
+        _ = timeline.map(.audio, ptsUs: 59_000_000, nowMs: 60_000)
+        #expect(timeline.map(.video, ptsUs: 0, nowMs: 62_000) == 62_000)
+        #expect(timeline.map(.audio, ptsUs: 59_500_000, nowMs: 62_001) == 59_500, "前の回の残り")
+        #expect(timeline.map(.audio, ptsUs: 100_000, nowMs: 62_100) == 62_100)
+        #expect(timeline.map(.video, ptsUs: 1_000_000, nowMs: 63_000) == 63_000)
+        #expect(timeline.map(.audio, ptsUs: 1_100_000, nowMs: 63_100) == 63_100)
+    }
+
+    /// 作り直しがすぐに続くと、遅れて始まる方の時刻は、前の回より大きいことがある。
+    @Test func 始まってすぐの作り直しでも_映像と音は同じだけずれる() {
+        var timeline = Timeline()
+        _ = timeline.map(.audio, ptsUs: 1_000_000, nowMs: 1_000)
+        _ = timeline.map(.video, ptsUs: 4_000_000, nowMs: 4_000)
+        #expect(timeline.map(.video, ptsUs: 0, nowMs: 5_000) == 5_000)
+        #expect(timeline.map(.audio, ptsUs: 1_200_000, nowMs: 6_200) == 6_200)
+    }
 }
