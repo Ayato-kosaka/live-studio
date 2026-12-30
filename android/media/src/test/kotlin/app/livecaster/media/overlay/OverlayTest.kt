@@ -157,7 +157,22 @@ class OverlayTest {
     fun 長いコメントは枠に収めて省く() {
         val painted = assertNotNull(paint("とても長いコメント。".repeat(200), TextStyle(backgroundColor = "#99000000"), "名前"))
         assertTrue(painted.bitmap.width <= 864 && painted.bitmap.height <= 384)
-        assertNull(paint("入らない", TextStyle(size = 0.5f)))
+    }
+
+    @Test
+    fun 枠に入らない大きさを選んでも消えず_入る大きさで描く() {
+        val sizes = listOf(0.2f, 0.5f, 1f).map { size ->
+            val painted = assertNotNull(paint("大きい字", TextStyle(size = size, backgroundColor = "#FFFF00FF"), height = 108), "$size")
+            assertTrue(painted.bitmap.width <= 864 && painted.bitmap.height <= 108)
+            painted.bitmap.height
+        }
+        assertEquals(1, sizes.distinct().size, "大きくしても、入る中でいちばん大きいまま: $sizes")
+        assertTrue(sizes.first() > 90, "枠をほぼ使う: $sizes")
+        // 名前だけが残って本文が消えることもない。
+        val one = assertNotNull(paint("本文", TextStyle(size = 0.2f, outlineColor = null), "名前", height = 268))
+        val nameOnly = assertNotNull(paint("", TextStyle(size = 0.2f, outlineColor = null), "名前", height = 268))
+        assertTrue(one.bitmap.count { it == Color.WHITE } != nameOnly.bitmap.count { it == Color.WHITE })
+        assertNull(paint("とても低い枠", TextStyle(), height = 4))
     }
 
     @Test

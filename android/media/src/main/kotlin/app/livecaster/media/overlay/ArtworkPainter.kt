@@ -214,8 +214,20 @@ internal class ArtworkPainter(private val assets: AssetResolver, private val sho
     }
 
     private fun paintText(art: Artwork.Text): PaintedArtwork? {
+        val image = art.imageAssetId?.let(::loadImage)
+        val texts = listOfNotNull(art.lines.heading, art.lines.body).any { it.isNotBlank() }
+        if (!texts && image == null) return null
+        // 枠に入らない大きさを選ばれても、消さずに、入る大きさまで小さくする。段を決めておくのは、もっと大きくしても同じ大きさに落ち着くように。
+        val wanted = art.style.size * shortSide
+        return paintText(art, image, wanted) ?: generateSequence(shortSide * 0.2f) { it * 0.95f }
+            .takeWhile { it >= MIN_TEXT_SIZE }
+            .filter { it < wanted }
+            .firstNotNullOfOrNull { paintText(art, image, it) }
+    }
+
+    /** 見出しも本文も、1行ずつは入らなければ null。 */
+    private fun paintText(art: Artwork.Text, image: Bitmap?, textSize: Float): PaintedArtwork? {
         val style = art.style
-        val textSize = style.size * shortSide
         val outline = style.outlineColor?.let { textSize * 0.12f } ?: 0f
         // 縁取りと下地のぶん、字を内側に寄せる。
         val padding = ceil(outline / 2 + if (style.backgroundColor != null) textSize * 0.35f else 1f)
@@ -224,7 +236,6 @@ internal class ArtworkPainter(private val assets: AssetResolver, private val sho
         val innerHeight = art.height - 2 * padding
         if (innerWidth <= 0 || innerHeight <= 0) return null
 
-        val image = art.imageAssetId?.let(::loadImage)
         val imageHeight = if (image == null) {
             0f
         } else {
@@ -236,16 +247,14 @@ internal class ArtworkPainter(private val assets: AssetResolver, private val sho
 
         val layouts = ArrayList<StaticLayout>()
         art.lines.heading?.takeIf { it.isNotBlank() }?.let { heading ->
-            layout(heading, style, textSize * HEADING_RATIO, innerWidth, room, bold = true)?.let {
-                layouts += it
-                room -= it.height
-            }
+            val laid = layout(heading, style, textSize * HEADING_RATIO, innerWidth, room, bold = true) ?: return null
+            layouts += laid
+            room -= laid.height
         }
         if (art.lines.body.isNotBlank()) {
             val lines = if (art.singleLine) 1 else MAX_LINES
-            layout(art.lines.body, style, textSize, innerWidth, room, style.bold, lines)?.let { layouts += it }
+            layouts += layout(art.lines.body, style, textSize, innerWidth, room, style.bold, lines) ?: return null
         }
-        if (layouts.isEmpty() && image == null) return null
 
         val textHeight = layouts.sumOf { it.height }.toFloat()
         val contentHeight = textHeight + if (image != null) imageHeight + if (layouts.isEmpty()) 0f else gap else 0f
@@ -339,6 +348,9 @@ internal class ArtworkPainter(private val assets: AssetResolver, private val sho
         /** 流す文字の1行の長さ。これより長い分は「…」にする。GPU が受け取れる大きさの範囲。 */
         const val MAX_FLOWING_WIDTH = 4_096
         const val EMOJI_SIDE = 256
+
+        /** 1080 の画面での画素。これより小さい字は読めない。 */
+        const val MIN_TEXT_SIZE = 10f
         const val HEADING_RATIO = 0.8f
     }
 }
