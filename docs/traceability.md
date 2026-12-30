@@ -17,7 +17,7 @@
 | F-01 開始・終了・再接続 | OW-002・013 | `ui/PrepareScreen`・`ui/LiveScreen` → `live/LiveController`・`live/LiveService` → stream `RtmpStreamPublisher` | stream `RtmpDeliveryTest`・`ReconnectTest`・`RejectionTest`（本物の受信サーバー）、app `StandOnJvmTest`・`LiveControllerTest`・`LaunchTest`（出荷する組み立てで開く・前面サービス） | 実機待ち（本物の YouTube・モバイル回線・画面を消したままの継続） |
 | F-02 ログインと配信枠・配信キー | OW-012 | `ui/Panels`・`ui/PrepareScreen` → `auth/GoogleAuthSession`・`store/StreamKeyStore` → core `YouTubeLiveApi` | core `OAuthSessionTest`、fakeyt `YouTubeLiveApiTest`、app `YouTubeWiringTest`・`StandOnJvmTest`・`StreamKeyStoreTest` | 実機待ち（Google の同意の画面・本物の API。OAuth クライアントの登録が要る。登録するまでの版にはログインが入らない） |
 | F-03 続きから配信 | OW-013 | `ui/Panels` → `live/LiveController`（`Continue`・`keepBroadcastLive`）→ core `YouTubeLiveApi.disableAutoStop` | app `LiveControllerTest`・`YouTubeWiringTest` | 実機待ち（2台の端末での引き継ぎ） |
-| F-04 カメラと消音 | OW-009 | `ui/LiveScreen`・`ui/Panels`（非対応機種には「切替」を案内）→ `live/LiveController` → media `camera/`・`input/DeviceInputs` | media `CameraCatalogTest`・`CameraChoicesTest`、app `LiveControllerTest`・`ScreensTest` | 実機待ち |
+| F-04 カメラと消音 | OW-009 | `ui/LiveScreen`・`ui/Panels`・`ui/InsetControls`（小窓）→ `live/LiveController` → media `engine/FrontInset`・`camera/`・`input/DeviceInputs` | media `FrontInsetTest`・`PairProfileTest`・`CameraCatalogTest`・`CameraChoicesTest`、app `InsetFramingTest`・`LiveControllerTest`・`ScreensTest` | 実機待ち（A56 で両方が届くことだけ確認。`results/camera-a56.md`） |
 | F-05 美肌・色・プリセット | OW-010 | `ui/Panels`・`ui/PrepareScreen` → `live/LiveController` → media `gl/Compositor`・`gl/BeautyPlan`・`EffectPresets` | media `CompositorTest`・`ShadersTest`（Mesa で本物のシェーダーを描く） | 実機待ち（見た目・GPU の重さ） |
 | F-06 貼り付けと場面 | OW-008 | `ui/ScenesScreen`・`ui/SceneEditorScreen` → `scene/SceneRepository` → core `FileSceneStore`・media `overlay/` | core `SceneCodecTest`・`SceneEditsTest`・`FileSceneStoreTest`、media `OverlayTest`・`CompositorTest`、app `SceneEditsTest`・`ScreensTest` | 実機待ち（指での操作・配信に出た見た目） |
 | F-07 ブラウザウィジェット | OW-008 | `ui/SceneEditorScreen` → media `overlay/WebWidget`・`WidgetTextures`、回数の上限は core `DefaultQualityController` | media `OverlayTest`、core `DefaultQualityControllerTest`・`SceneCodecTest`（枚数・https） | 実機待ち（WebView の描画。JVM では動かない） |
@@ -57,7 +57,7 @@
 
 | 機能 | 切れていたこと | 直し方 |
 |---|---|---|
-| F-04 | 前後を同時に映せない機種で項目が消えるだけで、仕様の「切替に案内」が無かった | 項目は残して押せなくし、「切替」を案内する |
+| F-04 | 前後を同時に映せない機種で項目が消えるだけで、仕様の「切替に案内」が無かった | 項目は残して押せなくし、「切替」を案内する（のちに、写真の小窓を出す形に変えた。`front-inset.md`） |
 | F-06 | 文字のふちを「無し」にしても、保存すると黒いふちに戻った（保存で「無し」が省かれ、読むと既定の黒になる） | 場面だけは「無し」も書く |
 | F-10 | 迷惑なコメントを選ぶ判定はあるのに、どの画面からも使われていなかった | コメントの画面に「迷惑かも」を足した。選ぶだけで、消すのは配信者 |
 | F-11 | 熱い端末でも最初は選んだ画質で始まり、直後に下がって画が乱れた | 始める前の熱を先に渡し、下げた画質から始める |

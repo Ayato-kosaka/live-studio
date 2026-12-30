@@ -86,7 +86,7 @@
 | PF-043 | 色のフィルタ | ある | media `EffectPresets`・`gl/Compositor` | — | 可能 | — |
 | PF-046 | 感情の効果 | ある | `ui/StagePanels`（8種）→ media `overlay/Motion` | — | 可能 | — |
 | PF-049 | 前後カメラの切替 | ある | `ui/LiveScreen`・media `camera/` | — | 可能 | — |
-| PF-050 | 前後カメラの同時表示 | ある | media `camera/CameraCatalog`（対応機種だけ） | — | 可能（対応機種だけ [A4]） | — |
+| PF-050 | 前後カメラの同時表示 | ある | media `engine/FrontInset`（同時に使えない端末では写真の小窓） | — | 可能（対応機種だけ [A4]） | — |
 | PF-051 | ズーム・望遠・広角 | ある | `ui/LiveScreen`（ズーム） | — | 可能 | — |
 | PF-052 | 手ぶれ補正と画角の自動調整 | ある | `ui/Panels`（入切。強さは選べない） | — | 可能 | — |
 | PF-053 | フォーカスの固定 | ある | `ui/Stage`（映像を押す）→ media `camera/CameraFrameSource` | — | 可能 | — |
