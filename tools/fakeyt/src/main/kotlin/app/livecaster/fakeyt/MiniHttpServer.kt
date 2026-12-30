@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
  * JDK 付属の `com.sun.net.httpserver` は Android に無い。エミュレーターの E2E で端末の中に組み込めるように、`java.net` だけで書く。
  * 途中で切る・少しずつ返す、を思いどおりに起こすためでもある。
  */
-internal class MiniHttpServer(private val handler: (Exchange) -> Unit) : AutoCloseable {
+class MiniHttpServer(private val handler: (Exchange) -> Unit) : AutoCloseable {
     private val socket = ServerSocket()
     private val open = ConcurrentHashMap.newKeySet<Socket>()
     private val threads = Executors.newCachedThreadPool { task -> Thread(task, "fakeyt").apply { isDaemon = true } }
@@ -100,7 +100,7 @@ internal class MiniHttpServer(private val handler: (Exchange) -> Unit) : AutoClo
     }
 }
 
-internal class Exchange(
+class Exchange(
     val method: String,
     val path: String,
     val query: Map<String, String>,

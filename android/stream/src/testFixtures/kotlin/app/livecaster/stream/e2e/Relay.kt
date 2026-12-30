@@ -14,7 +14,7 @@ import javax.net.ssl.TrustManagerFactory
 import kotlin.concurrent.thread
 
 /** 送る側と受信サーバーの間に立つ中継。回線を細くする・黙って止める・切る。[tls] を渡すと、暗号化をここで受け持つ。 */
-internal class Relay(private val upstreamPort: Int, tls: SSLContext? = null) : AutoCloseable {
+class Relay(private val upstreamPort: Int, tls: SSLContext? = null) : AutoCloseable {
     /** 1秒に通す量。0 なら黙って止まる（切れたとは知らせない）。 */
     @Volatile var bytesPerSecond = Long.MAX_VALUE
 
@@ -99,7 +99,7 @@ private fun Socket.closeQuietly() {
 }
 
 /** 試験だけの証明書。作るたびに変わり、どこにも残さない。 */
-internal class TestCertificate(directory: File, name: String) {
+class TestCertificate(directory: File, name: String) {
     private val password = "changeit".toCharArray()
     private val store: KeyStore
 

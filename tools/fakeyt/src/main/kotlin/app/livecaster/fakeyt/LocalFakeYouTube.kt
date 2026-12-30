@@ -89,6 +89,16 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
         }
     }
 
+    /** 配信キーから入口を引く。知らないキーなら null。 */
+    fun streamIdOf(key: String): String? = synchronized(lock) { key.removePrefix(KEY_PREFIX).takeIf { it != key && it in streams } }
+
+    /** 配信枠の ID と、いまの状態（本物の `lifeCycleStatus`）。作った順。 */
+    fun lifeCycles(): Map<String, String> = synchronized(lock) {
+        broadcasts.mapValues { it.value.child("status").text("lifeCycleStatus").orEmpty() }
+    }
+
+    fun chatOf(broadcastId: String): String = chatId(broadcastId)
+
     override fun post(liveChatId: String, events: List<ChatEvent>) =
         checkNotNull(rooms[liveChatId]) { "$liveChatId は無い" }.post(events)
 
@@ -351,10 +361,10 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
             put("id", id)
             put("snippet", body.child("snippet") + ("publishedAt" to JsonPrimitive(now())))
             put("cdn", cdn + ("ingestionInfo" to buildJsonObject {
-                put("streamName", "fake-key-$id")
+                put("streamName", KEY_PREFIX + id)
                 put("ingestionAddress", "rtmp://127.0.0.1:1935/live2")
-                put("rtmpsIngestionAddress", "rtmps://127.0.0.1:443/live2")
-                put("rtmpsBackupIngestionAddress", "rtmps://127.0.0.1:443/live2?backup=1")
+                put("rtmpsIngestionAddress", options.ingestUrl)
+                put("rtmpsBackupIngestionAddress", options.ingestUrl + "?backup=1")
             }))
             putJsonObject("status") {
                 put("streamStatus", "ready")
@@ -483,6 +493,7 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
 
     private companion object {
         const val OWNER = "UC-fake-owner"
+        const val KEY_PREFIX = "fake-key-"
         const val MAX_MESSAGE = 200
 
         val CHANNEL = buildJsonObject {

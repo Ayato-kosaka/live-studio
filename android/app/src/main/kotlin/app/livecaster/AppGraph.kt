@@ -90,14 +90,17 @@ class AppGraph(
     }
 }
 
-class LiveCasterApp : Application() {
-    val graph: AppGraph by lazy {
+/** 端末の試験は、[createGraph] だけを差し替えた子を使う（接続先と、カメラの代わりの絵）。 */
+open class LiveCasterApp : Application() {
+    val graph: AppGraph by lazy { createGraph().also { it.start() } }
+
+    protected open fun createGraph(): AppGraph {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
         // 控えと機種変更の対象外の場所。
         val directory = noBackupFilesDir
         val auth = if (BuildConfig.GOOGLE_SIGN_IN) GoogleAuthSession(this, directory) else null
         val assets = AssetStore(this, File(filesDir, "assets"))
-        AppGraph(
+        return AppGraph(
             context = this,
             parts = DefaultLiveParts(this, auth, assets, directory),
             device = AndroidDeviceMonitor(this),
@@ -120,6 +123,6 @@ class LiveCasterApp : Application() {
             scope = scope,
             directory = directory,
             recordingDirectory = File(getExternalFilesDir(null) ?: filesDir, "recordings"),
-        ).also { it.start() }
+        )
     }
 }

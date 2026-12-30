@@ -26,7 +26,7 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "app.livecaster.stand.StandRunner"
 
         // Google Cloud にこのアプリ（パッケージ名と署名）の OAuth クライアントを登録した版だけ true にする。
         buildConfigField("boolean", "GOOGLE_SIGN_IN", (setting("googleSignIn") == "true").toString())
@@ -38,6 +38,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // 出荷する中身（R8 済み）を端末で確かめるための署名。ストアに出す版の鍵はリポジトリに置かず、公開の手順で付ける。
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     buildFeatures {
@@ -94,6 +96,8 @@ dependencies {
 
     testImplementation(testFixtures(project(":core")))
     testImplementation(project(":fakeyt"))
+    testImplementation(project(":stand"))
+    testImplementation(testFixtures(project(":stream")))
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(platform(libs.compose.bom))

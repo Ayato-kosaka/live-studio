@@ -29,6 +29,7 @@ import app.livecaster.live.Restriction
 import app.livecaster.live.Stage
 import app.livecaster.live.StartRequest
 import app.livecaster.remote.Material
+import app.livecaster.remote.RemoteConfig
 import app.livecaster.scene.SceneUpdate
 import app.livecaster.scene.activeFor
 import app.livecaster.scene.newId
@@ -353,7 +354,9 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun deleteComment(event: ChatEvent) = moderate("非表示にできませんでした") { delete(event) }
+    fun deleteComment(event: ChatEvent) = moderate("非表示にできませんでした") {
+        delete(event).also { if (it && event is ChatEvent.Text) controller.notSpam(event) }
+    }
 
     fun restrict(author: ChatAuthor, durationSec: Long?) = moderate("変えられませんでした") { chatId ->
         restrict(chatId, author, durationSec)
@@ -454,6 +457,10 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     }
 
     // ---- お知らせと要望
+
+    /** 読んでいないお知らせか、新しい版がある。 */
+    fun hasNews(settings: AppSettings, remote: RemoteConfig): Boolean =
+        remote.notices.any { it.id !in settings.readNotices } || remote.hasUpdate
 
     fun markNoticesRead() = change { all -> all.copy(readNotices = remote.value.notices.mapTo(mutableSetOf()) { it.id }) }
 

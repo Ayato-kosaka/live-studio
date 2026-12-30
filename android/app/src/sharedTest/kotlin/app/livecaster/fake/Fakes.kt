@@ -8,14 +8,9 @@ import app.livecaster.core.chat.ChatDisplay
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.chat.ChatHub
 import app.livecaster.core.chat.ChatHubState
-import app.livecaster.core.control.BeautyCap
-import app.livecaster.core.control.ControlInput
 import app.livecaster.core.control.NetworkInput
-import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
-import app.livecaster.core.control.QualityController
-import app.livecaster.core.control.QualityState
-import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.control.DefaultQualityController
 import app.livecaster.core.encoded.AudioFormat
 import app.livecaster.core.encoded.EncodedFrame
 import app.livecaster.core.encoded.VideoFormat
@@ -119,20 +114,6 @@ class FakePublisher(private val clock: Clock) : StreamPublisher {
     override fun onFrame(frame: EncodedFrame) = Unit
 
     override fun close() = Unit
-}
-
-class FakeQualityController(override val config: QualityConfig) : QualityController {
-    override var state = QualityState(
-        thermalLevel = ThermalLevel.NORMAL,
-        resolution = config.target.resolution,
-        fps = config.target.fps,
-        videoBitrateKbps = config.startBitrateKbps,
-        widgetFps = config.widgetFps,
-        beauty = BeautyCap.FULL,
-        preview = PreviewMode.FULL,
-    )
-
-    override fun accept(input: ControlInput): QualityState = state
 }
 
 class FakePersonalizer : Personalizer {
@@ -375,8 +356,6 @@ class FakeLiveParts(
     /** 最後に作った送信。 */
     var publisher: FakePublisher? = null
         private set
-    var quality: FakeQualityController? = null
-        private set
     var nextPublishFailure: PublishFailure? = null
     var neverConnect = false
 
@@ -391,5 +370,5 @@ class FakeLiveParts(
         publisher = it
     }
 
-    override fun newQualityController(config: QualityConfig) = FakeQualityController(config).also { quality = it }
+    override fun newQualityController(config: QualityConfig) = DefaultQualityController(config)
 }

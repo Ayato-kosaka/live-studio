@@ -32,6 +32,8 @@ data class FakeOptions(
     val redeliverOnReopen: Int = 0,
     /** 配信1つあたりに残しておくコメントの数。 */
     val keepMessages: Int = 50_000,
+    /** 映像の入口としてアプリに教える先。受けるのは別の RTMP 受信サーバー。 */
+    val ingestUrl: String = "rtmps://127.0.0.1:443/live2",
 )
 
 /**

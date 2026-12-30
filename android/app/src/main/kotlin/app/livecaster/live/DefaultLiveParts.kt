@@ -27,6 +27,8 @@ import app.livecaster.core.youtube.OkHttpTransport
 import app.livecaster.core.youtube.YOUTUBE_API_ORIGIN
 import app.livecaster.core.youtube.YouTubeLiveApi
 import app.livecaster.media.DefaultLiveEngine
+import app.livecaster.media.input.DeviceInputs
+import app.livecaster.media.input.MediaInputs
 import app.livecaster.store.AssetStore
 import app.livecaster.stream.RtmpStreamPublisher
 import app.livecaster.stream.StreamPublisher
@@ -46,17 +48,14 @@ class DefaultLiveParts(
     directory: File,
     /** 試験では擬似 YouTube に替える。 */
     youtubeOrigin: String = YOUTUBE_API_ORIGIN,
+    /** 試験では、カメラとマイクの代わりに生成した絵と音に替える。 */
+    inputs: MediaInputs = DeviceInputs(context),
+    override val clock: Clock = DeviceClock,
 ) : LiveParts {
     /** コメントの整理と記録の書き込み。配信の進行（1つのスレッド）を待たせないように分ける。 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    override val clock = object : Clock {
-        // 端末が眠っているあいだも進む時計。
-        override fun monotonicMs() = SystemClock.elapsedRealtime()
-
-        override fun epochMs() = System.currentTimeMillis()
-    }
-    override val engine = DefaultLiveEngine(context, assets::file)
+    override val engine = DefaultLiveEngine(context, assets::file, inputs)
     override val profileStore = FileProfileStore(File(directory, "profile.json"))
     override val sceneStore = FileSceneStore(File(directory, "scenes.json"))
     override val sessionLogs: SessionLogs = StoredSessionLogs(SessionLogDirectory(File(directory, "sessions")), scope)
@@ -112,4 +111,11 @@ private class StoredSessionLogs(private val directory: SessionLogDirectory, priv
     override suspend fun export(sessionId: String, out: OutputStream) = directory.export(sessionId, out)
 
     override suspend fun delete(sessionId: String) = directory.delete(sessionId)
+}
+
+private object DeviceClock : Clock {
+    /** 端末が眠っているあいだも進む時計。 */
+    override fun monotonicMs() = SystemClock.elapsedRealtime()
+
+    override fun epochMs() = System.currentTimeMillis()
 }

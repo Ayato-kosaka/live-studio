@@ -78,7 +78,7 @@ class FakeForeground : ForegroundHost {
     }
 }
 
-class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN) : SignInSession {
+class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN, private val token: String = "fake") : SignInSession {
     override val state = MutableStateFlow(initial)
 
     override suspend fun beginSignIn(): SignInStep {
@@ -89,7 +89,7 @@ class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN) : SignInSession {
     override fun finishSignIn(resultCode: Int, data: Intent?) = true
 
     override suspend fun accessToken(): Secret =
-        if (state.value == AuthState.SIGNED_IN) Secret("fake") else throw LiveApiException(LiveApiError.UNAUTHORIZED)
+        if (state.value == AuthState.SIGNED_IN) Secret(token) else throw LiveApiException(LiveApiError.UNAUTHORIZED)
 
     override fun invalidate(token: Secret) = Unit
 

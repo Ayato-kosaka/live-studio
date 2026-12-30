@@ -200,6 +200,31 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     }
 
     @Test
+    fun suspiciousComments() {
+        val (app, model) = liveWithComments()
+        repeat(5) { app.parts.chat!!.receive(ChatEvent.Text("s$it", STARTED, ChatAuthor("cx", "視聴者X"), "チャンネル登録してね")) }
+        rule.waitForIdle()
+        model.open(Screen.Comments)
+        rule.waitForIdle()
+        press("迷惑かも 2")
+        shot("34-suspects")
+        rule.onAllNodesWithText("チャンネル登録してね", substring = true)[0].performClick()
+        shot("35-suspect-menu")
+        rule.onNodeWithText("迷惑ではない").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("迷惑かも 1").assertExists()
+    }
+
+    @Test
+    fun oneCameraAtATime() {
+        val (app, _) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        app.parts.engine.capabilities = app.parts.engine.capabilities.copy(frontAndBackTogether = false)
+        press("場面")
+        shot("36-one-camera")
+        rule.onNodeWithText("この端末では使えません", substring = true).assertExists()
+    }
+
+    @Test
     fun ending() {
         val (_, model) = liveWithComments()
         press("終了")

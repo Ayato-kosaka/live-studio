@@ -38,7 +38,7 @@ subprojects {
 
 tasks.register("jvmTest") {
     group = "verification"
-    description = "端末なしで動く試験を全部走らせる。"
+    description = "端末なしで動く試験を全部走らせる。通しの試験（tools/stand）は :app の中で走る。"
     dependsOn(
         ":core:test",
         ":stream:test",

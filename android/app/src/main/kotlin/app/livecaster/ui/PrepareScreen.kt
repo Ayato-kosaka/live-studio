@@ -77,7 +77,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
             onZoom = model.controller::zoomBy,
             overlay = { sideways ->
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RoundIcon(AppIcons.Settings, "設定", badge = remote.notices.any { it.id !in settings.readNotices }) { model.open(Screen.Settings) }
+                    RoundIcon(AppIcons.Settings, "設定", badge = model.hasNews(settings, remote)) { model.open(Screen.Settings) }
                     Spacer(Modifier.weight(1f))
                     DevicePills(device)
                 }

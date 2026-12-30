@@ -17,6 +17,13 @@ class SceneCodecTest {
     }
 
     @Test
+    fun 文字のふちを無しにしたら_保存しても無しのまま() {
+        val saved = SceneCodec.decode(TestData.text("scene/valid/no-outline.json"))
+        val text = SceneCodec.decode(SceneCodec.encode(saved)).active.layers.last() as Layer.Text
+        assertEquals(null, text.style.outlineColor)
+    }
+
+    @Test
     fun 見本には全部の種類の貼り付けが入っている() {
         val nested = Layer::class.java.declaredClasses.filter { Layer::class.java.isAssignableFrom(it) }.toSet()
         val used = SceneCodec.decode(TestData.text("scene/valid/all-layers.json"))

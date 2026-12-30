@@ -60,6 +60,8 @@ jobs:
         run: ./gradlew --no-daemon lintDebug
       - name: APK を作る（E2E の試験コードも組み立てて、壊れていないことを見る）
         run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+      - name: 出荷用（R8 済み）の APK を作り、試験の部品が入っていないことを見る
+        run: ./gradlew --no-daemon :app:assembleRelease && ../tools/release-check.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-debug
@@ -93,6 +95,9 @@ jobs:
           cache-dependency-path: |
             android/gradle/libs.versions.toml
             android/gradle/wrapper/gradle-wrapper.properties
+      - name: 端末の外の相手（tools/stand）が使う ffmpeg を入れる
+        working-directory: .
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: エミュレーターの高速化（KVM）を使えるようにする
         working-directory: .
         run: |
@@ -107,13 +112,13 @@ jobs:
           profile: pixel_7
           disable-animations: true
           working-directory: android
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          script: ../tools/e2e.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-reports
           path: |
             android/*/build/reports/androidTests/
-            android/*/build/outputs/androidTest-results/
+            android/*/build/outputs/androidTest-results*/
           if-no-files-found: ignore
           retention-days: 7

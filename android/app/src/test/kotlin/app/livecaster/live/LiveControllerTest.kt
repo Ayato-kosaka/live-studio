@@ -7,6 +7,8 @@ import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.control.ThermalStatus
+import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
@@ -386,6 +388,47 @@ class LiveControllerTest {
         runCurrent()
         assertNull(app.parts.engine.overlay.alert)
         assertTrue(app.graph.scenes.collection.value.active.layers.none { it is Layer.Alert })
+    }
+
+    @Test
+    fun startsAlreadyLoweredWhenThePhoneIsHot() = runTest {
+        val app = app()
+        app.device.state.value = app.device.state.value.copy(batteryC = 46f, thermal = ThermalStatus.CRITICAL)
+        app.controller.openPreview()
+        runCurrent()
+        val lowered = assertNotNull(app.parts.engine.config).quality
+        assertEquals(Resolution.P480, lowered.resolution)
+        assertEquals(PreviewMode.FULL, lowered.preview, "準備の画面では映りを見せる")
+
+        liveWithKey(app)
+        assertEquals(Resolution.P480, app.parts.engine.quality?.resolution)
+        assertEquals(PreviewMode.OFF, app.parts.engine.quality?.preview)
+        advanceTimeBy(2_000)
+        val marks = app.parts.sessionLogs.logs.values.single().marks.map { it.kind }
+        assertFalse(MarkKind.QUALITY_CHANGED in marks, "始めた直後に画質を変えない")
+        assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun picksOutSpamButNeverRemovesItByItself() = runTest {
+        val app = app(signIn = true)
+        liveWithAccount(app)
+        repeat(4) { app.parts.chat!!.receive(ChatEvent.Text("t$it", 1_798_000_000_000 + it, ChatAuthor("c", "だれか"), "登録して")) }
+        runCurrent()
+        val suspect = app.controller.suspects.value.single()
+        assertEquals("t3", suspect.event.id)
+        assertEquals(4, app.parts.chat!!.display.value.events.size)
+        assertTrue(app.api!!.deleted.isEmpty())
+
+        app.controller.notSpam(suspect.event)
+        assertTrue(app.controller.suspects.value.isEmpty())
+        app.parts.chat.receive(ChatEvent.Text("t4", 1_798_000_000_005, ChatAuthor("c", "だれか"), "登録して"))
+        runCurrent()
+        assertEquals(1, app.controller.suspects.value.size)
+        // YouTube で追放された人のものは、もう並べない。
+        app.parts.chat.receive(ChatEvent.UserBanned("b", 1_798_000_000_006, "c"))
+        runCurrent()
+        assertTrue(app.controller.suspects.value.isEmpty())
     }
 
     private fun superChat(id: String, agoMs: Long = 0) = ChatEvent.SuperChat(id, 1_798_000_000_000 - agoMs, ChatAuthor("c$id", "視聴者$id"), ChatAmount(500_000_000, "JPY", "￥500"), tier = 2)

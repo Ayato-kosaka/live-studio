@@ -221,11 +221,14 @@ fun ScenePanel(model: AppViewModel, onClose: () -> Unit) {
                 ChoiceChip(scene.name, selected = scene.id == scenes.activeSceneId, onClick = { model.selectScene(scene.id) })
             }
         }
-        if (model.capabilities.frontAndBackTogether && model.isOn(Feature.DUAL_CAMERA)) {
+        if (model.isOn(Feature.DUAL_CAMERA)) {
+            val together = model.capabilities.frontAndBackTogether
             SwitchRow(
                 "前後のカメラを同時に映す",
-                checked = scenes.active.pip?.visible == true,
+                checked = together && scenes.active.pip?.visible == true,
                 onChange = { on -> model.changeScenes { it.withScene(it.active.withPip(on)) } },
+                enabled = together,
+                description = if (together) null else "この端末では使えません。「切替」で前と後ろを入れ替えられます",
                 horizontalPadding = 0.dp,
             )
         }

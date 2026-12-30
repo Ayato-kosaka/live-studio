@@ -37,7 +37,7 @@ import kotlin.math.sin
 class FakeEngine(
     private val clock: Clock,
     private val scope: CoroutineScope,
-    override val capabilities: EngineCapabilities = DEFAULT_CAPABILITIES,
+    override var capabilities: EngineCapabilities = DEFAULT_CAPABILITIES,
 ) : LiveEngine {
     override val state = MutableStateFlow<EngineState>(EngineState.Idle)
     override val problems = MutableStateFlow(EngineProblems())

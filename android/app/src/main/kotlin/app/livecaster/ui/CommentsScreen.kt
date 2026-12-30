@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.chat.SpamReason
 import app.livecaster.core.remote.Feature
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.authorOrNull
@@ -143,7 +144,7 @@ private fun OverlayLine(event: ChatEvent, scale: Float) {
     )
 }
 
-private enum class CommentFilter(val label: String) { ALL("すべて"), SUPPORT("投げ銭・加入") }
+private enum class CommentFilter(val label: String) { ALL("すべて"), SUPPORT("投げ銭・加入"), SUSPECT("迷惑かも") }
 
 /** コメントの一覧。固定・送信・投稿者の管理（F-10）。 */
 @Composable
@@ -154,9 +155,16 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
     val pinned by hub.pinned.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(CommentFilter.ALL) }
     var picked by remember { mutableStateOf<ChatEvent?>(null) }
-    val events = remember(display, filter) {
-        if (filter == CommentFilter.ALL) display.events else display.events.filterIsInstance<ChatEvent.Support>()
+    val suspects by model.controller.suspects.collectAsStateWithLifecycle()
+    val reasons = remember(suspects) { suspects.associate { it.event.id to it.reason } }
+    val events = remember(display, filter, suspects) {
+        when (filter) {
+            CommentFilter.ALL -> display.events
+            CommentFilter.SUPPORT -> display.events.filterIsInstance<ChatEvent.Support>()
+            CommentFilter.SUSPECT -> suspects.asReversed().map { it.event }
+        }
     }
+    val filters = if (model.isOn(Feature.CHAT_MODERATION)) CommentFilter.entries else CommentFilter.entries - CommentFilter.SUSPECT
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // いちばん下（新しい方）を見ているときだけ、新しいコメントに付いていく。
@@ -173,7 +181,9 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             bottom = { Composer(model, enabled = status.broadcast?.liveChatId != null) },
         ) {
             Column(Modifier.fillMaxSize()) {
-                Choice(CommentFilter.entries, filter, { filter = it }, Modifier.padding(horizontal = 20.dp)) { it.label }
+                Choice(filters, filter, { filter = it }, Modifier.padding(horizontal = 20.dp)) {
+                    if (it == CommentFilter.SUSPECT && suspects.isNotEmpty()) "${it.label} ${suspects.size}" else it.label
+                }
                 pinned?.let { PinnedBar(it, onUnpin = hub::unpin) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (events.isEmpty()) {
@@ -185,13 +195,17 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
                                 ChatConnection.QUOTA_EXHAUSTED -> "今日はこれ以上読めません"
                                 ChatConnection.AUTH_REQUIRED -> "ログインし直すと読めます"
                                 ChatConnection.LIVE, ChatConnection.STOPPED, ChatConnection.ENDED ->
-                                    if (filter == CommentFilter.ALL) "コメントはまだありません" else "投げ銭・加入はまだありません"
+                                    when (filter) {
+                                        CommentFilter.ALL -> "コメントはまだありません"
+                                        CommentFilter.SUPPORT -> "投げ銭・加入はまだありません"
+                                        CommentFilter.SUSPECT -> "迷惑かもしれないコメントはありません"
+                                    }
                             },
                         )
                     }
                     LazyColumn(state = list, reverseLayout = true, contentPadding = PaddingValues(vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
                         items(events.asReversed(), key = { it.dedupeKey }) { event ->
-                            CommentRow(event, isPinned = pinned?.dedupeKey == event.dedupeKey, onClick = { picked = event })
+                            CommentRow(event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], onClick = { picked = event })
                         }
                     }
                     if (!atNewest) {
@@ -208,7 +222,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             }
         }
         picked?.let { event ->
-            CommentPanel(model, event, isPinned = pinned?.dedupeKey == event.dedupeKey, fromSame = display.events, onClose = { picked = null })
+            CommentPanel(model, event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], fromSame = display.events, onClose = { picked = null })
         }
     }
 }
@@ -234,7 +248,7 @@ private fun PinnedBar(event: ChatEvent, onUnpin: () -> Unit) {
 }
 
 @Composable
-private fun CommentRow(event: ChatEvent, isPinned: Boolean, onClick: () -> Unit) {
+private fun CommentRow(event: ChatEvent, isPinned: Boolean, reason: SpamReason?, onClick: () -> Unit) {
     val support = event as? ChatEvent.Support
     val author = event.authorOrNull
     Row(
@@ -271,12 +285,19 @@ private fun CommentRow(event: ChatEvent, isPinned: Boolean, onClick: () -> Unit)
                     Text(timeText(event.publishedAtMs), style = MaterialTheme.typography.labelSmall, color = if (support != null) base else Palette.TextMuted)
                 }
             }
+            reason?.let { Text(it.text(), style = MaterialTheme.typography.labelMedium, color = Palette.Warning) }
             event.headline()?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = base) }
             event.body().takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyLarge, color = if (author == null) Palette.TextMuted else base)
             }
         }
     }
+}
+
+private fun SpamReason.text(): String = when (this) {
+    SpamReason.REPEATED -> "同じ文のくり返し"
+    SpamReason.FLOOD -> "短い間の連投"
+    SpamReason.COPIED_LINK -> "何人もが貼っているリンク"
 }
 
 fun ChatAuthor.role(): String? = when {
@@ -332,7 +353,7 @@ private const val MAX_COMMENT = 200
 
 /** 1件のコメントと、その人への操作。 */
 @Composable
-private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolean, fromSame: List<ChatEvent>, onClose: () -> Unit) {
+private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolean, reason: SpamReason?, fromSame: List<ChatEvent>, onClose: () -> Unit) {
     val author = event.authorOrNull ?: return
     var confirming by remember { mutableStateOf(false) }
     BottomPanel(author.displayName, onClose) {
@@ -365,6 +386,12 @@ private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolea
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { confirming = true },
             )
+            if (reason != null && event is ChatEvent.Text) {
+                SecondaryButton("迷惑ではない", icon = AppIcons.Check, modifier = Modifier.fillMaxWidth(), onClick = {
+                    model.controller.notSpam(event)
+                    onClose()
+                })
+            }
         }
         val others = fromSame.filter { it.authorOrNull?.channelId == author.channelId && it.dedupeKey != event.dedupeKey }.takeLast(5)
         if (others.isNotEmpty()) {

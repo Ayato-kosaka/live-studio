@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 
 /** ffmpeg と ffprobe を試験から使う口。 */
-internal object Ffmpeg {
+object Ffmpeg {
     /** 手元に無ければ飛ばす。CI では、飛ばしたまま緑になるのを防ぐため必ず要る。 */
     fun requireInstalled() {
         val found = System.getenv("PATH").split(File.pathSeparator).any { File(it, "ffmpeg").canExecute() }
@@ -69,9 +69,9 @@ internal object Ffmpeg {
     }
 }
 
-internal data class Packet(val kind: Kind, val ptsMs: Long, val dtsMs: Long, val isKey: Boolean, val hash: String)
+data class Packet(val kind: Kind, val ptsMs: Long, val dtsMs: Long, val isKey: Boolean, val hash: String)
 
-internal class Probe(val streams: List<String>, val packets: List<Packet>) {
+class Probe(val streams: List<String>, val packets: List<Packet>) {
     fun of(kind: Kind) = packets.filter { it.kind == kind }
 
     /** 最初の映像より前の音を除いたもの。 */
@@ -79,7 +79,7 @@ internal class Probe(val streams: List<String>, val packets: List<Packet>) {
 }
 
 /** 本物の符号化器（x264・x265・ffmpeg の AAC）で作った素材。送る前の姿と、受けた姿を比べるために使う。 */
-internal class Clip(val file: File, val video: VideoFormat, val audio: AudioFormat, val frames: List<EncodedFrame>) {
+class Clip(val file: File, val video: VideoFormat, val audio: AudioFormat, val frames: List<EncodedFrame>) {
     val durationMs = frames.maxOf { it.ptsUs } / 1_000 + 34
 
     /** 時刻をずらしたもの。ミリ秒の端数が出ないように、元の素材と同じミリ秒でずらす。 */
@@ -183,7 +183,7 @@ private class FlvFile(private val data: ByteArray) {
 }
 
 /** 本物の RTMP 受信サーバー（ffmpeg）。1本受けて、届いたままファイルに書く。 */
-internal class Receiver(port: Int, val file: File) : AutoCloseable {
+class Receiver(port: Int, val file: File) : AutoCloseable {
     private val log = File(file.path + ".log")
     private val process = ProcessBuilder(
         "ffmpeg", "-y", "-v", "info", "-copyts", "-listen", "1", "-i", "rtmp://127.0.0.1:$port/live2",
@@ -197,6 +197,7 @@ internal class Receiver(port: Int, val file: File) : AutoCloseable {
     /** 送る側が終わりを告げて、書き終わるのを待つ。 */
     fun awaitEnd(): Probe {
         check(process.waitFor(20, TimeUnit.SECONDS)) { "受信が終わらない: ${log.readText()}" }
+        check(file.length() > 0) { "${file.name} に何も書かれていない: ${log.readText()}" }
         return Ffmpeg.probe(file)
     }
 
@@ -217,7 +218,7 @@ internal class Receiver(port: Int, val file: File) : AutoCloseable {
     }
 }
 
-internal fun waitUntil(message: String, timeoutMs: Long = 15_000, condition: () -> Boolean) {
+fun waitUntil(message: String, timeoutMs: Long = 15_000, condition: () -> Boolean) {
     val end = System.nanoTime() + timeoutMs * 1_000_000
     while (!condition()) {
         check(System.nanoTime() < end) { message }

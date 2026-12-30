@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import app.livecaster.core.youtube.Secret
 import app.livecaster.store.AndroidKeystoreKey
 import app.livecaster.store.StreamKeyStore
@@ -20,33 +19,15 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
-import org.junit.runners.model.Statement
 
 /** 出荷するのと同じ組み立てで、端末が無いと確かめられないところ（起動・作り直し・OS の鍵の置き場）を見る。通信はしない。 */
 @RunWith(AndroidJUnit4::class)
 class AppOnDeviceTest {
     private val compose = createAndroidComposeRule<MainActivity>()
 
-    /** 画面が開く前に許可しておく。通知の許可は、Android 13 より前には無い。 */
-    private val permissions = TestRule { base, _ ->
-        object : Statement() {
-            override fun evaluate() {
-                val instrumentation = InstrumentationRegistry.getInstrumentation()
-                val packageName = instrumentation.targetContext.packageName
-                buildList {
-                    add("android.permission.CAMERA")
-                    add("android.permission.RECORD_AUDIO")
-                    if (android.os.Build.VERSION.SDK_INT >= 33) add("android.permission.POST_NOTIFICATIONS")
-                }.forEach { instrumentation.uiAutomation.grantRuntimePermission(packageName, it) }
-                base.evaluate()
-            }
-        }
-    }
-
     @get:Rule
-    val rules: RuleChain = RuleChain.outerRule(permissions).around(compose)
+    val rules: RuleChain = RuleChain.outerRule(AllPermissions).around(compose)
 
     private val graph get() = (compose.activity.application as LiveCasterApp).graph
 

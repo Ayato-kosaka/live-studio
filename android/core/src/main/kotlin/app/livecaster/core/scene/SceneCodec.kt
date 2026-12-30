@@ -1,6 +1,7 @@
 package app.livecaster.core.scene
 
 import app.livecaster.core.LiveCasterJson
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,11 +18,14 @@ object SceneCodec {
     const val MAX_WIDGET_FPS = 15
     const val MAX_LAYERS = 50
 
+    /** 「無し」（文字のふち・下地）も書く。省くと、読むときに既定の黒いふちへ戻ってしまう。iOS も同じ形で書く。 */
+    private val json = Json(LiveCasterJson) { explicitNulls = true }
+
     private val COLOR = Regex("#[0-9A-Fa-f]{8}")
 
     fun encode(collection: SceneCollection): String {
         validate(collection)
-        return LiveCasterJson.encodeToString(SceneCollection.serializer(), collection)
+        return json.encodeToString(SceneCollection.serializer(), collection)
     }
 
     /** @throws SceneFormatException 壊れている、または新しい版のアプリが保存したもの。呼ぶ側は元の保存を消さずに残す。 */

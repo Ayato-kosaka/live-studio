@@ -5,8 +5,11 @@ import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import app.livecaster.BuildConfig
 import app.livecaster.core.chat.ChatConnection
+import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.chat.SpamSuspect
 import app.livecaster.core.control.ControlInput
 import app.livecaster.core.control.NetworkInput
+import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityController
 import app.livecaster.core.control.QualityState
@@ -132,6 +135,10 @@ class LiveController(
     private var usageApplied = false
     private var previewWanted = false
     private var shownEffects = EffectSettings()
+    private val spam = SpamWatch()
+
+    /** 迷惑かもしれないコメント（F-10）。選ぶだけで、消すのは配信者。 */
+    val suspects: StateFlow<List<SpamSuspect>> = spam.suspects
     private val alerts = AlertQueue { scenes.collection.value.active.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
 
     init {
@@ -174,6 +181,9 @@ class LiveController(
         }
     }
 
+    /** 迷惑ではないと分かった。もう挙げない。 */
+    fun notSpam(event: ChatEvent.Text) = spam.dismiss(event)
+
     // ---- 準備
 
     /** 画面が前に出た・許可が下りた・向きや画質を変えたときに呼ぶ。配信中は何もしない。 */
@@ -205,7 +215,8 @@ class LiveController(
         val suggestion = suggest(setting)
         val config = EngineConfig(
             orientation = setting.orientation,
-            quality = parts.newQualityController(suggestion.config).state,
+            // 準備の画面では、熱くても映りを見せる。
+            quality = startController(suggestion.config).state.copy(preview = PreviewMode.FULL),
         )
         if (config == preparedFor && engine.state.value == EngineState.Ready) return true
         releaseEngine()
@@ -213,6 +224,14 @@ class LiveController(
         preparedFor = config
         current.update { it.copy(quality = config.quality) }
         return engine.state.value == EngineState.Ready
+    }
+
+    /** いまの熱を先に渡しておく。熱い端末で始めた直後に、解像度を変えて画が乱れるのを避ける。 */
+    private fun startController(config: QualityConfig): QualityController {
+        val now = device.state.value
+        return parts.newQualityController(config).also {
+            it.accept(ThermalInput(parts.clock.monotonicMs(), now.thermal, headroom = null, batteryC = now.batteryC))
+        }
     }
 
     private suspend fun releaseEngine() {
@@ -344,7 +363,7 @@ class LiveController(
             target = target,
             api = parts.liveApi.takeIf { broadcast != null },
             publisher = parts.newPublisher(),
-            quality = parts.newQualityController(config),
+            quality = startController(config),
             log = parts.sessionLogs.create(
                 SessionHeader(
                     sessionId = id,
@@ -365,6 +384,7 @@ class LiveController(
             it.copy(broadcast = broadcast, viewers = null, publish = PublishState.Connecting, quality = live.quality.state)
         }
         live.jobs.launch { live.publisher.keyFrameRequests.collect { engine.requestKeyFrame() } }
+        engine.applyQuality(live.quality.state)
         engine.addSink(live.publisher)
         engine.start()
         live.publisher.start(target)
@@ -434,6 +454,10 @@ class LiveController(
         live.jobs.launch { watchViewers(api, broadcast.id) }
         val chat = parts.chat ?: return
         live.jobs.launch { alerts.run() }
+        live.jobs.launch {
+            spam.clear()
+            chat.batches("spam").collect(spam::accept)
+        }
         // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
         val since = live.log.header.startedAtEpochMs - CLOCK_SLACK_MS
         live.jobs.launch { chat.batches("alert").collect { batch -> alerts.offer(batch.events.filter { it.publishedAtMs >= since }) } }
@@ -492,6 +516,7 @@ class LiveController(
         )
         recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
         if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
+        spam.clear()
         session = null
         ignoreSuggestion = false
         foreground.leave()

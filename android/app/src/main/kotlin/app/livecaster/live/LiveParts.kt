@@ -19,7 +19,7 @@ import java.io.OutputStream
 /**
  * 配信に要る部品の束。画面と [LiveController] は、ここにある interface だけを見る。
  *
- * 中身の選び方は `createLiveParts`（ビルドの種類ごと）に1か所だけ書く。
+ * アプリの中身は [DefaultLiveParts] だけ。仮の部品は試験のソースにしか無い。
  */
 interface LiveParts {
     val clock: Clock

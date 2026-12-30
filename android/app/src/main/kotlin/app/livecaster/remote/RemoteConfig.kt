@@ -1,5 +1,6 @@
 package app.livecaster.remote
 
+import app.livecaster.BuildConfig
 import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.remote.RemoteConfigReader
@@ -60,6 +61,8 @@ data class RemoteConfig(
     val recommendedVersionCode: Int = 0,
 ) {
     fun isOn(feature: Feature): Boolean = decision.allows(feature)
+
+    val hasUpdate: Boolean get() = recommendedVersionCode > BuildConfig.VERSION_CODE
 
     companion object {
         /** 設定として読めなければ null（前の設定で続ける）。画面に出すものの書き間違いで、機能を止める指示まで失わない。 */

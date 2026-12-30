@@ -18,6 +18,8 @@ ios/
   LiveCore/         Swift Package。core と同じ中身。Linux で試験できる
   App/              SwiftUI・AVFoundation・Metal・VideoToolbox。XcodeGen の project.yml
 tools/fakeyt/       擬似 YouTube（JVM・試験用）。配信枠・コメント・1万人規模のコメントの発生
+tools/stand/        E2E の相手（JVM・試験用）。擬似 YouTube と本物の RTMP 受信（ffmpeg）をつなぎ、端末の外から回線を切る・コメントを送る
+tools/e2e.sh        エミュレーター・端末での E2E を全部。tools/release-check.sh は出荷用 APK の検査
 ```
 
 - 依存の向き: app → media・stream・core。media と stream は core だけに依存する

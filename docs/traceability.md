@@ -1,0 +1,49 @@
+# 機能と、実装・試験の対応（Android）
+
+仕様3章の F-01〜F-18 を、画面のボタンから本物の処理までコードでたどった結果。機能を足す・動かす変更では、同じ変更でここも直す。2026-12-30 の状態。
+
+状態は3つだけ。
+
+- **試験済み** — 端末なしの試験（`./gradlew jvmTest`）で確かめた。端末の部品が要らないか、要る部分が無い
+- **実機待ち** — つながっていて、端末なしで試せるところは通った。カメラ・GPU・符号化・熱・本物の YouTube など、端末や相手が要るところはまだ
+- **未実装** — コードが無い
+
+エミュレーターの試験（`app`・`media` の `androidTest`）は書いてあり、組み立ては通るが、**まだ1度も走らせていない**。下の表の「試験」には、走った試験だけを書く。
+
+場所の書き方: `live/LiveController` は `android/app/src/main/kotlin/app/livecaster/` の下、ほかは先頭にモジュール名を付ける。
+
+| 機能 | 要求 | 実装の場所（画面 → 進行 → 処理） | 走った試験 | 状態 |
+|---|---|---|---|---|
+| F-01 開始・終了・再接続 | OW-002・013 | `ui/PrepareScreen`・`ui/LiveScreen` → `live/LiveController`・`live/LiveService` → stream `RtmpStreamPublisher` | stream `RtmpDeliveryTest`・`ReconnectTest`・`RejectionTest`（本物の受信サーバー）、app `StandOnJvmTest`・`LiveControllerTest` | 実機待ち（本物の YouTube・モバイル回線・画面を消したままの継続） |
+| F-02 ログインと配信枠・配信キー | OW-012 | `ui/Panels`・`ui/PrepareScreen` → `auth/GoogleAuthSession`・`store/StreamKeyStore` → core `YouTubeLiveApi` | core `OAuthSessionTest`、fakeyt `YouTubeLiveApiTest`、app `YouTubeWiringTest`・`StandOnJvmTest`・`StreamKeyStoreTest` | 実機待ち（Google の同意の画面・本物の API。OAuth クライアントの登録が要る。登録するまでの版にはログインが入らない） |
+| F-03 続きから配信 | OW-013 | `ui/Panels` → `live/LiveController`（`Continue`・`keepBroadcastLive`）→ core `YouTubeLiveApi.disableAutoStop` | app `LiveControllerTest`・`YouTubeWiringTest` | 実機待ち（2台の端末での引き継ぎ） |
+| F-04 カメラと消音 | OW-009 | `ui/LiveScreen`・`ui/Panels`（非対応機種には「切替」を案内）→ `live/LiveController` → media `camera/`・`input/DeviceInputs` | media `CameraCatalogTest`・`CameraChoicesTest`、app `LiveControllerTest`・`ScreensTest` | 実機待ち |
+| F-05 美肌・色・プリセット | OW-010 | `ui/Panels`・`ui/PrepareScreen` → `live/LiveController` → media `gl/Compositor`・`gl/BeautyPlan`・`EffectPresets` | media `CompositorTest`・`ShadersTest`（Mesa で本物のシェーダーを描く） | 実機待ち（見た目・GPU の重さ） |
+| F-06 貼り付けと場面 | OW-008 | `ui/ScenesScreen`・`ui/SceneEditorScreen` → `scene/SceneRepository` → core `FileSceneStore`・media `overlay/` | core `SceneCodecTest`・`SceneEditsTest`・`FileSceneStoreTest`、media `OverlayTest`・`CompositorTest`、app `SceneEditsTest`・`ScreensTest` | 実機待ち（指での操作・配信に出た見た目） |
+| F-07 ブラウザウィジェット | OW-008 | `ui/SceneEditorScreen` → media `overlay/WebWidget`・`WidgetTextures`、回数の上限は core `DefaultQualityController` | media `OverlayTest`、core `DefaultQualityControllerTest`・`SceneCodecTest`（枚数・https） | 実機待ち（WebView の描画。JVM では動かない） |
+| F-08 BGM | OW-008 | `ui/Panels` → `live/LiveController` → media `audio/`（`Players`・`Mixing`） | media `AudioTest` | 実機待ち（端末の曲の読み取り・聞こえ方） |
+| F-09 コメントの取得は1か所 | OW-005 | `live/LiveController` → core `DefaultChatHub` → 一覧・固定・通知・記録・迷惑の候補 | core `DefaultChatHubTest`、fakeyt `ChatEndToEndTest`、`docs/results/chat-load.md`、app `StandOnJvmTest`・`AlertQueueTest` | 実機待ち（本物の `streamList` の応答・端末の電池） |
+| F-10 固定・送信・非表示・追放・スパム | OW-012 | `ui/CommentsScreen` → `ui/AppViewModel`・`live/Moderation`・`live/SpamWatch` → core `DefaultChatHub`・`YouTubeLiveApi`・`SpamDetector` | core `SpamDetectorTest`、app `ModerationTest`・`LiveControllerTest`・`YouTubeWiringTest`・`ScreensTest`・`StandOnJvmTest` | 実機待ち（本物の API） |
+| F-11 熱・回線の自動制御 | OW-004 | `live/LiveController`（1秒ごと・開始前の熱も渡す）→ core `DefaultQualityController` → media `DefaultLiveEngine.applyQuality`・media `device/DeviceHealth` | core `DefaultQualityControllerTest`・`ClosedLoopTest`、media `DeviceHealthTest`、app `LiveControllerTest` | 実機待ち（境目の温度は仮の値。A56 の測定で決める） |
+| F-12 録画 | OW-015 | `ui/Panels`・`ui/SettingsScreen` → `live/LiveController` → media `record/` | media `RecorderTest`、app `LiveControllerTest` | 実機待ち（長時間・空き容量） |
+| F-13 使う人に合わせた調整 | オーナー 2026-12-30 | `ui/PrepareScreen`（提案と断り）・`ui/SettingsScreen`（停止・初期化）→ `live/LiveController.learn` → core `profile/` | core `DefaultPersonalizerTest`・`OutcomeRecorderTest`・`FileProfileStoreTest`、app `LiveControllerTest` | 試験済み（提案の当たり外れは、実機の履歴が溜まってから見る） |
+| F-14 記録とまとめ・JSON | OW-006 | `live/LiveController`（1秒ごと）→ core `FileSessionLogs`、`ui/RecapScreen` | core `FileSessionLogTest`、app `StandOnJvmTest`（書き出しに鍵・コメント・名前が無いこと）・`YouTubeWiringTest` | 試験済み（ファイルを渡す画面は実機で見る） |
+| F-15 要望・更新のお知らせ | OW-016・017 | `ui/SettingsScreen` → `feedback/FeedbackSender`・`remote/RemoteConfigRepository`（設定の丸印は、未読のお知らせか新しい版） | app `RemoteConfigTest`・`ScreensTest` | 実機待ち（受け取り先の URL がまだ無い。無い版は共有の画面を開く） |
+| F-16 遠隔の設定と停止 | OW-022 | `remote/RemoteConfigRepository` → core `remote/`、各画面と `live/LiveController` が `isOn` を見る | core `RemoteConfigReaderTest`、app `RemoteConfigTest`・`LiveControllerTest` | 実機待ち（配る先の URL がまだ無い） |
+| F-17 外部カメラ | OW-011 | — | — | 未実装（仕様で公開後） |
+| F-18 AI サムネイル・ショート | OW-018 | — | — | 未実装（仕様で公開後） |
+
+## たどって見つけ、直した切れ目
+
+| 機能 | 切れていたこと | 直し方 |
+|---|---|---|
+| F-04 | 前後を同時に映せない機種で項目が消えるだけで、仕様の「切替に案内」が無かった | 項目は残して押せなくし、「切替」を案内する |
+| F-06 | 文字のふちを「無し」にしても、保存すると黒いふちに戻った（保存で「無し」が省かれ、読むと既定の黒になる） | 場面だけは「無し」も書く |
+| F-10 | 迷惑なコメントを選ぶ判定はあるのに、どの画面からも使われていなかった | コメントの画面に「迷惑かも」を足した。選ぶだけで、消すのは配信者 |
+| F-11 | 熱い端末でも最初は選んだ画質で始まり、直後に下がって画が乱れた | 始める前の熱を先に渡し、下げた画質から始める |
+| F-15 | 新しい版があっても、お知らせを開くまで分からなかった | 設定の丸印に含める |
+
+## 画面から届かないと分かっていること
+
+- 配信キーだけの配信では、コメントを読まない。core には公開の配信のコメントを読む口（`PublicLiveLookup`）があるが、アプリに API キーを持たせるかどうかが決まっていないので、つないでいない
+- 投げ銭の通知に「この段より上だけ」を選ぶ欄が無い（判定は `AlertQueue` にある）。仕様は求めていない

@@ -1,0 +1,33 @@
+# Android の APK の大きさと権限
+
+2026-12-30 に、版 0.1.0（1）で作ったもの。作り直して比べるときは `tools/release-check.sh` を使う（CI でも毎回走る）。
+
+## 大きさ
+
+| 版 | 大きさ | 作り方 |
+|---|---|---|
+| 出荷用（release） | 3,894,986 バイト（約 3.9 MB） | R8 とリソースの削減あり。**デバッグ用の鍵で署名**（ストアには出せない。端末で確かめるため） |
+| 開発用（debug） | 42,530,549 バイト（約 42.5 MB） | 削減なし |
+
+場所は `android/app/build/outputs/apk/` の `release/app-release.apk` と `debug/app-debug.apk`。
+Google ログインの設定（`livecaster.googleSignIn`）を渡さずに作ったので、この APK には**ログインが入っていない**。配信キーで配信する版になる。設定を渡した release も、組み立てと下の検査が通ることは確かめた。
+
+## 出荷用に入っていないもの（検査で確かめたこと）
+
+- 仮の部品・擬似 YouTube・E2E の相手・試験の部品（JUnit など）
+- カメラの代わりの絵と音（`SyntheticInputs`。`media` にあるが、アプリが使わないので R8 が消す）
+- 暗号化していない http の許可（開発用の版だけが、E2E の相手の 10.0.2.2 と 127.0.0.1 に許す）
+- `debuggable`
+
+## 権限（出荷用）
+
+| 権限 | 使うところ |
+|---|---|
+| `CAMERA`・`RECORD_AUDIO` | 配信の映像と音 |
+| `INTERNET`・`ACCESS_NETWORK_STATE` | 送信・YouTube の API、回線の切り替わりで早くつなぎ直す |
+| `FOREGROUND_SERVICE`・`FOREGROUND_SERVICE_CAMERA`・`FOREGROUND_SERVICE_MICROPHONE` | 画面を消しても・別のアプリを開いても配信を続ける |
+| `POST_NOTIFICATIONS` | 配信中の通知 |
+| `WAKE_LOCK` | 画面を消しているあいだも送り続ける |
+| `app.livecaster.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX が自動で足す、アプリの中だけの権限。利用者には出ない |
+
+位置情報・連絡先・写真やファイル全体の読み取りは求めない。

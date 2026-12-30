@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "activeSceneId": "a",
+  "scenes": [
+    {
+      "id": "a",
+      "name": "ふちと下地なし",
+      "orientation": "PORTRAIT",
+      "layers": [
+        {
+          "type": "camera",
+          "id": "camera"
+        },
+        {
+          "type": "text",
+          "id": "t",
+          "frame": {
+            "x": 0.1,
+            "y": 0.1,
+            "width": 0.5,
+            "height": 0.1
+          },
+          "text": "ふちなし",
+          "style": {
+            "outlineColor": null,
+            "backgroundColor": null
+          }
+        }
+      ]
+    }
+  ]
+}

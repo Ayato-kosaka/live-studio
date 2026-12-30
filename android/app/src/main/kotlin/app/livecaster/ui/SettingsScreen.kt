@@ -95,7 +95,7 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
 
             SectionTitle("このアプリ")
             SettingRow("過去の配信", icon = AppIcons.History, onClick = { model.open(Screen.Recaps) })
-            SettingRow("お知らせ", icon = AppIcons.Campaign, badge = remote.notices.any { it.id !in settings.readNotices }, onClick = { model.open(Screen.Notices) })
+            SettingRow("お知らせ", icon = AppIcons.Campaign, badge = model.hasNews(settings, remote), onClick = { model.open(Screen.Notices) })
             SettingRow("要望を送る", icon = AppIcons.Feedback, onClick = { model.open(Screen.SendFeedback) })
             SettingRow("使っている部品", icon = AppIcons.Info, onClick = { model.open(Screen.Licenses) })
             SettingRow("版", value = BuildConfig.VERSION_NAME)
@@ -185,9 +185,9 @@ fun NoticesScreen(model: AppViewModel) {
     val context = LocalContext.current
     LaunchedEffect(remote.notices) { if (remote.notices.isNotEmpty()) model.markNoticesRead() }
     Page("お知らせ", model::back) {
-        if (remote.notices.isEmpty() && remote.recommendedVersionCode <= BuildConfig.VERSION_CODE) EmptyState(AppIcons.Campaign, "お知らせはありません")
+        if (remote.notices.isEmpty() && !remote.hasUpdate) EmptyState(AppIcons.Campaign, "お知らせはありません")
         LazyColumn(Modifier.fillMaxSize()) {
-            if (remote.recommendedVersionCode > BuildConfig.VERSION_CODE) {
+            if (remote.hasUpdate) {
                 item { NoticeBar("新しい版があります。ストアから更新してください。", Modifier.padding(20.dp), tone = NoticeTone.INFO) }
             }
             items(remote.notices, key = { it.id }) { notice ->
