@@ -10,6 +10,25 @@ public enum Feature: String, Codable, Sendable, OrderedCase {
     case chatModeration = "CHAT_MODERATION"
     case broadcastApi = "BROADCAST_API"
     case personalization = "PERSONALIZATION"
+    /// H.265 で送る。切ると H.264。
+    case hevc = "HEVC"
+    case externalCamera = "EXTERNAL_CAMERA"
+    case screenShare = "SCREEN_SHARE"
+    case captions = "CAPTIONS"
+    /// 別の端末からの操作。
+    case companion = "COMPANION"
+    /// 動画の貼付・再生リスト・オープニング。
+    case playlist = "PLAYLIST"
+    /// GIF・文字の動き・感情の効果。
+    case motion = "MOTION"
+    case commentOverlay = "COMMENT_OVERLAY"
+    case noiseReduction = "NOISE_REDUCTION"
+    /// 30秒・60秒の遅延。
+    case streamDelay = "STREAM_DELAY"
+    /// 配信中の広告の操作。
+    case ads = "ADS"
+    /// ログイン無しで、動画の URL からコメントを読む。
+    case publicChat = "PUBLIC_CHAT"
 }
 
 public enum Platform: String, Codable, Sendable {

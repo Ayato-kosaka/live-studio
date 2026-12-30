@@ -3,12 +3,14 @@ public enum Resolution: String, Codable, Sendable, OrderedCase {
     case p480 = "P480"
     case p720 = "P720"
     case p1080 = "P1080"
+    case p1440 = "P1440"
 
     public var shortSide: Int {
         switch self {
         case .p480: 480
         case .p720: 720
         case .p1080: 1080
+        case .p1440: 1440
         }
     }
 
@@ -17,6 +19,7 @@ public enum Resolution: String, Codable, Sendable, OrderedCase {
         case .p480: 848
         case .p720: 1280
         case .p1080: 1920
+        case .p1440: 2560
         }
     }
 }

@@ -9,6 +9,17 @@ internal data class ContentRect(val x: Float, val y: Float, val width: Float, va
     companion object {
         val FULL = ContentRect(0f, 0f, 1f, 1f)
 
+        /** 中身の縦横比を保って [frame] に収めた置き場所。中心と回転は変わらない。 */
+        fun fittedFrame(contentW: Int, contentH: Int, frame: Frame, canvasW: Int, canvasH: Int): Frame {
+            val inner = fitInside(contentW, contentH, frame, canvasW, canvasH)
+            return frame.copy(
+                x = frame.x + inner.x * frame.width,
+                y = frame.y + inner.y * frame.height,
+                width = inner.width * frame.width,
+                height = inner.height * frame.height,
+            )
+        }
+
         /** 縦横比を保って [frame] に収める（はみ出さない）。 */
         fun fitInside(contentW: Int, contentH: Int, frame: Frame, canvasW: Int, canvasH: Int): ContentRect {
             val frameAspect = frame.width * canvasW / (frame.height * canvasH)

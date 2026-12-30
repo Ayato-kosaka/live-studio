@@ -8,6 +8,7 @@ enum class Resolution(val shortSide: Int, val longSide: Int) {
     P480(480, 848),
     P720(720, 1280),
     P1080(1080, 1920),
+    P1440(1440, 2560),
 }
 
 /** 熱の段階（仕様4章）。 */

@@ -55,7 +55,9 @@ enum ThermalStep: CaseIterable {
 
     var resolution: Resolution {
         switch self {
-        case .normal, .warm, .warmLong, .hot: .p1080
+        case .normal, .warm, .warmLong: .p1440
+        // 1440p は描く画素が 1080p の約1.8倍あるので、hot に入ったところで落とす。
+        case .hot: .p1080
         case .hotLong: .p720
         case .critical: .p480
         }

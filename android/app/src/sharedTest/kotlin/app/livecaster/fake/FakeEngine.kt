@@ -9,6 +9,7 @@ import app.livecaster.core.control.QualityState
 import app.livecaster.core.encoded.EncodedFrameSink
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Scene
 import app.livecaster.media.AudioControls
@@ -32,6 +33,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.sin
+import app.livecaster.media.input.FeedInput
 
 /** 画面を作る・試すための、カメラを使わない仮の実装（debug だけ）。 */
 class FakeEngine(
@@ -136,6 +138,12 @@ class FakeEngine(
 
     override fun setOverlay(content: OverlayContent) {
         overlay = content
+    }
+
+    val feeds = mutableMapOf<FeedSource, FeedInput>()
+
+    override fun setFeed(source: FeedSource, input: FeedInput?) {
+        if (input == null) feeds -= source else feeds[source] = input
     }
 
     override fun setEffects(effects: EffectSettings) {

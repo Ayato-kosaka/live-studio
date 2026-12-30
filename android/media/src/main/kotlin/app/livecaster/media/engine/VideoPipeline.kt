@@ -15,6 +15,7 @@ import app.livecaster.core.encoded.EncodedFrame
 import app.livecaster.core.encoded.VideoFormat
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.OverlayContent
@@ -39,6 +40,7 @@ import app.livecaster.media.gl.GpuTimer
 import app.livecaster.media.gl.OutputRotation
 import app.livecaster.media.gl.RenderTarget
 import app.livecaster.media.gl.StrengthFader
+import app.livecaster.media.input.FeedInput
 import app.livecaster.media.input.FrameRequest
 import app.livecaster.media.input.MediaInputs
 import app.livecaster.media.overlay.AlertTimeline
@@ -68,6 +70,7 @@ internal data class VideoSettings(
     val effects: EffectSettings,
     val controls: CameraControls,
     val quality: QualityState,
+    val feeds: Map<FeedSource, FeedInput> = emptyMap(),
 )
 
 /**
@@ -99,6 +102,12 @@ internal class VideoPipeline(
     /** 符号化しているあいだだけある。 */
     private class Session(startNs: Long, val keyFrameIntervalSec: Int) {
         val gate = PtsGate(startNs)
+    }
+
+    private class OpenFeed(val input: FeedInput, val video: VideoSource) {
+        /** 切れている。止まった絵を出し続けないよう、つながるまで描かない。 */
+        var lost = false
+        val drawable get() = video.takeIf { it.hasImage && !lost }
     }
 
     private class Preview(val surface: Surface, val window: EglCore.Window)
@@ -133,6 +142,7 @@ internal class VideoPipeline(
     private var plan = CameraPlan(null, null)
     private val sources = HashMap<CameraFacing, VideoSource>()
     private var shown: VideoSource? = null
+    private val feeds = HashMap<FeedSource, OpenFeed>()
     private val pacer = FramePacer(initial.quality.fps)
     private var latencyNs = 0L
     private val firstImage = CompletableDeferred<EngineFailure?>()
@@ -317,6 +327,8 @@ internal class VideoPipeline(
         (sources.values + listOfNotNull(shown)).toSet().forEach { closing { it.dispose() } }
         sources.clear()
         shown = null
+        feeds.values.forEach { closing { it.video.dispose() } }
+        feeds.clear()
         if (::widgets.isInitialized) {
             closing { widgets.close() }
             closing { overlays.close() }
@@ -412,6 +424,46 @@ internal class VideoPipeline(
         } else {
             sources[main]?.takeIf { it.hasImage }?.let(::show)
         }
+        syncFeeds()
+    }
+
+    /** 場面に出ている外の映像だけを開く。出していないあいだの復号・取り込みの熱を 0 にするため。 */
+    private fun syncFeeds() {
+        val wanted = settings.scene.layers.mapNotNull { layer ->
+            (layer as? Layer.Feed)?.takeIf { it.visible && it.opacity > 0f }?.source
+        }.mapNotNull { source -> settings.feeds[source]?.let { source to it } }.toMap()
+        for ((source, open) in feeds.entries.toList()) {
+            if (wanted[source] === open.input) continue
+            feeds.remove(source)
+            open.video.dispose()
+            listener.onVideoProblem(place(source), null)
+        }
+        val request = FrameRequest(settings.quality.resolution.shortSide, settings.quality.fps, settings.controls)
+        for ((source, input) in wanted) {
+            val open = feeds[source]
+            if (open != null) {
+                open.video.update(request)
+                continue
+            }
+            val video = VideoSource(
+                facing = null,
+                gl,
+                glHandler,
+                encoderHandler,
+                input.createVideo(),
+                onGl = ::post,
+                // 描くきっかけは、いつもカメラのコマかタイマー。届いた絵は、次に描くときに使う。
+                onFrame = { _, _, _ -> },
+                onProblem = { video, failure ->
+                    feeds[source]?.takeIf { it.video === video }?.let {
+                        it.lost = failure != null
+                        listener.onVideoProblem(place(source), if (it.lost) EngineFailure.FEED else null)
+                    }
+                },
+            )
+            feeds[source] = OpenFeed(input, video)
+            video.open(request)
+        }
     }
 
     /** 主の画面に出す絵を替える。前のものは、もう使わなければ片づける。 */
@@ -419,7 +471,7 @@ internal class VideoPipeline(
         val old = shown
         if (old === source) return
         shown = source
-        if (old != null && sources[old.facing] !== old) old.dispose()
+        if (old != null && old !in sources.values) old.dispose()
     }
 
     private fun onSourceFrame(source: VideoSource, timestampNs: Long, skipped: Int) {
@@ -433,15 +485,18 @@ internal class VideoPipeline(
     }
 
     private fun onSourceProblem(source: VideoSource, failure: EngineFailure?) {
-        if (sources[source.facing] !== source) return
-        listener.onVideoProblem(place(source.facing), failure)
+        val facing = source.facing ?: return
+        if (sources[facing] !== source) return
+        listener.onVideoProblem(place(facing), failure)
         // 使われているだけなら、空いたら自分で開くので、準備は済んだものとして進める。
-        if (failure != null && source.facing == plan.main) {
+        if (failure != null && facing == plan.main) {
             firstImage.complete(failure.takeIf { it != EngineFailure.CAMERA_BUSY })
         }
     }
 
     private fun place(facing: CameraFacing) = "camera-$facing"
+
+    private fun place(source: FeedSource) = "feed-$source"
 
     private fun readRotation() {
         if (!inputs.followsDeviceRotation) {
@@ -605,9 +660,10 @@ internal class VideoPipeline(
         for (layer in settings.scene.layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
             when (layer) {
-                is Layer.Camera -> shown?.let { items += camera(it, layer, 0f, beauty.takeIf { _ -> beautified === it }) }
+                is Layer.Camera -> shown?.let { items += camera(it, layer, 0f, layer.mirrored, beauty.takeIf { _ -> beautified === it }) }
                 is Layer.CameraPip ->
-                    pip?.let { items += camera(it, layer, layer.cornerRadius, beauty.takeIf { _ -> beautified === it }) }
+                    pip?.let { items += camera(it, layer, layer.cornerRadius, layer.mirrored, beauty.takeIf { _ -> beautified === it }) }
+                is Layer.Feed -> feeds[layer.source]?.drawable?.let { items += feed(it, layer) }
                 is Layer.Widget -> widgets[layer]?.let { entry ->
                     entry.update(System.nanoTime(), minOf(layer.maxFps, quality.widgetFps))
                     if (entry.hasImage) {
@@ -621,16 +677,26 @@ internal class VideoPipeline(
         return items
     }
 
-    private fun camera(source: VideoSource, layer: Layer, radius: Float, beauty: BeautyPlan?) = DrawItem.Camera(
+    private fun camera(source: VideoSource, layer: Layer, radius: Float, mirrored: Boolean, beauty: BeautyPlan?) = DrawItem.Camera(
         texture = source.texture,
         surfaceMatrix = source.matrix,
-        source = checkNotNull(source.shape),
+        source = checkNotNull(source.shape).let { it.copy(mirrored = it.mirrored != mirrored) },
         deviceRotation = displayRotation ?: 0,
         frame = layer.frame,
         opacity = layer.opacity,
         cornerRadius = radius,
         beauty = beauty,
     )
+
+    private fun feed(source: VideoSource, layer: Layer.Feed): DrawItem {
+        val shape = checkNotNull(source.shape)
+        val frame = if (layer.fill) {
+            layer.frame
+        } else {
+            ContentRect.fittedFrame(shape.width, shape.height, layer.frame, design.width, design.height)
+        }
+        return DrawItem.Camera(source.texture, source.matrix, shape, displayRotation ?: 0, frame, layer.opacity, layer.cornerRadius)
+    }
 
     private fun overlay(layer: Layer, nowMs: Long, drawn: MutableSet<String>): DrawItem? {
         val artwork = OverlayPlanner.artwork(

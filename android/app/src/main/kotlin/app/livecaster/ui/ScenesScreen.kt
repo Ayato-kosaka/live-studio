@@ -262,10 +262,12 @@ private fun LayerSketch(layer: Layer, assets: AssetStore, shortSide: Dp) {
         is Layer.Alert -> Box(Modifier.fillMaxSize().border(1.dp, Color(0x66FFC757), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
             SketchText("投げ銭の通知", layer.style, shortSide)
         }
-        is Layer.Widget -> Box(
+        is Layer.Comments -> SketchText("名前  コメント", layer.style, shortSide)
+        is Layer.Captions -> SketchText("話した言葉", layer.style, shortSide)
+        is Layer.Widget, is Layer.Feed, is Layer.Playlist, is Layer.Qr, is Layer.Drawing -> Box(
             Modifier.fillMaxSize().background(Color(0x3374DDD6), RoundedCornerShape(6.dp)).border(1.dp, Color(0x9974DDD6), RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
-        ) { Icon(AppIcons.Language, contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(shortSide * 0.12f)) }
+        ) { Icon(layerIcon(layer), contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(shortSide * 0.12f)) }
     }
 }
 

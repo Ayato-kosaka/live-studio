@@ -64,6 +64,32 @@ interface FrameSource {
     fun close(onClosed: () -> Unit)
 }
 
+/**
+ * 外から届く映像と音（場面の [app.livecaster.core.scene.Layer.Feed]）。外部カメラの受信（F-17）と画面の取り込み（F-20）が作り、
+ * [app.livecaster.media.LiveEngine.setFeed] に渡す。渡した側が片づける。エンジンは [createVideo] で開いたものだけを閉じる。
+ */
+interface FeedInput {
+    /**
+     * 場面に出すたびに呼ぶ。出していないあいだは開かないので、復号も取り込みもここから始める。
+     * 届く絵は、はじめから立っていること（[SourceShape.followsDevice] は false）。
+     * 描くスレッドから呼ぶので、待たない・例外を投げない。届かない・切れたことは [FrameSource.Listener.onProblem] で知らせ
+     * （理由は問わない）、戻ったら null を知らせる。そのあいだ、絵は描かれない。
+     */
+    fun createVideo(): FrameSource
+
+    /** null なら音は無い。場面に出していなくても混ぜる（消すには音量を 0 にする）。 */
+    val audio: FeedAudio?
+}
+
+/** 外から届く音。48kHz・ステレオ・-1〜1。 */
+fun interface FeedAudio {
+    /**
+     * 届いている分を [out] に左右交互で入れる。足りなければ残りを 0 で埋める。
+     * 音のスレッドから呼ぶので、待たない・例外を投げない。
+     */
+    fun read(out: FloatArray)
+}
+
 /** 音の元。48kHz・モノラル・16ビット。1つのスレッドから順に呼ぶ。 */
 interface MicSource : AutoCloseable {
     /** @throws java.io.IOException 開けない（使われている・壊れている）。 */

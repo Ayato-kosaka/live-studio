@@ -8,6 +8,25 @@ public enum CameraFacing: String, Codable, Sendable {
     case front = "FRONT"
 }
 
+/// カメラの代わり・追加に映す、外から届く映像。
+public enum FeedSource: String, Codable, Sendable, CaseIterable {
+    /// 同じ回線の別の機器が RTMP で送ってくる映像（F-17）。
+    case externalCamera = "EXTERNAL_CAMERA"
+    /// この端末の画面（F-20）。
+    case screen = "SCREEN"
+}
+
+/// 文字の動き。`none` なら、変わったときだけ描き直す。
+public enum TextMotion: String, Codable, Sendable, CaseIterable {
+    case none = "NONE"
+    /// 右から左へ流す。
+    case scroll = "SCROLL"
+    /// ゆっくり明るさを変える。
+    case pulse = "PULSE"
+    /// 上下に小さく揺らす。
+    case bounce = "BOUNCE"
+}
+
 /// 配信画面の中の置き場所。画面の幅・高さを 1 とする割合なので、解像度を落としても見た目は変わらない。
 /// (`x`, `y`) は左上。はみ出してよい。`rotationDeg` は中心を軸に時計回り。
 public struct Frame: Codable, Hashable, Sendable {
@@ -117,204 +136,101 @@ public enum Layer: Hashable, Sendable {
     case pinnedComment(PinnedComment)
     case alert(Alert)
     case widget(Widget)
+    case feed(Feed)
+    case playlist(Playlist)
+    case qr(Qr)
+    case comments(Comments)
+    case captions(Captions)
+    case drawing(Drawing)
 
-    public var id: String {
-        get {
-            switch self {
-            case .camera(let l): l.id
-            case .cameraPip(let l): l.id
-            case .image(let l): l.id
-            case .text(let l): l.id
-            case .clock(let l): l.id
-            case .pinnedComment(let l): l.id
-            case .alert(let l): l.id
-            case .widget(let l): l.id
-            }
-        }
-    }
+    public var id: String { body.id }
 
     public var frame: Frame {
-        get {
-            switch self {
-            case .camera(let l): l.frame
-            case .cameraPip(let l): l.frame
-            case .image(let l): l.frame
-            case .text(let l): l.frame
-            case .clock(let l): l.frame
-            case .pinnedComment(let l): l.frame
-            case .alert(let l): l.frame
-            case .widget(let l): l.frame
-            }
-        }
-        set {
-            switch self {
-            case .camera(var l):
-                l.frame = newValue
-                self = .camera(l)
-            case .cameraPip(var l):
-                l.frame = newValue
-                self = .cameraPip(l)
-            case .image(var l):
-                l.frame = newValue
-                self = .image(l)
-            case .text(var l):
-                l.frame = newValue
-                self = .text(l)
-            case .clock(var l):
-                l.frame = newValue
-                self = .clock(l)
-            case .pinnedComment(var l):
-                l.frame = newValue
-                self = .pinnedComment(l)
-            case .alert(var l):
-                l.frame = newValue
-                self = .alert(l)
-            case .widget(var l):
-                l.frame = newValue
-                self = .widget(l)
-            }
-        }
+        get { body.frame }
+        set { edit { $0.frame = newValue } }
     }
 
     public var visible: Bool {
-        get {
-            switch self {
-            case .camera(let l): l.visible
-            case .cameraPip(let l): l.visible
-            case .image(let l): l.visible
-            case .text(let l): l.visible
-            case .clock(let l): l.visible
-            case .pinnedComment(let l): l.visible
-            case .alert(let l): l.visible
-            case .widget(let l): l.visible
-            }
-        }
-        set {
-            switch self {
-            case .camera(var l):
-                l.visible = newValue
-                self = .camera(l)
-            case .cameraPip(var l):
-                l.visible = newValue
-                self = .cameraPip(l)
-            case .image(var l):
-                l.visible = newValue
-                self = .image(l)
-            case .text(var l):
-                l.visible = newValue
-                self = .text(l)
-            case .clock(var l):
-                l.visible = newValue
-                self = .clock(l)
-            case .pinnedComment(var l):
-                l.visible = newValue
-                self = .pinnedComment(l)
-            case .alert(var l):
-                l.visible = newValue
-                self = .alert(l)
-            case .widget(var l):
-                l.visible = newValue
-                self = .widget(l)
-            }
-        }
+        get { body.visible }
+        set { edit { $0.visible = newValue } }
     }
 
     public var opacity: Float {
-        get {
-            switch self {
-            case .camera(let l): l.opacity
-            case .cameraPip(let l): l.opacity
-            case .image(let l): l.opacity
-            case .text(let l): l.opacity
-            case .clock(let l): l.opacity
-            case .pinnedComment(let l): l.opacity
-            case .alert(let l): l.opacity
-            case .widget(let l): l.opacity
-            }
-        }
-        set {
-            switch self {
-            case .camera(var l):
-                l.opacity = newValue
-                self = .camera(l)
-            case .cameraPip(var l):
-                l.opacity = newValue
-                self = .cameraPip(l)
-            case .image(var l):
-                l.opacity = newValue
-                self = .image(l)
-            case .text(var l):
-                l.opacity = newValue
-                self = .text(l)
-            case .clock(var l):
-                l.opacity = newValue
-                self = .clock(l)
-            case .pinnedComment(var l):
-                l.opacity = newValue
-                self = .pinnedComment(l)
-            case .alert(var l):
-                l.opacity = newValue
-                self = .alert(l)
-            case .widget(var l):
-                l.opacity = newValue
-                self = .widget(l)
-            }
-        }
+        get { body.opacity }
+        set { edit { $0.opacity = newValue } }
     }
 
     public var locked: Bool {
-        get {
-            switch self {
-            case .camera(let l): l.locked
-            case .cameraPip(let l): l.locked
-            case .image(let l): l.locked
-            case .text(let l): l.locked
-            case .clock(let l): l.locked
-            case .pinnedComment(let l): l.locked
-            case .alert(let l): l.locked
-            case .widget(let l): l.locked
-            }
+        get { body.locked }
+        set { edit { $0.locked = newValue } }
+    }
+
+    private var body: any LayerBody {
+        switch self {
+        case .camera(let l): l
+        case .cameraPip(let l): l
+        case .image(let l): l
+        case .text(let l): l
+        case .clock(let l): l
+        case .pinnedComment(let l): l
+        case .alert(let l): l
+        case .widget(let l): l
+        case .feed(let l): l
+        case .playlist(let l): l
+        case .qr(let l): l
+        case .comments(let l): l
+        case .captions(let l): l
+        case .drawing(let l): l
         }
-        set {
-            switch self {
-            case .camera(var l):
-                l.locked = newValue
-                self = .camera(l)
-            case .cameraPip(var l):
-                l.locked = newValue
-                self = .cameraPip(l)
-            case .image(var l):
-                l.locked = newValue
-                self = .image(l)
-            case .text(var l):
-                l.locked = newValue
-                self = .text(l)
-            case .clock(var l):
-                l.locked = newValue
-                self = .clock(l)
-            case .pinnedComment(var l):
-                l.locked = newValue
-                self = .pinnedComment(l)
-            case .alert(var l):
-                l.locked = newValue
-                self = .alert(l)
-            case .widget(var l):
-                l.locked = newValue
-                self = .widget(l)
-            }
+    }
+
+    /// どの種類にもある欄を変える。
+    mutating func edit(_ change: (inout any LayerBody) -> Void) {
+        func changed<Body: LayerBody>(_ body: Body) -> Body {
+            var any: any LayerBody = body
+            change(&any)
+            // 欄を変えるだけなので、種類は変わらない。
+            return any as? Body ?? body
+        }
+        switch self {
+        case .camera(let l): self = .camera(changed(l))
+        case .cameraPip(let l): self = .cameraPip(changed(l))
+        case .image(let l): self = .image(changed(l))
+        case .text(let l): self = .text(changed(l))
+        case .clock(let l): self = .clock(changed(l))
+        case .pinnedComment(let l): self = .pinnedComment(changed(l))
+        case .alert(let l): self = .alert(changed(l))
+        case .widget(let l): self = .widget(changed(l))
+        case .feed(let l): self = .feed(changed(l))
+        case .playlist(let l): self = .playlist(changed(l))
+        case .qr(let l): self = .qr(changed(l))
+        case .comments(let l): self = .comments(changed(l))
+        case .captions(let l): self = .captions(changed(l))
+        case .drawing(let l): self = .drawing(changed(l))
         }
     }
 }
 
+/// どの種類の貼り付けにもある欄。
+protocol LayerBody: Sendable {
+    var id: String { get set }
+    var frame: Frame { get set }
+    var visible: Bool { get set }
+    var opacity: Float { get set }
+    var locked: Bool { get set }
+}
+
 extension Layer {
     /// 主のカメラ。場面に1つまで。`frame` を満たすように切り抜く。
-    public struct Camera: Codable, Hashable, Sendable {
+    public struct Camera: Codable, Hashable, Sendable, LayerBody {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
         public var opacity: Float
         public var locked: Bool
         public var facing: CameraFacing
+        /// 左右を逆にして映す（鏡の見え方）。視聴者からは文字が裏返る。
+        public var mirrored: Bool
 
         public init(
             id: String,
@@ -322,7 +238,8 @@ extension Layer {
             visible: Bool = true,
             opacity: Float = 1,
             locked: Bool = true,
-            facing: CameraFacing = .back
+            facing: CameraFacing = .back,
+            mirrored: Bool = false
         ) {
             self.id = id
             self.frame = frame
@@ -330,6 +247,7 @@ extension Layer {
             self.opacity = opacity
             self.locked = locked
             self.facing = facing
+            self.mirrored = mirrored
         }
 
         public init(from decoder: any Decoder) throws {
@@ -340,13 +258,14 @@ extension Layer {
                 visible: try c.value(.visible, or: true),
                 opacity: try c.value(.opacity, or: 1),
                 locked: try c.value(.locked, or: true),
-                facing: try c.value(.facing, or: .back)
+                facing: try c.value(.facing, or: .back),
+                mirrored: try c.value(.mirrored, or: false)
             )
         }
     }
 
     /// 前後同時のときの小窓。主と反対側のカメラを映す。場面に1つまで。非対応の機種では描かない。
-    public struct CameraPip: Codable, Hashable, Sendable {
+    public struct CameraPip: Codable, Hashable, Sendable, LayerBody {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
@@ -354,6 +273,7 @@ extension Layer {
         public var locked: Bool
         /// 角の丸み。0 で四角、1 で短辺の半分（丸）。
         public var cornerRadius: Float
+        public var mirrored: Bool
 
         public init(
             id: String,
@@ -361,7 +281,8 @@ extension Layer {
             visible: Bool = true,
             opacity: Float = 1,
             locked: Bool = false,
-            cornerRadius: Float = 0.15
+            cornerRadius: Float = 0.15,
+            mirrored: Bool = false
         ) {
             self.id = id
             self.frame = frame
@@ -369,6 +290,7 @@ extension Layer {
             self.opacity = opacity
             self.locked = locked
             self.cornerRadius = cornerRadius
+            self.mirrored = mirrored
         }
 
         public init(from decoder: any Decoder) throws {
@@ -379,13 +301,14 @@ extension Layer {
                 visible: try c.value(.visible, or: true),
                 opacity: try c.value(.opacity, or: 1),
                 locked: try c.value(.locked, or: false),
-                cornerRadius: try c.value(.cornerRadius, or: 0.15)
+                cornerRadius: try c.value(.cornerRadius, or: 0.15),
+                mirrored: try c.value(.mirrored, or: false)
             )
         }
     }
 
     /// 画像。縦横比を保って `frame` に収める。
-    public struct Image: Codable, Hashable, Sendable {
+    public struct Image: Codable, Hashable, Sendable, LayerBody {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
@@ -424,7 +347,7 @@ extension Layer {
     }
 
     /// 文字。
-    public struct Text: Codable, Hashable, Sendable {
+    public struct Text: Codable, Hashable, Sendable, LayerBody {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
@@ -432,6 +355,7 @@ extension Layer {
         public var locked: Bool
         public var text: String
         public var style: TextStyle
+        public var motion: TextMotion
 
         public init(
             id: String,
@@ -440,7 +364,8 @@ extension Layer {
             opacity: Float = 1,
             locked: Bool = false,
             text: String,
-            style: TextStyle = TextStyle()
+            style: TextStyle = TextStyle(),
+            motion: TextMotion = .none
         ) {
             self.id = id
             self.frame = frame
@@ -449,6 +374,7 @@ extension Layer {
             self.locked = locked
             self.text = text
             self.style = style
+            self.motion = motion
         }
 
         public init(from decoder: any Decoder) throws {
@@ -460,13 +386,14 @@ extension Layer {
                 opacity: try c.value(.opacity, or: 1),
                 locked: try c.value(.locked, or: false),
                 text: try c.value(.text),
-                style: try c.value(.style, or: TextStyle())
+                style: try c.value(.style, or: TextStyle()),
+                motion: try c.value(.motion, or: .none)
             )
         }
     }
 
     /// 時計。
-    public struct Clock: Codable, Hashable, Sendable {
+    public struct Clock: Codable, Hashable, Sendable, LayerBody {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
@@ -514,7 +441,7 @@ extension Layer {
     }
 
     /// 固定したコメント。中身は `OverlayContent.pinnedComment`。固定が無いあいだは描かない。
-    public struct PinnedComment: Codable, Hashable, Sendable {
+    public struct PinnedComment: Codable, Hashable, Sendable, LayerBody {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
@@ -522,6 +449,8 @@ extension Layer {
         public var locked: Bool
         public var showAuthor: Bool
         public var style: TextStyle
+        /// 固定してからこの長さで消す。nil なら、固定を外すまで出す。
+        public var hideAfterMs: Int64?
 
         public init(
             id: String,
@@ -530,7 +459,8 @@ extension Layer {
             opacity: Float = 1,
             locked: Bool = false,
             showAuthor: Bool = true,
-            style: TextStyle = TextStyle(backgroundColor: "#99000000")
+            style: TextStyle = TextStyle(backgroundColor: "#99000000"),
+            hideAfterMs: Int64? = nil
         ) {
             self.id = id
             self.frame = frame
@@ -539,6 +469,7 @@ extension Layer {
             self.locked = locked
             self.showAuthor = showAuthor
             self.style = style
+            self.hideAfterMs = hideAfterMs
         }
 
         public init(from decoder: any Decoder) throws {
@@ -550,13 +481,14 @@ extension Layer {
                 opacity: try c.value(.opacity, or: 1),
                 locked: try c.value(.locked, or: false),
                 showAuthor: try c.value(.showAuthor, or: true),
-                style: try c.value(.style, or: TextStyle(backgroundColor: "#99000000"))
+                style: try c.value(.style, or: TextStyle(backgroundColor: "#99000000")),
+                hideAfterMs: try c.decodeIfPresent(Int64.self, forKey: .hideAfterMs)
             )
         }
     }
 
     /// 投げ銭・メンバー加入の通知。中身は `OverlayContent.alert`。通知が無いあいだは描かない。
-    public struct Alert: Codable, Hashable, Sendable {
+    public struct Alert: Codable, Hashable, Sendable, LayerBody {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
@@ -622,7 +554,7 @@ extension Layer {
     ///
     /// `url` には投げ銭サービスの鍵が入っていることが多いので、**秘密として扱う**: ログ・計測の記録・要望の送信に入れない。
     /// 知らないページを開くので、アプリの機能に触れる橋渡し（JavaScript から呼べる口）を付けない。
-    public struct Widget: Codable, Hashable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public struct Widget: Codable, Hashable, Sendable, LayerBody, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
         public internal(set) var id: String
         public var frame: Frame
         public var visible: Bool
@@ -690,6 +622,12 @@ extension Layer: Codable {
         case "pinnedComment": self = .pinnedComment(try PinnedComment(from: decoder))
         case "alert": self = .alert(try Alert(from: decoder))
         case "widget": self = .widget(try Widget(from: decoder))
+        case "feed": self = .feed(try Feed(from: decoder))
+        case "playlist": self = .playlist(try Playlist(from: decoder))
+        case "qr": self = .qr(try Qr(from: decoder))
+        case "comments": self = .comments(try Comments(from: decoder))
+        case "captions": self = .captions(try Captions(from: decoder))
+        case "drawing": self = .drawing(try Drawing(from: decoder))
         case let name: throw decoder.unknownType(name)
         }
     }
@@ -704,6 +642,12 @@ extension Layer: Codable {
         case .pinnedComment(let l): try encoder.encode(type: "pinnedComment", l)
         case .alert(let l): try encoder.encode(type: "alert", l)
         case .widget(let l): try encoder.encode(type: "widget", l)
+        case .feed(let l): try encoder.encode(type: "feed", l)
+        case .playlist(let l): try encoder.encode(type: "playlist", l)
+        case .qr(let l): try encoder.encode(type: "qr", l)
+        case .comments(let l): try encoder.encode(type: "comments", l)
+        case .captions(let l): try encoder.encode(type: "captions", l)
+        case .drawing(let l): try encoder.encode(type: "drawing", l)
         }
     }
 }
@@ -742,11 +686,14 @@ public struct SceneCollection: Codable, Hashable, Sendable {
     public let version: Int
     public var activeSceneId: String
     public var scenes: [Scene]
+    /// 配信の始めに流す場面。nil なら、すぐ `activeSceneId` から始める。
+    public var opening: Opening?
 
-    public init(version: Int = SceneCodec.version, activeSceneId: String, scenes: [Scene]) {
+    public init(version: Int = SceneCodec.version, activeSceneId: String, scenes: [Scene], opening: Opening? = nil) {
         self.version = version
         self.activeSceneId = activeSceneId
         self.scenes = scenes
+        self.opening = opening
     }
 
     public init(from decoder: any Decoder) throws {
@@ -754,10 +701,27 @@ public struct SceneCollection: Codable, Hashable, Sendable {
         self.init(
             version: try c.value(.version, or: SceneCodec.version),
             activeSceneId: try c.value(.activeSceneId),
-            scenes: try c.value(.scenes)
+            scenes: try c.value(.scenes),
+            opening: try c.decodeIfPresent(Opening.self, forKey: .opening)
         )
     }
 
     /// いま使う場面。`SceneCodec.validate` を通ったものなら必ずある。
     public var active: Scene? { scenes.first { $0.id == activeSceneId } }
+}
+
+/// オープニング（F-22）。始めてから `durationMs` だけ `sceneId` を映し、使っている場面に自動で移る。
+public struct Opening: Codable, Hashable, Sendable {
+    public var sceneId: String
+    public var durationMs: Int64
+
+    public init(sceneId: String, durationMs: Int64 = 30_000) {
+        self.sceneId = sceneId
+        self.durationMs = durationMs
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(sceneId: try c.value(.sceneId), durationMs: try c.value(.durationMs, or: 30_000))
+    }
 }

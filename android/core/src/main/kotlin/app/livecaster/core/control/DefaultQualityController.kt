@@ -82,7 +82,8 @@ class DefaultQualityController(override val config: QualityConfig) : QualityCont
     }
 
     private fun sufficientKbps(resolution: Resolution): Int = when (resolution) {
-        Resolution.P1080 -> Int.MAX_VALUE
+        Resolution.P1440 -> Int.MAX_VALUE
+        Resolution.P1080 -> 9_000
         Resolution.P720 -> 4_000
         Resolution.P480 -> 1_500
     }

@@ -77,7 +77,8 @@ private struct Allowed: Equatable {
 
     private static func sufficientKbps(_ resolution: Resolution) -> Int {
         switch resolution {
-        case .p1080: .max
+        case .p1440: .max
+        case .p1080: 9_000
         case .p720: 4_000
         case .p480: 1_500
         }

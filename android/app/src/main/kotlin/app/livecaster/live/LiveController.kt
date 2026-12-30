@@ -25,6 +25,7 @@ import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Scene
@@ -895,6 +896,15 @@ class LiveController(
         layers = scene.layers.filter {
             when (it) {
                 is Layer.Widget -> config.isOn(Feature.WIDGET)
+                is Layer.Feed -> config.isOn(
+                    when (it.source) {
+                        FeedSource.EXTERNAL_CAMERA -> Feature.EXTERNAL_CAMERA
+                        FeedSource.SCREEN -> Feature.SCREEN_SHARE
+                    },
+                )
+                is Layer.Playlist -> config.isOn(Feature.PLAYLIST)
+                is Layer.Comments -> config.isOn(Feature.COMMENT_OVERLAY)
+                is Layer.Captions -> config.isOn(Feature.CAPTIONS)
                 is Layer.CameraPip -> config.isOn(Feature.DUAL_CAMERA) && engine.capabilities.frontAndBackTogether
                 else -> true
             }
@@ -906,7 +916,7 @@ class LiveController(
         EngineFailure.CAMERA_BUSY, EngineFailure.CAMERA -> StartFailure.CAMERA
         EngineFailure.MICROPHONE -> StartFailure.MICROPHONE
         EngineFailure.ENCODER, EngineFailure.GPU -> StartFailure.ENCODER
-        null -> StartFailure.OTHER
+        EngineFailure.FEED, null -> StartFailure.OTHER
     }
 
     private fun PublishFailure.toStartFailure(): StartFailure = when (this) {

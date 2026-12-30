@@ -14,6 +14,7 @@ import app.livecaster.core.encoded.AudioFormat
 import app.livecaster.core.encoded.EncodedFrame
 import app.livecaster.core.encoded.EncodedFrameSink
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.SceneCodec
@@ -25,6 +26,7 @@ import app.livecaster.media.engine.VideoPipeline
 import app.livecaster.media.engine.VideoSettings
 import app.livecaster.media.engine.WidgetFactory
 import app.livecaster.media.input.DeviceInputs
+import app.livecaster.media.input.FeedInput
 import app.livecaster.media.input.MediaInputs
 import app.livecaster.media.overlay.WebWidget
 import app.livecaster.media.record.Recorder
@@ -139,7 +141,10 @@ class DefaultLiveEngine internal constructor(
             }
         }
         synchronized(lock) {
-            audio = AudioEngine(context, inputs.createMic(), audioListener).also { it.controls = audioControls }
+            audio = AudioEngine(context, inputs.createMic(), audioListener).also {
+                it.controls = audioControls
+                it.feeds = settings.feeds.audio()
+            }
         }
         val failure = pipeline.awaitReady()
         if (failure != null) {
@@ -225,6 +230,13 @@ class DefaultLiveEngine internal constructor(
     override fun setScene(scene: Scene) = change { copy(scene = scene) }
 
     override fun setOverlay(content: OverlayContent) = change { copy(overlay = content) }
+
+    override fun setFeed(source: FeedSource, input: FeedInput?) = synchronized(lock) {
+        change { copy(feeds = if (input == null) feeds - source else feeds + (source to input)) }
+        audio?.feeds = settings.feeds.audio()
+    }
+
+    private fun Map<FeedSource, FeedInput>.audio() = mapNotNull { (source, input) -> input.audio?.let { source to it } }.toMap()
 
     override fun setEffects(effects: EffectSettings) = change { copy(effects = effects) }
 

@@ -8,17 +8,18 @@
       "orientation": "PORTRAIT",
       "layers": [
         {"type": "camera", "id": "camera", "frame": {"x": 0, "y": 0, "width": 1, "height": 1}, "facing": "BACK"},
-        {"type": "cameraPip", "id": "pip", "frame": {"x": 0.66, "y": 0.05, "width": 0.3, "height": 0.2}, "cornerRadius": 0.2},
+        {"type": "cameraPip", "id": "pip", "frame": {"x": 0.66, "y": 0.05, "width": 0.3, "height": 0.2}, "cornerRadius": 0.2, "mirrored": true},
         {"type": "image", "id": "logo", "frame": {"x": 0.04, "y": 0.04, "width": 0.2, "height": 0.08, "rotationDeg": -5}, "opacity": 0.9, "assetId": "logo.png"},
         {
           "type": "text",
           "id": "title",
           "frame": {"x": 0.05, "y": 0.85, "width": 0.9, "height": 0.06},
           "text": "朝の市場",
-          "style": {"size": 0.06, "color": "#FFFFFFFF", "align": "CENTER"}
+          "style": {"size": 0.06, "color": "#FFFFFFFF", "align": "CENTER"},
+          "motion": "SCROLL"
         },
         {"type": "clock", "id": "clock", "frame": {"x": 0.05, "y": 0.92, "width": 0.3, "height": 0.04}, "pattern": "HH:mm", "timeZone": "Europe/Sofia"},
-        {"type": "pinnedComment", "id": "pinned", "frame": {"x": 0.05, "y": 0.7, "width": 0.9, "height": 0.12}},
+        {"type": "pinnedComment", "id": "pinned", "frame": {"x": 0.05, "y": 0.7, "width": 0.9, "height": 0.12}, "hideAfterMs": 15000},
         {
           "type": "alert",
           "id": "alert",
@@ -36,7 +37,14 @@
           "pageWidth": 600,
           "pageHeight": 200,
           "maxFps": 10
-        }
+        },
+        {"type": "feed", "id": "gopro", "frame": {"x": 0.5, "y": 0.5, "width": 0.45, "height": 0.2}, "source": "EXTERNAL_CAMERA", "fill": true, "cornerRadius": 0.1},
+        {"type": "feed", "id": "screen", "frame": {"x": 0, "y": 0, "width": 1, "height": 1}, "visible": false, "source": "SCREEN"},
+        {"type": "playlist", "id": "clips", "frame": {"x": 0.1, "y": 0.4, "width": 0.8, "height": 0.25}, "assetIds": ["intro.mp4", "map.png", "song.m4a"], "loop": false, "volume": 0.5, "stillMs": 5000},
+        {"type": "qr", "id": "qr", "frame": {"x": 0.7, "y": 0.8, "width": 0.25, "height": 0.15}, "content": "https://example.invalid/", "color": "#FF102030"},
+        {"type": "comments", "id": "chat", "frame": {"x": 0.03, "y": 0.45, "width": 0.6, "height": 0.25}, "maxCount": 4, "hideAfterMs": 60000, "showAuthor": false},
+        {"type": "captions", "id": "captions", "frame": {"x": 0.05, "y": 0.78, "width": 0.9, "height": 0.08}},
+        {"type": "drawing", "id": "drawing", "strokes": [{"points": [0.1, 0.1, 0.2, 0.15, 0.3, 0.1], "color": "#FFFF5050", "width": 0.012}]}
       ]
     },
     {
@@ -45,5 +53,6 @@
       "orientation": "LANDSCAPE",
       "layers": [{"type": "image", "id": "wait-image", "frame": {"x": 0, "y": 0, "width": 1, "height": 1}, "assetId": "wait.png"}]
     }
-  ]
+  ],
+  "opening": {"sceneId": "wait", "durationMs": 20000}
 }

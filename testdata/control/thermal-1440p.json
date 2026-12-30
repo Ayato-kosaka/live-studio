@@ -1,0 +1,14 @@
+{
+  "name": "1440pは、熱くなったら先に1080pへ下げ、続けば720pまで下げる",
+  "config": {"target": {"resolution": "P1440", "fps": 30, "videoBitrateKbps": 15000}, "startBitrateKbps": 15000},
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "headroom": 0.4, "batteryC": 33.0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1440", "videoBitrateKbps": 15000, "limits": []}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "headroom": 0.5, "batteryC": 40.0}, "expect": {"thermalLevel": "WARM", "resolution": "P1440", "limits": ["THERMAL"]}},
+    {"input": {"type": "thermal", "atMs": 20000, "status": "SEVERE", "headroom": 0.95, "batteryC": 43.0}, "expect": {"thermalLevel": "HOT", "resolution": "P1080", "videoBitrateKbps": {"lte": 9000, "gte": 6000}, "limits": ["THERMAL"]}},
+    {
+      "input": {"type": "thermal", "atMs": 30000, "status": "SEVERE", "headroom": 0.95, "batteryC": 43.0},
+      "repeat": {"times": 6, "everyMs": 10000},
+      "expect": {"thermalLevel": "HOT", "resolution": "P720", "limits": ["THERMAL"]}
+    }
+  ]
+}

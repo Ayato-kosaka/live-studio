@@ -51,7 +51,11 @@ internal object OverlayPlanner {
             is Layer.Alert -> content.alert?.takeIf { shows(layer, it) }?.let { event ->
                 text(ChatWords.alert(event), layer.style, layer.frame, canvas, layer.imageAssetId)
             }
-            is Layer.Camera, is Layer.CameraPip, is Layer.Widget -> null
+            is Layer.Captions -> content.caption?.let { text(Paragraphs(null, it), layer.style, layer.frame, canvas) }
+            // 映像として別に描くもの。
+            is Layer.Camera, is Layer.CameraPip, is Layer.Widget, is Layer.Feed -> null
+            // 置き方だけ決まっていて、まだ描かないもの（F-22〜F-24・F-26）。画面にも足す口を出さない。
+            is Layer.Playlist, is Layer.Qr, is Layer.Comments, is Layer.Drawing -> null
         }
     }
 

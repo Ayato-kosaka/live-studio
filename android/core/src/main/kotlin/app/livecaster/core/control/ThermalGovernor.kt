@@ -5,6 +5,7 @@ package app.livecaster.core.control
  *
  * 同じ [level] の2つ目（`…_LONG`）は、その熱さが [ThermalGovernor.ESCALATE_AFTER_MS] 続いたときに使う。
  * 視聴者に見えにくいもの（ウィジェットの更新・美肌・手元のプレビュー）から先に落とすため、映像の変化は HOT から。
+ * 1440p は描く画素が 1080p の約1.8倍あるので、HOT に入ったところで 1080p に落とす。
  */
 internal enum class ThermalStep(
     val level: ThermalLevel,
@@ -14,9 +15,9 @@ internal enum class ThermalStep(
     val fps: Int,
     val resolution: Resolution,
 ) {
-    NORMAL(ThermalLevel.NORMAL, QualityConfig.MAX_WIDGET_FPS, BeautyCap.FULL, PreviewMode.FULL, 60, Resolution.P1080),
-    WARM(ThermalLevel.WARM, 5, BeautyCap.FULL, PreviewMode.FULL, 60, Resolution.P1080),
-    WARM_LONG(ThermalLevel.WARM, 5, BeautyCap.LIGHT, PreviewMode.FULL, 60, Resolution.P1080),
+    NORMAL(ThermalLevel.NORMAL, QualityConfig.MAX_WIDGET_FPS, BeautyCap.FULL, PreviewMode.FULL, 60, Resolution.P1440),
+    WARM(ThermalLevel.WARM, 5, BeautyCap.FULL, PreviewMode.FULL, 60, Resolution.P1440),
+    WARM_LONG(ThermalLevel.WARM, 5, BeautyCap.LIGHT, PreviewMode.FULL, 60, Resolution.P1440),
     HOT(ThermalLevel.HOT, 2, BeautyCap.OFF, PreviewMode.REDUCED, 24, Resolution.P1080),
     HOT_LONG(ThermalLevel.HOT, 2, BeautyCap.OFF, PreviewMode.REDUCED, 24, Resolution.P720),
 

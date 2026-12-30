@@ -50,6 +50,13 @@ class OverlayTest {
     }
 
     @Test
+    fun 字幕は話しているあいだだけ出す() {
+        val layer = Layer.Captions("c", frame)
+        assertNull(plan(layer))
+        assertEquals("こんにちは", (plan(layer, OverlayContent(caption = "こんにちは")) as Artwork.Text).lines.body)
+    }
+
+    @Test
     fun 固定も通知も無いあいだと空の文字は描かない() {
         assertNull(plan(Layer.PinnedComment("p", frame)))
         assertNull(plan(Layer.Alert("a", frame)))

@@ -17,6 +17,7 @@ public struct DefaultPersonalizer: Personalizer {
     static let minNetworkSec: Int64 = 120
     static let priorCount = 2
     static let minKbps = 1_000
+    static let kbpsFor1080p = 6_000
     static let kbpsFor720p = 4_000
     static let enoughCoolSec: Int64 = 1_800
     static let neverHotSec: Int64 = 7_200
@@ -84,22 +85,33 @@ public struct DefaultPersonalizer: Personalizer {
         )
     }
 
-    /// 1080p で始めると30分もたずに hot になる端末・季節なら、最初から 720p にする（途中で画が切り替わるのを避ける）。
+    /// 選んだ解像度で始めると30分もたずに hot になる端末・季節なら、最初から1段下げる（途中で画が切り替わるのを避ける）。
+    /// 1440p は、1080p でももたなければ 720p まで下げる。
     ///
     /// 720p より下からは始めない。それでも熱ければ自動制御が落とす。720p の回ばかりになると 1080p の実績が
     /// 直近 `recent` 回から抜けていくので、しばらくすると 1080p を試し直す（下げたままにならない）。
     private func target(_ outcomes: [SessionOutcome], _ context: StartContext) -> QualityTarget {
-        let user = context.userTarget
-        guard user.resolution == .p1080 else { return user }
-        let seconds = outcomes
-            .filter { Self.isLike($0, context) }
-            .prefix(Self.recent)
-            .compactMap { Self.secondsUntilHot($0, user.resolution) }
-        guard Self.medianWithPrior(seconds, prior: Self.neverHotSec) < Self.enoughCoolSec else { return user }
+        let alike = outcomes.filter { Self.isLike($0, context) }.prefix(Self.recent)
+        var target = context.userTarget
+        while let lighter = Self.lighter(target) {
+            let seconds = alike.compactMap { Self.secondsUntilHot($0, target.resolution) }
+            if Self.medianWithPrior(seconds, prior: Self.neverHotSec) >= Self.enoughCoolSec { return target }
+            target = lighter
+        }
+        return target
+    }
+
+    private static func lighter(_ target: QualityTarget) -> QualityTarget? {
+        let (resolution, enoughKbps): (Resolution, Int)
+        switch target.resolution {
+        case .p1440: (resolution, enoughKbps) = (.p1080, kbpsFor1080p)
+        case .p1080: (resolution, enoughKbps) = (.p720, kbpsFor720p)
+        case .p720, .p480: return nil
+        }
         return QualityTarget(
-            safeResolution: .p720,
-            fps: min(user.fps, 30),
-            videoBitrateKbps: min(user.videoBitrateKbps, Self.kbpsFor720p)
+            safeResolution: resolution,
+            fps: min(target.fps, 30),
+            videoBitrateKbps: min(target.videoBitrateKbps, enoughKbps)
         )
     }
 

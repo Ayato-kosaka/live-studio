@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.SurfaceTexture
 import android.media.ImageReader
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -27,14 +28,22 @@ import app.livecaster.core.encoded.EncodedFrameSink
 import app.livecaster.core.encoded.VideoFormat
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.TextStyle
+import app.livecaster.media.input.FeedInput
+import app.livecaster.media.input.FrameRequest
+import app.livecaster.media.input.FrameSource
+import app.livecaster.media.input.PatternSource
 import app.livecaster.media.input.SyntheticInputs
 import app.livecaster.media.overlay.WebWidget
+import java.io.File
+import java.util.Collections
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -46,9 +55,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import java.util.Collections
-import kotlin.math.abs
 
 /**
  * 生成した絵と音 → 合成 → 符号化 → 受け手と録画ファイル、を端末（CI のエミュレーター）で通す。
@@ -343,6 +349,49 @@ class EngineE2eTest {
                 delay(100)
                 assertColor(frozen, checkNotNull(screen.picture).at(0.25f, 0.75f), "止めた絵")
             }
+        }
+    }
+
+    @Test
+    fun outsideVideo_isDrawnOnlyWhileInTheScene() = runBlocking<Unit> {
+        Screen(480, 848).use { screen ->
+            val engine = create()
+            engine.setScene(scene)
+            engine.attachPreview(screen.surface, screen.width, screen.height)
+            var opened = 0
+            lateinit var toEngine: FrameSource.Listener
+            engine.setFeed(FeedSource.EXTERNAL_CAMERA, object : FeedInput {
+                override val audio = null
+
+                override fun createVideo(): FrameSource {
+                    opened++
+                    val pattern = PatternSource(CameraFacing.FRONT)
+                    return object : FrameSource by pattern {
+                        override fun open(output: SurfaceTexture, request: FrameRequest, listener: FrameSource.Listener) {
+                            toEngine = listener
+                            pattern.open(output, request, listener)
+                        }
+                    }
+                }
+            })
+            engine.ready()
+            waitFor("カメラの絵") { screen.picture != null }
+            assertEquals(0, opened)
+
+            val feed = Layer.Feed("f", Frame(0.5f, 0.5f, 0.5f, 0.5f), source = FeedSource.EXTERNAL_CAMERA, fill = true)
+            engine.setScene(scene.copy(layers = listOf(camera, feed)))
+            waitFor("外の映像") { screen.picture?.let { Color.blue(it.at(0.55f, 0.95f)) > 180 } == true }
+            assertColor(Color.GREEN, checkNotNull(screen.picture).at(0.25f, 0.95f), "カメラ")
+
+            toEngine.onProblem(EngineFailure.CAMERA)
+            waitFor("切れたら消える") { screen.picture?.let { Color.green(it.at(0.55f, 0.95f)) > 180 } == true }
+            assertEquals(setOf(EngineFailure.FEED), engine.problems.value.active)
+            assertEquals(EngineState.Ready, engine.state.value)
+            toEngine.onProblem(null)
+            waitFor("つながると戻る") { screen.picture?.let { Color.blue(it.at(0.55f, 0.95f)) > 180 } == true }
+
+            engine.setFeed(FeedSource.EXTERNAL_CAMERA, null)
+            waitFor("外したあと") { screen.picture?.let { Color.green(it.at(0.55f, 0.95f)) > 180 } == true }
         }
     }
 

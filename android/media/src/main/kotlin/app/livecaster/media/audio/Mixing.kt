@@ -1,5 +1,7 @@
 package app.livecaster.media.audio
 
+import app.livecaster.core.scene.FeedSource
+import app.livecaster.media.input.FeedAudio
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.log10
@@ -63,8 +65,33 @@ internal class Ducker {
     }
 }
 
+/** 外からの音を、それぞれの音量で足し合わせる。音のスレッドだけから使う。 */
+internal class FeedMixer {
+    private val gains = HashMap<FeedSource, SmoothGain>()
+    private val one = FloatArray(AudioSpec.BLOCK * 2)
+
+    fun read(feeds: Map<FeedSource, FeedAudio>, volumes: Map<FeedSource, Float>, out: FloatArray) {
+        out.fill(0f)
+        if (feeds.isEmpty()) {
+            gains.clear()
+            return
+        }
+        for ((source, audio) in feeds) {
+            audio.read(one)
+            val target = volumes[source] ?: 1f
+            // つないだ直後に大きな音がいきなり出ないよう、0 から上げる。
+            val gain = gains.getOrPut(source) { SmoothGain(0f) }
+            for (i in 0 until one.size / 2) {
+                val g = gain.next(target)
+                out[i * 2] += one[i * 2] * g
+                out[i * 2 + 1] += one[i * 2 + 1] * g
+            }
+        }
+    }
+}
+
 /**
- * マイク（モノラル）と BGM・通知の音（ステレオ）を混ぜて、ステレオの16ビットにする。
+ * マイク（モノラル）と BGM・通知・外からの音（ステレオ）を混ぜて、ステレオの16ビットにする。
  * 1ブロック（[AudioSpec.BLOCK]）ずつ、音のスレッドだけから呼ぶ。途中で配列を作らない。
  */
 internal class AudioMixer {
@@ -74,6 +101,9 @@ internal class AudioMixer {
         /** 左右の順に交互。鳴らすものが無ければ 0 で埋めて渡す。 */
         val bgm = FloatArray(AudioSpec.BLOCK * 2)
         val alert = FloatArray(AudioSpec.BLOCK * 2)
+
+        /** 外からの音。音量を掛けて足し合わせたもの。 */
+        val feed = FloatArray(AudioSpec.BLOCK * 2)
         val out = ShortArray(AudioSpec.BLOCK * 2)
     }
 
@@ -99,7 +129,7 @@ internal class AudioMixer {
             val bgm = bgmGain.next(bgmTarget) * ducker.next(speaking)
             for (c in 0..1) {
                 val at = i * 2 + c
-                block.out[at] = toPcm(limit(mic[i] + block.bgm[at] * bgm + block.alert[at]))
+                block.out[at] = toPcm(limit(mic[i] + block.bgm[at] * bgm + block.alert[at] + block.feed[at]))
             }
         }
     }

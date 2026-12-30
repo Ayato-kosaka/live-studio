@@ -4,6 +4,7 @@ import org.junit.Test
 import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -113,6 +114,9 @@ class SceneEditsTest {
         assertEquals("s", two.removeScene("s2").activeSceneId)
         assertEquals("s2", two.removeScene("s").activeSceneId)
         assertSame(one, one.removeScene("s"))
+        val withOpening = two.copy(opening = Opening("s2"))
+        assertNull(withOpening.removeScene("s2").opening, "オープニングに使っていた場面を消したら、オープニングも外す")
+        assertEquals("s2", withOpening.removeScene("s").opening?.sceneId)
         assertFailsWith<SceneFormatException> { two.duplicateScene("s", "s2", "重なる") }
         assertEquals("夜", two.updateScene("s") { it.copy(name = "夜") }.scenes[0].name)
         assertFailsWith<SceneFormatException> { two.updateScene("s") { it.copy(id = "z") } }
@@ -123,5 +127,7 @@ class SceneEditsTest {
         val alert = Layer.Alert("a", Frame.FULL, imageAssetId = "pig.png", soundAssetId = "coin.ogg")
         val collection = SceneCollection(activeSceneId = "s", scenes = listOf(scene.addLayer(alert)))
         assertEquals(setOf("a.png", "pig.png", "coin.ogg"), collection.usedAssetIds())
+        val videos = collection.scenes[0].addLayer(Layer.Playlist("v", assetIds = listOf("a.mp4", "b.mp4")))
+        assertTrue(collection.copy(scenes = listOf(videos)).usedAssetIds().containsAll(listOf("a.mp4", "b.mp4")), "流す動画を、使っていない素材として消さない")
     }
 }

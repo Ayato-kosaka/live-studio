@@ -69,25 +69,30 @@ class DefaultPersonalizer(
     }
 
     /**
-     * 1080p で始めると30分もたずに HOT になる端末・季節なら、最初から 720p にする（途中で画が切り替わるのを避ける）。
+     * 選んだ解像度で始めると30分もたずに HOT になる端末・季節なら、最初から1段下げる（途中で画が切り替わるのを避ける）。
+     * 1440p は、1080p でももたなければ 720p まで下げる。
      *
      * 720p より下からは始めない。それでも熱ければ自動制御が落とす。720p の回ばかりになると 1080p の実績が
      * 直近 [RECENT] 回から抜けていくので、しばらくすると 1080p を試し直す（下げたままにならない）。
      */
     private fun targetFor(outcomes: List<SessionOutcome>, context: StartContext): QualityTarget {
-        val user = context.userTarget
-        if (user.resolution != Resolution.P1080) return user
-        val seconds = outcomes.asSequence()
-            .filter { it.isLike(context) }
-            .take(RECENT)
-            .mapNotNull { secondsUntilHot(it, user.resolution) }
-            .toList()
-        if (medianWithPrior(seconds, NEVER_HOT_SEC) >= ENOUGH_COOL_SEC) return user
-        return QualityTarget(
-            resolution = Resolution.P720,
-            fps = minOf(user.fps, 30),
-            videoBitrateKbps = minOf(user.videoBitrateKbps, KBPS_FOR_720P),
-        )
+        val alike = outcomes.filter { it.isLike(context) }.take(RECENT)
+        var target = context.userTarget
+        while (true) {
+            val lighter = lighter(target) ?: return target
+            val seconds = alike.mapNotNull { secondsUntilHot(it, target.resolution) }
+            if (medianWithPrior(seconds, NEVER_HOT_SEC) >= ENOUGH_COOL_SEC) return target
+            target = lighter
+        }
+    }
+
+    private fun lighter(target: QualityTarget): QualityTarget? {
+        val (resolution, enoughKbps) = when (target.resolution) {
+            Resolution.P1440 -> Resolution.P1080 to KBPS_FOR_1080P
+            Resolution.P1080 -> Resolution.P720 to KBPS_FOR_720P
+            Resolution.P720, Resolution.P480 -> return null
+        }
+        return QualityTarget(resolution, minOf(target.fps, 30), minOf(target.videoBitrateKbps, enoughKbps))
     }
 
     /** 充電の有無と、始めたときの電池の温度が近い回だけを比べる（冬の実績で夏を決めないため）。 */
@@ -181,6 +186,7 @@ class DefaultPersonalizer(
         const val MIN_NETWORK_SEC = 120L
         const val PRIOR_COUNT = 2
         const val MIN_KBPS = 1_000
+        const val KBPS_FOR_1080P = 6_000
         const val KBPS_FOR_720P = 4_000
         const val ENOUGH_COOL_SEC = 1_800
         const val NEVER_HOT_SEC = 7_200

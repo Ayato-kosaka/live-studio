@@ -130,7 +130,7 @@ fun SceneCollection.removeScene(sceneId: String): SceneCollection {
     if (index < 0 || scenes.size == 1) return this
     val rest = scenes.filterNot { it.id == sceneId }
     val active = if (activeSceneId == sceneId) rest[minOf(index, rest.lastIndex)].id else activeSceneId
-    return copy(activeSceneId = active, scenes = rest)
+    return copy(activeSceneId = active, scenes = rest, opening = opening?.takeIf { it.sceneId != sceneId })
 }
 
 fun SceneCollection.moveScene(sceneId: String, index: Int): SceneCollection {
@@ -145,6 +145,7 @@ fun SceneCollection.usedAssetIds(): Set<String> = scenes.flatMap { it.layers }.f
     when (layer) {
         is Layer.Image -> listOf(layer.assetId)
         is Layer.Alert -> listOfNotNull(layer.imageAssetId, layer.soundAssetId)
+        is Layer.Playlist -> layer.assetIds
         else -> emptyList()
     }
 }.toSet()
@@ -174,4 +175,10 @@ private fun Layer.with(
     is Layer.PinnedComment -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
     is Layer.Alert -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
     is Layer.Widget -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
+    is Layer.Feed -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
+    is Layer.Playlist -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
+    is Layer.Qr -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
+    is Layer.Comments -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
+    is Layer.Captions -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
+    is Layer.Drawing -> copy(id = id, frame = frame, visible = visible, opacity = opacity, locked = locked)
 }

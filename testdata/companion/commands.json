@@ -1,0 +1,15 @@
+[
+  {"type": "micMuted", "muted": true},
+  {"type": "cameraOff", "off": true},
+  {"type": "frontCamera", "front": true},
+  {"type": "zoom", "zoom": 1.5},
+  {"type": "exposure", "ev": -0.5},
+  {"type": "torch", "on": false},
+  {"type": "switchScene", "sceneId": "walk"},
+  {"type": "showLayer", "layerId": "logo", "visible": false},
+  {"type": "unpinComment"},
+  {"type": "bgmVolume", "volume": 0.25},
+  {"type": "react", "kind": "CLAP"},
+  {"type": "record", "on": true},
+  {"type": "endLive"}
+]

@@ -14,12 +14,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * カメラ1台ぶんの絵の受け取り。GL のスレッドだけから使う。
+ * 映像の元（カメラ1台、または外からの映像1つ）の絵の受け取り。GL のスレッドだけから使う。
  *
  * [stop] のあともテクスチャは残る。前後を切り替えて次のカメラが開くまで、最後の画を出し続けるため（F-04）。
  */
 internal class VideoSource(
-    val facing: CameraFacing,
+    /** 外からの映像なら null。 */
+    val facing: CameraFacing?,
     private val gl: GlApi,
     private val glHandler: Handler,
     /** 届いた知らせを数えるだけの、GL とは別のスレッド。 */

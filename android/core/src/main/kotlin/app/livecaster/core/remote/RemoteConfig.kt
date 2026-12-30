@@ -19,6 +19,32 @@ enum class Feature {
     CHAT_MODERATION,
     BROADCAST_API,
     PERSONALIZATION,
+
+    /** H.265 で送る。切ると H.264。 */
+    HEVC,
+    EXTERNAL_CAMERA,
+    SCREEN_SHARE,
+    CAPTIONS,
+
+    /** 別の端末からの操作。 */
+    COMPANION,
+
+    /** 動画の貼付・再生リスト・オープニング。 */
+    PLAYLIST,
+
+    /** GIF・文字の動き・感情の効果。 */
+    MOTION,
+    COMMENT_OVERLAY,
+    NOISE_REDUCTION,
+
+    /** 30秒・60秒の遅延。 */
+    STREAM_DELAY,
+
+    /** 配信中の広告の操作。 */
+    ADS,
+
+    /** ログイン無しで、動画の URL からコメントを読む。 */
+    PUBLIC_CHAT,
 }
 
 @Serializable

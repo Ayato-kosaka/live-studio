@@ -1,6 +1,7 @@
 package app.livecaster.media.audio
 
-import org.junit.Test
+import app.livecaster.core.scene.FeedSource
+import app.livecaster.media.input.FeedAudio
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
@@ -12,6 +13,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Test
 
 class AudioTest {
     private fun sine(frames: Int, hz: Double, level: Float, rate: Int = AudioSpec.SAMPLE_RATE, from: Int = 0) =
@@ -63,6 +65,28 @@ class AudioTest {
         val after = run(mixer, 150, bgm = 0.5f, bgmTarget = 0.5f, duck = true)
         assertTrue(during < before * 0.3, "$before → $during")
         assertTrue(after > before * 0.95, "$before → $after")
+    }
+
+    @Test
+    fun 外からの音は_それぞれの音量で足し_つないだ直後は小さく始まる() {
+        val feeds = mapOf(
+            FeedSource.EXTERNAL_CAMERA to FeedAudio { it.fill(0.4f) },
+            FeedSource.SCREEN to FeedAudio { it.fill(0.2f) },
+        )
+        val mixer = FeedMixer()
+        val out = FloatArray(AudioSpec.BLOCK * 2)
+        val volumes = mapOf(FeedSource.SCREEN to 0.5f)
+        mixer.read(feeds, volumes, out)
+        assertTrue(abs(out.first()) < 0.01f)
+        repeat(3) { mixer.read(feeds, volumes, out) }
+        assertEquals(0.4f + 0.1f, out.last(), 1e-4f)
+        mixer.read(emptyMap(), volumes, out)
+        assertTrue(out.all { it == 0f })
+
+        val block = AudioMixer.Block()
+        block.feed.fill(0.25f)
+        AudioMixer().mix(block, micTarget = 0f, bgmTarget = 0f, duck = false)
+        assertEquals(0.25f, block.out.last() / 32_767f, 1e-3f)
     }
 
     @Test

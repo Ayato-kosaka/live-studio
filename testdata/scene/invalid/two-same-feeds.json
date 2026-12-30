@@ -1,0 +1,4 @@
+{"version": 1, "activeSceneId": "a", "scenes": [{"id": "a", "name": "場面", "layers": [
+  {"type": "feed", "id": "a", "source": "SCREEN"},
+  {"type": "feed", "id": "b", "source": "SCREEN"}
+]}]}

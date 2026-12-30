@@ -55,11 +55,14 @@ data class AppSettings(
     companion object {
         /** YouTube のおすすめの範囲に合わせた、解像度・コマ数ごとの既定。 */
         fun defaultBitrateKbps(resolution: Resolution, fps: Int): Int = when (resolution) {
+            Resolution.P1440 -> if (fps > 30) 18_000 else 12_000
             Resolution.P1080 -> if (fps > 30) 9_000 else 6_000
             Resolution.P720 -> if (fps > 30) 6_000 else 4_000
             Resolution.P480 -> 2_000
         }
 
+        /** 画面で選べる解像度。 */
+        val RESOLUTIONS = listOf(Resolution.P1080, Resolution.P720, Resolution.P480)
         val BITRATES_KBPS = listOf(2_000, 3_000, 4_000, 6_000, 9_000, 12_000)
         val SPLIT_MINUTES = listOf(5, 15, 30, 60)
         val DIM_MINUTES = listOf(0, 1, 3, 10)

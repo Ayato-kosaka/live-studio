@@ -1,6 +1,6 @@
 # 機能と、実装・試験の対応（Android）
 
-仕様3章の F-01〜F-18 を、画面のボタンから本物の処理までコードでたどった結果。機能を足す・動かす変更では、同じ変更でここも直す。2026-12-30 の状態。
+仕様3章の F-01〜F-36 を、画面のボタンから本物の処理までコードでたどった結果。機能を足す・動かす変更では、同じ変更でここも直す。2026-12-30 の状態。
 
 状態は3つだけ。
 
@@ -27,11 +27,31 @@
 | F-11 熱・回線の自動制御 | OW-004 | `live/LiveController`（1秒ごと・開始前の熱も渡す）→ core `DefaultQualityController` → media `DefaultLiveEngine.applyQuality`・media `device/DeviceHealth` | core `DefaultQualityControllerTest`・`ClosedLoopTest`、media `DeviceHealthTest`、app `LiveControllerTest` | 実機待ち（境目の温度は仮の値。A56 の測定で決める） |
 | F-12 録画 | OW-015 | `ui/Panels`・`ui/SettingsScreen` → `live/LiveController` → media `record/` | media `RecorderTest`、app `LiveControllerTest` | 実機待ち（長時間・空き容量） |
 | F-13 使う人に合わせた調整 | オーナー 2026-12-30 | `ui/PrepareScreen`（提案と断り）・`ui/SettingsScreen`（停止・初期化）→ `live/LiveController.learn` → core `profile/` | core `DefaultPersonalizerTest`・`OutcomeRecorderTest`・`FileProfileStoreTest`、app `LiveControllerTest` | 試験済み（提案の当たり外れは、実機の履歴が溜まってから見る） |
-| F-14 記録とまとめ・JSON | OW-006 | `live/LiveController`（1秒ごと）→ core `FileSessionLogs`、`ui/RecapScreen` | core `FileSessionLogTest`、app `StandOnJvmTest`（書き出しに鍵・コメント・名前が無いこと）・`YouTubeWiringTest` | 試験済み（ファイルを渡す画面は実機で見る） |
+| F-14 記録とまとめ・JSON | OW-006 | `live/LiveController`（1秒ごと）→ core `FileSessionLog`、`ui/RecapScreen` | core `FileSessionLogTest`、app `StandOnJvmTest`（書き出しに鍵・コメント・名前が無いこと）・`YouTubeWiringTest` | 試験済み（ファイルを渡す画面は実機で見る） |
 | F-15 要望・更新のお知らせ | OW-016・017 | `ui/SettingsScreen` → `feedback/FeedbackSender`・`remote/RemoteConfigRepository`（設定の丸印は、未読のお知らせか新しい版） | app `RemoteConfigTest`・`ScreensTest` | 実機待ち（受け取り先の URL がまだ無い。無い版は共有の画面を開く） |
 | F-16 遠隔の設定と停止 | OW-022 | `remote/RemoteConfigRepository` → core `remote/`、各画面と `live/LiveController` が `isOn` を見る | core `RemoteConfigReaderTest`、app `RemoteConfigTest`・`LiveControllerTest` | 実機待ち（配る先の URL がまだ無い） |
-| F-17 外部カメラ | OW-011 | — | — | 未実装（仕様で公開後） |
+| F-17 外部カメラ | OW-011 | 型 `Layer.Feed` と、つなぐ口 `LiveEngine.setFeed`（映像と音を配信に混ぜるところまで動く） | media `GeometryTest`・`AudioTest`、core `SceneCodecTest` | 未実装（担当 input） |
 | F-18 AI サムネイル・ショート | OW-018 | — | — | 未実装（仕様で公開後） |
+| F-19 リモコン | PRISM の63機能 | core `companion/` | core `CompanionTest` | 未実装（担当 input） |
+| F-20 画面の配信 | PRISM の63機能 | F-17 と同じ口 | F-17 と同じ | 未実装（担当 input） |
+| F-21 自動字幕 | PRISM の63機能 | `Layer.Captions` と、`OverlayContent.caption` を描くところ | media `OverlayTest` | 未実装（担当 input） |
+| F-22 動画・再生リスト・オープニング | PRISM の63機能 | `Layer.Playlist`・`Opening` | core `SceneCodecTest` | 未実装（担当 media） |
+| F-23 お絵描き | PRISM の63機能 | `Layer.Drawing` | core `SceneCodecTest` | 未実装（担当 media） |
+| F-24 QR | PRISM の63機能 | `Layer.Qr` | core `SceneCodecTest` | 未実装（担当 media） |
+| F-25 動き | PRISM の63機能 | `TextMotion`・`Reaction`・`OptionalLoad` | core `SceneCodecTest`・`OptionalLoadTest` | 未実装（担当 media） |
+| F-26 コメントを重ねる・自動で消す | PRISM の63機能 | `Layer.Comments`・`hideAfterMs` | core `SceneCodecTest` | 未実装（担当 media） |
+| F-27 画質の拡張 | PRISM の63機能 | `Resolution.P1440` と、熱・履歴での下げ方 | core `DefaultQualityControllerTest`・`DefaultPersonalizerTest` | 未実装（担当 media） |
+| F-28 カメラの手動設定 | PRISM の63機能 | `Camera.mirrored`（描くところまで） | core `SceneCodecTest` | 未実装（担当 media） |
+| F-29 音 | PRISM の63機能 | `AudioControls.micGain`・`feedVolume` | media `AudioTest` | 未実装（担当 media） |
+| F-30 遅延 | PRISM の63機能 | — | — | 未実装（担当 media） |
+| F-31 予約と枠の設定 | PRISM の63機能 | core `YouTubeLiveApi`（予約の一覧と開始時刻） | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
+| F-32 広告 | PRISM の63機能 | — | — | 未実装（担当 service） |
+| F-33 管理者・制限・ギフト | PRISM の63機能 | core `YouTubeLiveApi`（追放・時間制限） | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
+| F-34 分析・アカウント・履歴 | PRISM の63機能 | `ui/RecapScreen`（仕様 F-14 の分） | — | 未実装（担当 service） |
+| F-35 ログインなしのコメント | PRISM の63機能 | core `PublicLiveLookup` | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
+| F-36 素材の一覧 | PRISM の63機能 | `store/AssetStore` | — | 未実装（担当 media） |
+
+F-17・F-19〜F-36 の「場所」は、先に置いた型と口。画面からは、まだどれも使えない。PRISM の番号ごとの状態は `prism-coverage.md`。
 
 ## たどって見つけ、直した切れ目
 
@@ -66,5 +86,5 @@
 
 ## 画面から届かないと分かっていること
 
-- 配信キーだけの配信では、コメントを読まない。core には公開の配信のコメントを読む口（`PublicLiveLookup`）があるが、アプリに API キーを持たせるかどうかが決まっていないので、つないでいない
+- 配信キーだけの配信では、コメントを読まない。core には公開の配信のコメントを読む口（`PublicLiveLookup`）がある。API キーをビルドの設定で渡すと決めたので、F-35 でつなぐ
 - 投げ銭の通知に「この段より上だけ」を選ぶ欄が無い（判定は `AlertQueue` にある）。仕様は求めていない

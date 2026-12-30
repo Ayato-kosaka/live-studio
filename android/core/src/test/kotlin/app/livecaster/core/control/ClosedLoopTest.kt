@@ -81,6 +81,7 @@ class ClosedLoopTest {
         var battery = ambientC + 3
         return List(minutes * 6) { i ->
             val load = when (controller.state.resolution) {
+                Resolution.P1440 -> 1.6
                 Resolution.P1080 -> if (controller.state.fps == 30) 1.0 else 0.85
                 Resolution.P720 -> 0.65
                 Resolution.P480 -> 0.4

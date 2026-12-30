@@ -144,6 +144,7 @@ private fun scaleText(scale: Float) = when {
 }
 
 private fun maxKbps(target: QualityTarget) = when (target.resolution) {
+    Resolution.P1440 -> 24_000
     Resolution.P1080 -> 12_000
     Resolution.P720 -> 9_000
     Resolution.P480 -> 4_000
@@ -155,7 +156,7 @@ private fun QualityPanel(model: AppViewModel, settings: AppSettings, onClose: ()
         it.copy(quality = QualityTarget(resolution, fps, AppSettings.defaultBitrateKbps(resolution, fps)))
     }
     BottomPanel("解像度とコマ数", onClose) {
-        Choice(Resolution.entries.reversed(), settings.quality.resolution, { set(it, settings.quality.fps) }, label = ::resolutionText)
+        Choice(AppSettings.RESOLUTIONS, settings.quality.resolution, { set(it, settings.quality.fps) }, label = ::resolutionText)
         Choice(listOf(30, 60), settings.quality.fps, { set(settings.quality.resolution, it) }) { "${it}コマ" }
         Text(
             "熱くなったときや回線が細いときは、この画質から自動で下げて配信を続けます。",

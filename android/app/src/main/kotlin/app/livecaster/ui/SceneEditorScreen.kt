@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.remote.Feature
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
@@ -224,9 +225,18 @@ fun layerName(layer: Layer): String = when (layer) {
     is Layer.PinnedComment -> "固定したコメント"
     is Layer.Alert -> "投げ銭の通知"
     is Layer.Widget -> "ウィジェット"
+    is Layer.Feed -> when (layer.source) {
+        FeedSource.EXTERNAL_CAMERA -> "外部カメラ"
+        FeedSource.SCREEN -> "この端末の画面"
+    }
+    is Layer.Playlist -> "動画"
+    is Layer.Qr -> "QRコード"
+    is Layer.Comments -> "コメント"
+    is Layer.Captions -> "字幕"
+    is Layer.Drawing -> "お絵描き"
 }
 
-private fun layerIcon(layer: Layer): ImageVector = when (layer) {
+fun layerIcon(layer: Layer): ImageVector = when (layer) {
     is Layer.Camera -> AppIcons.Videocam
     is Layer.CameraPip -> AppIcons.PictureInPictureAlt
     is Layer.Image -> AppIcons.Image
@@ -235,6 +245,15 @@ private fun layerIcon(layer: Layer): ImageVector = when (layer) {
     is Layer.PinnedComment -> AppIcons.PushPin
     is Layer.Alert -> AppIcons.Favorite
     is Layer.Widget -> AppIcons.Language
+    is Layer.Feed -> when (layer.source) {
+        FeedSource.EXTERNAL_CAMERA -> AppIcons.Videocam
+        FeedSource.SCREEN -> AppIcons.StayCurrentPortrait
+    }
+    is Layer.Playlist -> AppIcons.MusicNote
+    is Layer.Qr -> AppIcons.Dashboard
+    is Layer.Comments -> AppIcons.Chat
+    is Layer.Captions -> AppIcons.TextFields
+    is Layer.Drawing -> AppIcons.Edit
 }
 
 /** 何も選んでいないとき。足すものと、重なりの順（手前が上）。 */
@@ -364,7 +383,8 @@ private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) 
         is Layer.Alert -> AlertControls(model, layer) { group, change -> edit(group) { change(it as Layer.Alert) } }
         is Layer.PinnedComment -> SwitchRow("名前も出す", layer.showAuthor, { on -> edit { (it as Layer.PinnedComment).copy(showAuthor = on) } }, horizontalPadding = 0.dp)
         is Layer.CameraPip -> LabeledSlider("角の丸み", layer.cornerRadius, { value -> edit("corner") { (it as Layer.CameraPip).copy(cornerRadius = value) } }, onFinished = draft::endGroup)
-        is Layer.Camera, is Layer.Image -> Unit
+        is Layer.Camera, is Layer.Image,
+        is Layer.Feed, is Layer.Playlist, is Layer.Qr, is Layer.Comments, is Layer.Captions, is Layer.Drawing -> Unit
     }
     layer.style?.let { style -> StyleControls(style, onFinished = draft::endGroup) { group, next -> edit(group) { it.withStyle(next) } } }
     if (layer !is Layer.Camera || layer.frame != Frame.FULL) {

@@ -6,9 +6,11 @@ import app.livecaster.core.control.QualityState
 import app.livecaster.core.encoded.EncodedFrameSink
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Scene
+import app.livecaster.media.input.FeedInput
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
@@ -36,6 +38,9 @@ enum class EngineFailure {
     MICROPHONE,
     ENCODER,
     GPU,
+
+    /** 外からの映像（[LiveEngine.setFeed]）が届いていない。カメラの配信は続いている。 */
+    FEED,
 }
 
 sealed interface EngineState {
@@ -130,9 +135,12 @@ data class AudioControls(
     val micGain: Float = 1f,
     /** null なら流さない。 */
     val bgm: BgmSettings? = null,
+    /** 外からの音の音量。書いていないものは 1（元のまま）。 */
+    val feedVolume: Map<FeedSource, Float> = emptyMap(),
 ) {
     init {
         require(micGain in 0f..4f)
+        require(feedVolume.values.all { it in 0f..2f })
     }
 }
 
@@ -165,7 +173,7 @@ fun interface AssetResolver {
  * 実装が守ること:
  * - 画素を CPU に戻さない。文字・画像は、変わったときだけテクスチャを作り直す
  * - 受け手を増やしても符号化は1本。録画の遅れ・失敗は [recording] に出すだけで、配信に影響させない
- * - [setScene]・[setOverlay]・[setEffects]・[setCameraControls]・[setAudioControls]・[applyQuality] は [EngineState.Running] のまま効く。
+ * - [setScene]・[setOverlay]・[setFeed]・[setEffects]・[setCameraControls]・[setAudioControls]・[applyQuality] は [EngineState.Running] のまま効く。
  *   どれも最後に渡した値が正で、準備の前に渡した値も、準備ができたら効く
  * - カメラが取り上げられても符号化を止めない（最後の画を出し続け、[problems] に出す）。背面・消灯でも続ける
  * - `suspend` でない関数は待たない。どのスレッドから呼んでもよい
@@ -212,6 +220,12 @@ interface LiveEngine : AutoCloseable {
     fun setScene(scene: Scene)
 
     fun setOverlay(content: OverlayContent)
+
+    /**
+     * 外から届く映像と音をつなぐ。null で外す。絵を出すのは、場面に同じ種類の [app.livecaster.core.scene.Layer.Feed] があるあいだだけ。
+     * 届かなくなっても配信は続く（[EngineFailure.FEED] を [problems] に出す）。
+     */
+    fun setFeed(source: FeedSource, input: FeedInput?)
 
     fun setEffects(effects: EffectSettings)
 

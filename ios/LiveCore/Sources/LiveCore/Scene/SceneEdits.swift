@@ -172,6 +172,7 @@ extension SceneCollection {
         guard let index = scenes.firstIndex(where: { $0.id == sceneId }), scenes.count > 1 else { return self }
         var next = self
         next.scenes.remove(at: index)
+        if opening?.sceneId == sceneId { next.opening = nil }
         if activeSceneId == sceneId { next.activeSceneId = next.scenes[min(index, next.scenes.count - 1)].id }
         return next
     }
@@ -190,6 +191,7 @@ extension SceneCollection {
             switch layer {
             case .image(let l): [l.assetId]
             case .alert(let l): [l.imageAssetId, l.soundAssetId].compactMap(\.self)
+            case .playlist(let l): l.assetIds
             default: []
             }
         })
@@ -217,20 +219,19 @@ extension Layer {
         case .pinnedComment: 5
         case .alert: 6
         case .widget: 7
+        case .feed: 8
+        case .playlist: 9
+        case .qr: 10
+        case .comments: 11
+        case .captions: 12
+        case .drawing: 13
         }
     }
 
     /// ID だけを替えた写し。
     fileprivate func renamed(_ id: String) -> Layer {
-        switch self {
-        case .camera(var l): l.id = id; return .camera(l)
-        case .cameraPip(var l): l.id = id; return .cameraPip(l)
-        case .image(var l): l.id = id; return .image(l)
-        case .text(var l): l.id = id; return .text(l)
-        case .clock(var l): l.id = id; return .clock(l)
-        case .pinnedComment(var l): l.id = id; return .pinnedComment(l)
-        case .alert(var l): l.id = id; return .alert(l)
-        case .widget(var l): l.id = id; return .widget(l)
-        }
+        var copy = self
+        copy.edit { $0.id = id }
+        return copy
     }
 }

@@ -32,6 +32,7 @@ Android（Kotlin）と iOS（Swift）が**同じファイル**を読む。片方
 | `scene/valid/` | 保存した場面そのもの | 読めること。書き出して読み直しても同じになること |
 | `scene/invalid/` | 読んではいけない場面 | 失敗すること。失敗の文に URL が入らないこと |
 | `profile/` | `profile`・`context` と、最初の画質の `expect` | 提案を作って比べる |
+| `companion/` | リモコンの頼みの全種類 `commands.json` と、様子 `status.json` | 読んで書き出し、元と同じ JSON になること |
 | `metrics/` | `header`・`records` と、まとめの `expect` | 順に数えて、まとめを比べる |
 | `remote/` | 届いた設定 `remote`（無ければ、届かなかった）・端末 `context` と、読んだ結果の `expect` | 設定を文字のまま読ませて比べる |
 | `load/` | コメントの負荷の形 | 下の決まりで発生させる |

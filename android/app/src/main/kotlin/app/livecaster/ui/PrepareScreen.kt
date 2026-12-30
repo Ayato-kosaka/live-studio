@@ -191,6 +191,7 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
                 EngineFailure.MICROPHONE -> "マイクを使えません。ほかのアプリを閉じてください。"
                 EngineFailure.PERMISSION -> "カメラとマイクを許可してください。"
                 EngineFailure.ENCODER, EngineFailure.GPU -> "映像を作れません。解像度を下げてください。"
+                EngineFailure.FEED -> "外からの映像が届いていません。"
             },
             tone = NoticeTone.DANGER,
             action = "もう一度",

@@ -32,6 +32,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import app.livecaster.core.control.QualityLimit
 import app.livecaster.device.DeviceState
 import app.livecaster.live.LiveStatus
+import app.livecaster.media.EngineFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.icons.AppIcons
 
@@ -91,7 +92,7 @@ fun DimScreen(model: AppViewModel, status: LiveStatus, device: DeviceState, onWa
             }
             val lines = listOfNotNull(
                 if (connected) null else "つなぎ直しています",
-                if (status.problems.isEmpty()) null else "カメラかマイクが止まっています",
+                if ((status.problems - EngineFailure.FEED).isEmpty()) null else "カメラかマイクが止まっています",
                 if (status.quality?.limits?.contains(QualityLimit.THERMAL) == true) "本体が熱くなっています" else null,
             )
             lines.forEach { Text(it, style = MaterialTheme.typography.titleMedium, color = Palette.Warning) }

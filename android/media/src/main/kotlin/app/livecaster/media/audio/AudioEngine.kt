@@ -6,11 +6,13 @@ import android.os.SystemClock
 import android.util.Log
 import app.livecaster.core.encoded.AudioFormat
 import app.livecaster.core.encoded.EncodedFrame
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.media.AudioControls
 import app.livecaster.media.BgmSettings
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.engine.Backoff
 import app.livecaster.media.engine.PtsGate
+import app.livecaster.media.input.FeedAudio
 import app.livecaster.media.input.MicSource
 import java.io.File
 import java.io.IOException
@@ -48,6 +50,9 @@ internal class AudioEngine(
     var controls = AudioControls()
 
     @Volatile
+    var feeds = emptyMap<FeedSource, FeedAudio>()
+
+    @Volatile
     var micPeak = 0f
         private set
 
@@ -66,6 +71,7 @@ internal class AudioEngine(
     // ここから下は音のスレッドだけで触る。
     private val block = AudioMixer.Block()
     private val mixer = AudioMixer()
+    private val feedMixer = FeedMixer()
     private val pcm = ShortArray(AudioSpec.BLOCK)
     private val silence = ShortArray(AudioSpec.BLOCK * 2)
     private val clock = AudioPtsClock()
@@ -109,6 +115,7 @@ internal class AudioEngine(
         val player = bgm
         if (live && player != null) player.read(block.bgm) else block.bgm.fill(0f)
         if (live) alerts.read(block.alert) else block.alert.fill(0f)
+        feedMixer.read(feeds, now.feedVolume, block.feed)
         mixer.mix(
             block,
             micTarget = if (now.micMuted) 0f else now.micGain,

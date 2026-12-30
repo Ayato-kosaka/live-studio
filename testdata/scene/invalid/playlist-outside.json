@@ -1,0 +1,3 @@
+{"version": 1, "activeSceneId": "a", "scenes": [{"id": "a", "name": "場面", "layers": [
+  {"type": "playlist", "id": "a", "assetIds": ["../secret.mp4"]}
+]}]}

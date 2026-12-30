@@ -1,0 +1,4 @@
+{"version": 1, "activeSceneId": "a", "scenes": [{"id": "a", "name": "場面", "layers": [
+  {"type": "playlist", "id": "a", "assetIds": ["a.mp4"]},
+  {"type": "playlist", "id": "b", "assetIds": ["b.mp4"]}
+]}]}

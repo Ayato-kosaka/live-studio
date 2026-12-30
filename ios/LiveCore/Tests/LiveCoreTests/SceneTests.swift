@@ -40,9 +40,15 @@ struct SceneTests {
             case .pinnedComment: 5
             case .alert: 6
             case .widget: 7
+            case .feed: 8
+            case .playlist: 9
+            case .qr: 10
+            case .comments: 11
+            case .captions: 12
+            case .drawing: 13
             }
         }
-        #expect(Set(kinds) == Set(0...7))
+        #expect(Set(kinds) == Set(0...13))
     }
 
     @Test func 壊れた場面は断り_失敗の文にURLを出さない() throws {
@@ -189,6 +195,10 @@ struct SceneTests {
         #expect(two.removingScene("s2").activeSceneId == "s")
         #expect(two.removingScene("s").activeSceneId == "s2")
         #expect(one.removingScene("s") == one, "最後の1つは消さない")
+        var withOpening = two
+        withOpening.opening = Opening(sceneId: "s2")
+        #expect(withOpening.removingScene("s2").opening == nil, "オープニングに使っていた場面を消したら、オープニングも外す")
+        #expect(withOpening.removingScene("s").opening?.sceneId == "s2")
         #expect(throws: SceneFormatError.self) { try two.duplicatingScene("s", newId: "s2", newName: "重なる") }
         let renamed = try two.updatingScene("s") { $0.name = "夜" }
         #expect(renamed.scenes.first?.name == "夜")
@@ -198,6 +208,8 @@ struct SceneTests {
         let alert = Layer.alert(.init(id: "a", frame: .full, imageAssetId: "pig.png", soundAssetId: "coin.ogg"))
         let collection = SceneCollection(activeSceneId: "s", scenes: [try scene.addingLayer(alert)])
         #expect(collection.usedAssetIds == ["a.png", "pig.png", "coin.ogg"])
+        let videos = try scene.addingLayer(.playlist(.init(id: "v", assetIds: ["a.mp4", "b.mp4"])))
+        #expect(SceneCollection(activeSceneId: "s", scenes: [videos]).usedAssetIds.isSuperset(of: ["a.mp4", "b.mp4"]), "流す動画を、使っていない素材として消さない")
     }
 
     // ---- 保存 ----

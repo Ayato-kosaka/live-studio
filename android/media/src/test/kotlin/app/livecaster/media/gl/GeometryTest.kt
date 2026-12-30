@@ -39,6 +39,16 @@ class GeometryTest {
     }
 
     @Test
+    fun 外の映像は縦横比を保って収め_中心と回転を変えない() {
+        // 1080×1920 の画面いっぱいに横長（16:9）の映像。上下が空く。
+        val fitted = ContentRect.fittedFrame(1_920, 1_080, Frame(0f, 0f, 1f, 1f, 30f), 1_080, 1_920)
+        assertEquals(1f, fitted.width)
+        assertEquals(1_080f * 9 / 16 / 1_920, fitted.height, 1e-5f)
+        assertEquals(0.5f, fitted.y + fitted.height / 2, 1e-5f)
+        assertEquals(30f, fitted.rotationDeg)
+    }
+
+    @Test
     fun 向きは画面だけが回っても配信の途中で変わらない() {
         assertEquals(0, OutputRotation.resolve(landscape = false, naturalLandscape = false, displayRotation = 0, previous = null))
         assertEquals(270, OutputRotation.resolve(landscape = true, naturalLandscape = false, displayRotation = 270, previous = 90))

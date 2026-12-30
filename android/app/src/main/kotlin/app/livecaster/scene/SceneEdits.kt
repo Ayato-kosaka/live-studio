@@ -54,6 +54,12 @@ fun Layer.withFrame(frame: Frame): Layer = when (this) {
     is Layer.PinnedComment -> copy(frame = frame)
     is Layer.Alert -> copy(frame = frame)
     is Layer.Widget -> copy(frame = frame)
+    is Layer.Feed -> copy(frame = frame)
+    is Layer.Playlist -> copy(frame = frame)
+    is Layer.Qr -> copy(frame = frame)
+    is Layer.Comments -> copy(frame = frame)
+    is Layer.Captions -> copy(frame = frame)
+    is Layer.Drawing -> copy(frame = frame)
 }
 
 val Layer.style: TextStyle?
@@ -62,6 +68,8 @@ val Layer.style: TextStyle?
         is Layer.Clock -> style
         is Layer.PinnedComment -> style
         is Layer.Alert -> style
+        is Layer.Comments -> style
+        is Layer.Captions -> style
         else -> null
     }
 
@@ -70,6 +78,8 @@ fun Layer.withStyle(style: TextStyle): Layer = when (this) {
     is Layer.Clock -> copy(style = style)
     is Layer.PinnedComment -> copy(style = style)
     is Layer.Alert -> copy(style = style)
+    is Layer.Comments -> copy(style = style)
+    is Layer.Captions -> copy(style = style)
     else -> this
 }
 

@@ -288,6 +288,7 @@ struct ControlTests {
         var battery = ambientC + 3
         return (0..<minutes * 6).map { i in
             let load = switch controller.state.resolution {
+            case .p1440: 1.6
             case .p1080: controller.state.fps == 30 ? 1.0 : 0.85
             case .p720: 0.65
             case .p480: 0.4
