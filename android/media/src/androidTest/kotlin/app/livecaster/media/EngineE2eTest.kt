@@ -123,6 +123,19 @@ class EngineE2eTest {
         }
     }
 
+    private suspend fun countChanges(durationMs: Long, read: () -> Boolean): Int {
+        val until = System.nanoTime() + durationMs * 1_000_000
+        var last = read()
+        var changes = 0
+        while (System.nanoTime() < until) {
+            delay(20)
+            val now = read()
+            if (now != last) changes++
+            last = now
+        }
+        return changes
+    }
+
     /** 符号化で少しずれる。白・黒はどの色にも似ていないとみなせる幅にする。 */
     private fun near(expected: Int, actual: Int) = listOf(
         abs(Color.red(expected) - Color.red(actual)),
@@ -208,7 +221,9 @@ class EngineE2eTest {
         assertColor(Color.GREEN, picture.at(0.5f, 0.95f), "後ろのカメラの地")
         assertColor(Color.BLUE, picture.at(0.82f, 0.9f), "小窓は前のカメラ")
         val textRow = (0 until picture.width / 2).map { picture.getPixel(it, (picture.height * 0.3f).toInt()) }
-        assertTrue("文字の下地", textRow.any { Color.red(it) > 190 && Color.blue(it) > 190 && Color.green(it) < 90 })
+        if (textRow.none { Color.red(it) > 190 && Color.blue(it) > 190 && Color.green(it) < 90 }) {
+            throw AssertionError("文字の下地が無い。録画の1コマは ${savePicture(picture, "文字の下地")}")
+        }
     }
 
     /** 自分の送り出しを外部カメラの代わりに受け、端末の復号器で戻した絵が場面に映ること。 */
@@ -438,7 +453,9 @@ class EngineE2eTest {
             screen.waitFor("透明なところ", 0.75f, 0.75f, Color.GREEN)
             // 200画素の箱が、400画素のページのちょうど半分。端末の画面の細かさで拡大されると、はみ出してくる。
             screen.assertColor(Color.GREEN, 0.53f, 0.75f, "箱の右どなり")
-            screen.waitFor("動き", 0.25f, 0.75f, Color.MAGENTA)
+            // 0.5秒ごとに1回だけ描き直すページ。通知が消えた最後の1コマのような、続きの無い変化も落とさない。
+            val changes = countChanges(5_000L * pace) { near(Color.MAGENTA, checkNotNull(screen.picture).at(0.25f, 0.75f)) }
+            assertTrue("5秒で10回変わるはずが $changes 回", changes >= 8)
 
             created.applyQuality(quality.copy(widgetFps = 0))
             delay(1_000)
