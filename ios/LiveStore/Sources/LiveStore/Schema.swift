@@ -49,7 +49,7 @@ struct DatabaseFile: Sendable {
     /// 退避した、読めないファイル。最新の1つだけを持つ。
     var setAside: URL { url.appendingPathExtension("unreadable") }
 
-    func markBroken() { FileManager.default.createFile(atPath: brokenMark.path, contents: nil) }
+    func markBroken() { _ = FileManager.default.createFile(atPath: brokenMark.path, contents: nil) }
 
     /// 開く。壊れていれば退避して作り直す。`isNew` は、いま作ったばかりのとき true。
     func open() -> (database: Database?, condition: StoreCondition, isNew: Bool) {

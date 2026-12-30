@@ -24,7 +24,10 @@ class LiveCase: XCTestCase {
         app.launch()
         // 規約への同意。置き場を引き継いだときは出ない。
         let agree = app.buttons["同意して始める"]
-        if agree.waitForExistence(timeout: 10) { agree.tap() }
+        if agree.waitForExistence(timeout: 10) {
+            shoot("最初-同意")
+            agree.tap()
+        }
         // カメラとマイクの許可。2度目からは出ない。
         let ask = app.buttons["許可する"]
         if ask.waitForExistence(timeout: 10) {

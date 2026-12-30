@@ -183,8 +183,8 @@ public struct SupportLedger: Sendable {
 
     /// 開き直したコメントの窓口に、もう受け取った分として渡す。
     public var earlier: EarlierSupport {
-        let rows = order.compactMap { rows[$0] }
-        return EarlierSupport(events: rows.map(\.event), removedIds: Set(rows.filter { $0.removedAtMs != nil }.map(\.id)))
+        let kept = order.compactMap { rows[$0] }
+        return EarlierSupport(events: kept.map(\.event), removedIds: Set(kept.filter { $0.removedAtMs != nil }.map(\.id)))
     }
 
     /// まだ鳴らしていないもののうち、`sinceMs` 以降に送られた分。
