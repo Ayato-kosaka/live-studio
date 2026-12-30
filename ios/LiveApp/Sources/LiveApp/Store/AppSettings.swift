@@ -80,6 +80,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// 操作が無いまま、この分数が過ぎたら省電力表示にする。0 なら自動では切り替えない。
     public var dimAfterMinutes = 0
     public var readNotices: Set<String> = []
+    /// 外部カメラ（F-17）を待ち受ける。
+    public var externalCamera = false
 
     public static let defaultStandbyText = "しばらくお待ちください"
 
@@ -109,6 +111,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         commentScale = try c.value(.commentScale, or: 1)
         dimAfterMinutes = max(try c.value(.dimAfterMinutes, or: 0), 0)
         readNotices = try c.value(.readNotices, or: [])
+        externalCamera = try c.value(.externalCamera, or: false)
     }
 
     /// YouTube のおすすめの範囲に合わせた、解像度・コマ数ごとの既定。
@@ -119,6 +122,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case .p720: fps > 30 ? 6_000 : 4_000
         case .p480: 2_000
         }
+    }
+
+    /// 解像度に見合わない組は、縮めた画質よりも荒れるので出さない。
+    public static func bitrateChoices(for target: QualityTarget) -> [Int] {
+        let limit = switch target.resolution {
+        case .p1440: 24_000
+        case .p1080: 12_000
+        case .p720: 9_000
+        case .p480: 4_000
+        }
+        return bitratesKbps.filter { $0 <= limit }
     }
 
     public static let bitratesKbps = [2_000, 3_000, 4_000, 6_000, 9_000, 12_000, 18_000]

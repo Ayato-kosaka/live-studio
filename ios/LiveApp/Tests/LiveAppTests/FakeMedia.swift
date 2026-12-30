@@ -19,6 +19,7 @@ final class FakeEngine: LiveEngine {
         var captions = false
         var pictures: [String: LayerPicture] = [:]
         var sinks: [any EncodedFrameSink & AnyObject] = []
+        var externalKey: Secret?
         var recordingConfig: RecordingConfig?
         var prepared: [EngineConfig] = []
 
@@ -108,7 +109,7 @@ final class FakeEngine: LiveEngine {
     func setCameraControls(_ controls: CameraControls) { told.withLock { $0.camera = controls } }
     func setAudioControls(_ controls: AudioControls) { told.withLock { $0.audio = controls } }
     func setCaptions(_ on: Bool) { told.withLock { $0.captions = on } }
-    func setExternalCamera(_ passphrase: Secret?) {}
+    func setExternalCamera(_ passphrase: Secret?) { told.withLock { $0.externalKey = passphrase } }
     func applyQuality(_ quality: QualityState) { told.withLock { $0.quality = quality } }
     func requestKeyFrame() {}
 

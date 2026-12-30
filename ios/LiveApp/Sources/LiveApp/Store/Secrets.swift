@@ -17,6 +17,7 @@ public protocol SecretVault: Sendable {
 /// 配信キーの置き場。画面は `hasKey` だけを見て、中身は出さない。
 public final class StreamKeyStore: Sendable {
     private static let name = "stream-key"
+    private static let externalCameraName = "external-camera-key"
 
     private let vault: any SecretVault
     private let saved: StateSource<Bool>
@@ -42,6 +43,21 @@ public final class StreamKeyStore: Sendable {
     public func clear() {
         vault.delete(Self.name)
         saved.send(false)
+    }
+
+    /// 外部カメラに入れてもらう合言葉。無ければ作って残す（入れ直させないため、変えるまで同じものを使う）。
+    public func externalCameraKey() -> Secret {
+        if let saved = vault.read(Self.externalCameraName) { return Secret(String(decoding: saved, as: UTF8.self)) }
+        return renewExternalCameraKey()
+    }
+
+    @discardableResult
+    public func renewExternalCameraKey() -> Secret {
+        // 手で打てる長さで、読み違えやすい字（0・O・1・l など）を除く。
+        let letters = Array("23456789abcdefghjkmnpqrstuvwxyz")
+        let key = String((0..<10).map { _ in letters.randomElement()! })
+        _ = vault.write(Data(key.utf8), name: Self.externalCameraName)
+        return Secret(key)
     }
 
     /// 貼り付けたときに混ざる空白と改行を落とす。使えない形なら nil。

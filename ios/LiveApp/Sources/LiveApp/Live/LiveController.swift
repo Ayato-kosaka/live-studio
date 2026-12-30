@@ -76,6 +76,7 @@ public actor LiveController {
     private let fixedRemote: StateSource<RemoteConfig>
     private let current = StateSource(LiveStatus())
     private let suggested = StateSource<StartSuggestion?>(nil)
+    private let picture = StateSource(PictureInput())
     let spam = SpamWatch()
     let alerts: AlertQueue
 
@@ -86,6 +87,9 @@ public actor LiveController {
 
     /// 次の配信の初期値。画面は、利用者の設定から変えた理由だけを短く知らせる。
     public nonisolated var suggestion: StateValue<StartSuggestion?> { suggested.state }
+
+    /// 画面の側が描いて映像に渡すもの（QR・重ねるコメント・お絵描き・ウィジェット）の元。
+    public nonisolated var pictured: StateValue<PictureInput> { picture.state }
 
     /// 迷惑かもしれないコメント（F-10）。選ぶだけで、消すのは配信者。
     public nonisolated var suspects: StateValue<[SpamSuspect]> { spam.suspects }
@@ -156,6 +160,7 @@ public actor LiveController {
             follow([scenes.collection.changes, remote.changes, status.changes], { $0.shownScene() }) { me, scene in
                 guard let scene else { return }
                 engine.setScene(scene)
+                me.picture.send(PictureInput(scene: scene, comments: me.picture.value.comments))
                 engine.setCaptions(engine.capabilities.captions && scene.layers.contains {
                     if case .captions(let layer) = $0 { layer.visible } else { false }
                 })
@@ -172,6 +177,9 @@ public actor LiveController {
                 let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 engine.setStandby(.message(text.isEmpty ? AppSettings.defaultStandbyText : text))
             },
+            follow([settings.state.changes, remote.changes], { me in
+                me.settings.value.externalCamera && me.remote.value.isOn(.externalCamera) ? me.keys.externalCameraKey() : nil
+            }) { engine.setExternalCamera($1) },
             follow([settings.state.changes, device.state.changes], {
                 $0.settings.value.muteDuringCalls && $0.device.state.value.inCall
             }) { me, muted in me.update { $0.mutedByCall = muted } },
@@ -866,6 +874,7 @@ public actor LiveController {
         parts.engine.setOverlay(OverlayContent(
             pinnedComment: chat.pinned.value, alert: alerts.current.value, comments: comments, reaction: reaction
         ))
+        picture.send(PictureInput(scene: picture.value.scene, comments: comments))
         overlayWake?.cancel()
         overlayWake = nextMs.map { at in
             spawn { [self] in

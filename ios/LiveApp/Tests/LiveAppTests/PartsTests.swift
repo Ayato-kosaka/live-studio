@@ -199,6 +199,19 @@ struct SceneTests {
         #expect(turned.active(for: .portrait).activeSceneId == "p")
     }
 
+    @Test func touchPicksTheFrontmostLayerEvenWhenTilted() throws {
+        let tall = Frame(x: 0.4, y: 0.1, width: 0.2, height: 0.8, rotationDeg: 90)
+        let scene = try Scene(id: "s", name: "場面", orientation: .landscape)
+            .addingLayer(.text(Layer.Text(id: "a", frame: .full, text: "下")))
+            .addingLayer(.text(Layer.Text(id: "b", frame: tall, text: "上")))
+        let aspect: Float = 16 / 9
+        #expect(scene.layerId(atX: 0.5, y: 0.5, aspect: aspect) == "b")
+        #expect(scene.layerId(atX: 0.32, y: 0.5, aspect: aspect) == "b", "横倒しなので、左右に長い")
+        #expect(scene.layerId(atX: 0.5, y: 0.15, aspect: aspect) == "a")
+        #expect(Scene(id: "s", name: "場面").layerId(atX: 0.5, y: 0.5, aspect: aspect) == (Scene.defaultLayers[0].locked ? nil : "camera"))
+        #expect(abs(tall.placed(column: 2, row: 0).x - 0.76) < 0.001)
+    }
+
     @Test func snapsToStraightAngles() {
         #expect(Frame(x: 0, y: 0, width: 1, height: 1, rotationDeg: 88).snapped.rotationDeg == 90)
         #expect(Frame(x: 0, y: 0, width: 1, height: 1, rotationDeg: 358).snapped.rotationDeg == 0)

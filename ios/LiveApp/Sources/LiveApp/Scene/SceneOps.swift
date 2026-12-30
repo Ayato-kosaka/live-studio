@@ -59,6 +59,31 @@ extension Scene {
     }
 }
 
+extension Scene {
+    /// (`x`, `y`) にあるいちばん手前のもの。全面に敷いて固定したカメラと、固定したお絵描きは選ばない。`aspect` は幅÷高さ。
+    public func layerId(atX x: Float, y: Float, aspect: Float) -> String? {
+        // 細いものでも指で触れるように、最小の幅を持たせる。
+        let touch: Float = 0.03
+        return layers.last { layer in
+            guard layer.visible else { return false }
+            if layer.locked {
+                switch layer {
+                case .camera, .drawing: return false
+                default: break
+                }
+            }
+            let frame = layer.frame
+            // 傾きは画面の上の長さで戻す（割合のままだと縦横で縮尺が違う）。
+            let dx = (x - (frame.x + frame.width / 2)) * aspect
+            let dy = y - (frame.y + frame.height / 2)
+            let angle = -frame.rotationDeg * .pi / 180
+            let across = dx * cos(angle) - dy * sin(angle)
+            let down = dx * sin(angle) + dy * cos(angle)
+            return abs(across) <= max(frame.width * aspect / 2, touch) && abs(down) <= max(frame.height / 2, touch)
+        }?.id
+    }
+}
+
 extension Layer {
     public var style: TextStyle? {
         get {
@@ -92,7 +117,7 @@ extension Layer {
         case .camera: "カメラ"
         case .cameraPip: "もう1つのカメラ"
         case .image: "画像"
-        case .text(let layer): layer.text.isEmpty ? "文字" : String(layer.text.prefix(20))
+        case .text(let layer): layer.text.allSatisfy(\.isWhitespace) ? "文字" : layer.text.replacingOccurrences(of: "\n", with: " ")
         case .clock: "時計"
         case .pinnedComment: "固定したコメント"
         case .alert: "投げ銭の通知"
@@ -100,14 +125,25 @@ extension Layer {
         case .feed(let layer): layer.source == .externalCamera ? "外部カメラ" : "この端末の画面"
         case .playlist: "動画"
         case .qr: "QR コード"
-        case .comments: "コメントの一覧"
+        case .comments: "コメント"
         case .captions: "字幕"
         case .drawing: "お絵描き"
         }
     }
 }
 
+/// 映像の端から離して置く幅。
+private let edge: Float = 0.04
+
 extension Frame {
+    /// 9か所のどれかに置く。`column`・`row` は 0・1・2（左・中・右、上・中・下）。
+    public func placed(column: Int, row: Int) -> Frame {
+        var frame = self
+        frame.x = [edge, 0.5 - width / 2, 1 - width - edge][column]
+        frame.y = [edge, 0.5 - height / 2, 1 - height - edge][row]
+        return frame
+    }
+
     /// まっすぐ（0・90・180・270度）の近くに来たら吸い付ける。
     public var snapped: Frame {
         let nearest = (rotationDeg / 90).rounded() * 90
