@@ -1,0 +1,96 @@
+// Metal のシェーダーを CPU で動かすための、使っている分だけの置き換え。型の混ぜ方は Metal と同じく厳しくする。
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+#define vertex
+#define fragment
+#define constant
+
+namespace metal {
+typedef unsigned int uint;
+
+struct float2 {
+    float x, y;
+    float2() = default;
+    float2(float x, float y) : x(x), y(y) {}
+};
+
+struct float3 {
+    union {
+        struct { float x, y, z; };
+        struct { float r, g, b; };
+        float2 xy;
+        float2 rg;
+    };
+    float3() = default;
+    float3(float x, float y, float z) : x(x), y(y), z(z) {}
+};
+
+struct float4 {
+    union {
+        struct { float x, y, z, w; };
+        struct { float r, g, b, a; };
+        struct { float2 xy; float2 zw; };
+        float3 xyz;
+        float3 rgb;
+        float2 rg;
+    };
+    float4() = default;
+    float4(float x, float y, float z, float w) : x(x), y(y), z(z), w(w) {}
+    float4(float3 v, float w) : x(v.x), y(v.y), z(v.z), w(w) {}
+};
+
+#define EACH2(op) \
+    inline float2 operator op(float2 a, float2 b) { return {a.x op b.x, a.y op b.y}; } \
+    inline float2 operator op(float2 a, float b) { return {a.x op b, a.y op b}; } \
+    inline float2 operator op(float a, float2 b) { return {a op b.x, a op b.y}; }
+#define EACH3(op) \
+    inline float3 operator op(float3 a, float3 b) { return {a.x op b.x, a.y op b.y, a.z op b.z}; } \
+    inline float3 operator op(float3 a, float b) { return {a.x op b, a.y op b, a.z op b}; } \
+    inline float3 operator op(float a, float3 b) { return {a op b.x, a op b.y, a op b.z}; }
+EACH2(+) EACH2(-) EACH2(*) EACH2(/)
+EACH3(+) EACH3(-) EACH3(*) EACH3(/)
+inline float4 operator*(float4 a, float b) { return {a.x * b, a.y * b, a.z * b, a.w * b}; }
+inline float3 &operator+=(float3 &a, float3 b) { return a = a + b; }
+
+inline float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
+inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float dot(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+inline float exp(float v) { return std::exp(v); }
+inline float min(float a, float b) { return std::min(a, b); }
+inline float max(float a, float b) { return std::max(a, b); }
+inline float2 max(float2 a, float b) { return {std::max(a.x, b), std::max(a.y, b)}; }
+inline float2 abs(float2 a) { return {std::fabs(a.x), std::fabs(a.y)}; }
+inline float length(float2 a) { return std::sqrt(dot(a, a)); }
+inline float clamp(float v, float low, float high) { return std::min(std::max(v, low), high); }
+inline float3 clamp(float3 v, float low, float high) { return {clamp(v.x, low, high), clamp(v.y, low, high), clamp(v.z, low, high)}; }
+inline float3 mix(float3 a, float3 b, float t) { return a + (b - a) * t; }
+
+enum class filter { linear };
+enum class address { clamp_to_edge };
+
+struct sampler {
+    constexpr sampler(filter, address) {}
+};
+
+template <typename T> struct texture2d {
+    const float *pixels = nullptr;
+    int width = 0, height = 0;
+
+    float4 at(int x, int y) const {
+        const float *p = pixels + 4 * (std::clamp(y, 0, height - 1) * width + std::clamp(x, 0, width - 1));
+        return {p[0], p[1], p[2], p[3]};
+    }
+
+    float4 sample(sampler, float2 uv) const {
+        float x = uv.x * width - 0.5f, y = uv.y * height - 0.5f;
+        int x0 = int(std::floor(x)), y0 = int(std::floor(y));
+        float fx = x - x0, fy = y - y0;
+        float4 a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+        auto blend = [&](float a, float b, float c, float d) { return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy; };
+        return {blend(a.x, b.x, c.x, d.x), blend(a.y, b.y, c.y, d.y), blend(a.z, b.z, c.z, d.z), blend(a.w, b.w, c.w, d.w)};
+    }
+};
+}  // namespace metal

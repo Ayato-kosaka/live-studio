@@ -17,12 +17,16 @@ let package = Package(
     ],
     targets: [
         .target(name: "LiveMediaCore", dependencies: ["LiveCore", "LiveStream"]),
-        .target(name: "LiveMedia", dependencies: ["LiveMediaCore", "LiveCore", "LiveStream"]),
+        .target(name: "LiveMedia", dependencies: ["LiveMediaCore", "LiveCore", "LiveStream"], resources: [.process("Shaders")]),
         .testTarget(name: "LiveMediaCoreTests", dependencies: [
             "LiveMediaCore", "LiveCore", "LiveStream",
             .product(name: "LiveCoreTesting", package: "LiveCore"),
             .product(name: "LiveStreamTesting", package: "LiveStream"),
         ]),
+        // Compose.metal をそのまま CPU で動かして、合成の計算を試験する。
+        .target(name: "ShaderHarness", path: "Tests/ShaderHarness", exclude: ["shim"], cxxSettings: [.headerSearchPath("shim")]),
+        .testTarget(name: "ShaderTests", dependencies: ["ShaderHarness", "LiveMediaCore", "LiveCore"]),
     ],
-    swiftLanguageModes: [.v6]
+    swiftLanguageModes: [.v6],
+    cxxLanguageStandard: .cxx17
 )
