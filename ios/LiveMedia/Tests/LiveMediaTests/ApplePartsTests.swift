@@ -86,6 +86,19 @@ struct ApplePartsTests {
         }
     }
 
+    /// 映像を作り直すと、GPU が描いている途中で描画が消える。最後の1枚は、そのあとに片づく。
+    @Test func theRendererCanGoAwayWhileDrawing() async throws {
+        let (width, height) = (360, 640)
+        let source = try camera(640, 360) { _, _ in 120 }
+        let shape = SourceShape(width: 640, height: 360, rotationDeg: 90)
+        for _ in 0..<30 {
+            let image = try await render(MetalRenderer(), RenderJob(
+                items: [item(source, shape, .full, width, height)], color: nil, width: width, height: height
+            ))
+            #expect(image.width == width)
+        }
+    }
+
     /// 合成した絵を符号化し、復号して、元の明るさに戻る。
     @Test(arguments: [VideoCodec.h264, .hevc])
     func encodesAndDecodes(_ codec: VideoCodec) async throws {

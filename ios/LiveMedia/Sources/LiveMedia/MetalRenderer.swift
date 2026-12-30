@@ -29,9 +29,15 @@ final class MetalRenderer: VideoRenderer, @unchecked Sendable {
     }
 
     /// GPU が読み終わるまで、持ち主を預かる。
+    ///
+    /// 絵の持ち主は、放されるときに `cache` を触る。映像を作り直すと描画が先に消えるので、最後の1枚まで `cache` も預かる。
     private final class Held: @unchecked Sendable {
-        let owners: [AnyObject]
-        init(_ owners: [AnyObject]) { self.owners = owners }
+        private var owners: [AnyObject]
+        private let cache: CVMetalTextureCache
+
+        init(_ owners: [AnyObject], _ cache: CVMetalTextureCache) { (self.owners, self.cache) = (owners, cache) }
+
+        deinit { withExtendedLifetime(cache) { owners = [] } }
     }
 
     private struct Kit {
@@ -92,7 +98,7 @@ final class MetalRenderer: VideoRenderer, @unchecked Sendable {
             return done(.failed)
         }
         let image = PixelImage(target)
-        let held = Held(owners)
+        let held = Held(owners, kit.cache)
         commands.addCompletedHandler { buffer in
             withExtendedLifetime(held) {}
             if buffer.status == .completed {
