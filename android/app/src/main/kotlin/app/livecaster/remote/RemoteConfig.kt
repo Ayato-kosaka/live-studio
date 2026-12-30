@@ -79,7 +79,8 @@ data class RemoteConfig(
                 }
                 RemoteConfig()
             }
-            return content.copy(decision = decision)
+            // 同じ印のお知らせが2つあると、一覧の画面を開いただけでアプリが落ちる。
+            return content.copy(notices = content.notices.distinctBy { it.id }, decision = decision)
         }
 
         val BUILT_IN_PRESETS = EffectPresets.all.map { EffectPreset(it.label, it.settings.copy(preset = it.label)) }

@@ -44,11 +44,16 @@ class SceneDraft {
 
     /**
      * 変える。[group] が前と同じなら、続きの操作（指で動かしている途中など）として、1回の「元に戻す」にまとめる。
+     * 場面の決まりに合わない変え方なら、元のままにして false（配信中に、編集の画面から落とさない）。
      */
-    fun change(group: String? = null, transform: (Scene) -> Scene) {
-        val before = scene ?: return
-        val after = transform(before)
-        if (after == before) return
+    fun change(group: String? = null, transform: (Scene) -> Scene): Boolean {
+        val before = scene ?: return false
+        val after = try {
+            transform(before)
+        } catch (_: SceneFormatException) {
+            return false
+        }
+        if (after == before) return true
         if (group == null || group != lastGroup) {
             undo.addLast(before)
             if (undo.size > MAX_UNDO) undo.removeFirst()
@@ -57,6 +62,7 @@ class SceneDraft {
         lastGroup = group
         scene = after
         if (after.layers.none { it.id == selectedId }) selectedId = null
+        return true
     }
 
     /** 指を離した。次の操作は別の「元に戻す」になる。 */
@@ -73,11 +79,7 @@ class SceneDraft {
 
     /** 置ける数を超えるなど、場面の決まりに合わなければ false。 */
     fun add(layer: Layer): Boolean {
-        try {
-            change { it.addLayer(layer) }
-        } catch (_: SceneFormatException) {
-            return false
-        }
+        if (!change { it.addLayer(layer) }) return false
         select(layer.id)
         return true
     }

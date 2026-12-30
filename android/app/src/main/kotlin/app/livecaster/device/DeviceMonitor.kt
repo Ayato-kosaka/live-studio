@@ -62,7 +62,6 @@ interface DeviceMonitor {
 
     /** 前に呼んでからの平均。 */
     fun processLoad(): ProcessLoad
-
 }
 
 /** OS から受け取る版。アプリに1つだけ作り、プロセスが終わるまで外さない。 */
@@ -132,17 +131,16 @@ class AndroidDeviceMonitor(context: Context) : DeviceMonitor {
         val percent = if (elapsed > 0) (cpuMs - lastCpuMs) * 100f / elapsed else null
         lastCpuMs = cpuMs
         lastAtMs = atMs
-        val memoryKb = activities.getProcessMemoryInfo(intArrayOf(Process.myPid())).firstOrNull()?.totalPss
+        val memoryKb = orSkip("メモリ") { activities.getProcessMemoryInfo(intArrayOf(Process.myPid())).firstOrNull()?.totalPss }
         return ProcessLoad(percent, memoryKb?.takeIf { it > 0 }?.let { it / 1024 })
     }
-
 
     private fun readBattery(intent: Intent) {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
         val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-        val microAmps = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        val microAmps = orSkip("電流") { battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) } ?: Int.MIN_VALUE
         current.update {
             it.copy(
                 batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
@@ -190,7 +188,7 @@ class AndroidDeviceMonitor(context: Context) : DeviceMonitor {
 
     /** Android 11 までは知らせが無い。 */
     private fun pollAudioMode() {
-        onAudioMode(audio.mode)
+        orSkip("通話") { onAudioMode(audio.mode) }
         main.postDelayed(::pollAudioMode, MODE_POLL_MS)
     }
 

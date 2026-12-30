@@ -112,6 +112,24 @@ class LiveControllerTest {
     }
 
     @Test
+    fun 終える途中で部品が失敗しても_カメラを放して準備に戻り_記録は残る() = runTest {
+        val app = app()
+        liveWithKey(app)
+        advanceTimeBy(10_500)
+        app.parts.engine.breaksOnStop = true
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertEquals(Stage.PREPARING, app.status.stage)
+        assertFalse(app.foreground.running)
+        assertEquals(EngineState.Idle, app.parts.engine.state.value)
+        assertTrue(app.parts.engine.sinks.isEmpty())
+        assertNotNull(app.controller.interrupted())
+
+        liveWithKey(app)
+        assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
     fun missingKeyReturnsToPreparing() = runTest {
         val app = app()
         app.controller.openPreview()
@@ -203,9 +221,39 @@ class LiveControllerTest {
         // 始め直しても、すぐ同じ理由で断られる。値が変わらないので、状態の知らせは届かない。
         publisher.refusals = 5
         publisher.state.value = PublishState.Failed(PublishFailure.REJECTED)
-        advanceTimeBy(30_000)
+        advanceTimeBy(60_000)
         assertIs<PublishState.Live>(publisher.state.value)
         assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun 断られ続けたら間を延ばし_回線が替わればすぐ送り直す() = runTest {
+        val app = app()
+        liveWithKey(app)
+        val publisher = app.parts.publisher!!
+        publisher.refusals = 1_000
+        publisher.state.value = PublishState.Failed(PublishFailure.REJECTED)
+        advanceTimeBy(10 * 60_000)
+        // 3秒ごとのままだと200回になる。
+        assertTrue(1_000 - publisher.refusals in 55..65, "${1_000 - publisher.refusals}回")
+
+        publisher.refusals = 0
+        app.device.networkChanges.tryEmit(Unit)
+        runCurrent()
+        assertIs<PublishState.Live>(publisher.state.value)
+    }
+
+    @Test
+    fun 端末の値を1つ読めなくても_1秒ごとの仕事は続く() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.device.brokenLoad = true
+        advanceTimeBy(20_000)
+        app.device.brokenLoad = false
+        val log = app.parts.sessionLogs.logs.values.single()
+        val before = log.samples.size
+        advanceTimeBy(10_500)
+        assertTrue(log.samples.size >= before + 9, "${log.samples.size - before}件")
     }
 
     @Test
@@ -230,6 +278,17 @@ class LiveControllerTest {
         assertIs<EngineState.Running>(app.parts.engine.state.value)
         assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
         assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun 作り直しの途中で部品が思わぬ失敗をしても_作り直しを続ける() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.engine.breaksOnStart = 2
+        app.parts.engine.state.value = EngineState.Failed(EngineFailure.GPU)
+        advanceTimeBy(60_000)
+        assertIs<EngineState.Running>(app.parts.engine.state.value)
+        assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
     }
 
     @Test

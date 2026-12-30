@@ -25,7 +25,7 @@ class AlertQueue(private val layer: () -> Layer.Alert?) {
         events.forEach { if (it is ChatEvent.Support) waiting.trySend(it) }
     }
 
-    /** 取り消すまで続ける。 */
+    /** 1回の配信のあいだ続ける。終わったら残りを捨てる（次の配信で、前の配信の投げ銭が出ないように）。 */
     suspend fun run() {
         try {
             for (event in waiting) {
@@ -38,6 +38,9 @@ class AlertQueue(private val layer: () -> Layer.Alert?) {
             }
         } finally {
             now.value = null
+            var left = true
+            while (left) left = waiting.tryReceive().isSuccess
+            shownGifts.clear()
         }
     }
 

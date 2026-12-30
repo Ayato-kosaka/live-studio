@@ -159,8 +159,10 @@ class Captions(
                 }
                 var failures = 0
                 while (failures < MAX_FAILURES) {
+                    val startedAtMs = clock.monotonicMs()
                     val heard = listen(text)
-                    failures = if (heard) 0 else failures + 1
+                    // 黙っていて終わっただけなら、壊れているとは数えない。
+                    failures = if (heard || clock.monotonicMs() - startedAtMs >= SILENCE_MS) 0 else failures + 1
                     delay(RETRY_MS shl failures)
                 }
                 giveUp()
@@ -213,6 +215,9 @@ class Captions(
         const val REFRESH_MS = 200L
         const val RETRY_MS = 500L
         const val MAX_FAILURES = 5
+
+        /** これだけ聞き続けたなら、認識は動いている。 */
+        const val SILENCE_MS = 10_000L
     }
 }
 

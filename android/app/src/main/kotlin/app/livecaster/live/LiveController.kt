@@ -88,7 +88,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -412,9 +414,30 @@ class LiveController(
         scope.launch {
             transition.withLock {
                 val live = session ?: return@withLock
-                endLocked(live, completeBroadcast, sendRest)
+                try {
+                    endLocked(live, completeBroadcast, sendRest)
+                } catch (e: RuntimeException) {
+                    currentCoroutineContext().ensureActive()
+                    Log.e(TAG, "終える途中の失敗: ${e.javaClass.name}")
+                    letGo(live)
+                }
             }
         }
+    }
+
+    /**
+     * 終える途中で部品が思わぬ失敗をした。終わらない「終えています」とカメラを残さないように、全部を手放す。
+     * 記録は消さないので、まとめは、次に開いたときの「途中で止まっています」から作られる。
+     */
+    private suspend fun letGo(live: Session) {
+        live.stopJobs()
+        parts.chat?.stop()
+        engine.removeSink(live.publisher)
+        live.publisher.close()
+        session = null
+        foreground.leave()
+        leaveStage(recapId = null)
+        releaseEngine()
     }
 
     /** 残りを送り切るのをやめて、すぐ終える。 */
@@ -706,11 +729,16 @@ class LiveController(
         )
         recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
         if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
+        session = null
+        foreground.leave()
+        leaveStage(recap.id)
+        releaseEngine()
+    }
+
+    private fun leaveStage(recapId: String?) {
         spam.clear()
         clearStage()
-        session = null
         ignoreSuggestion = false
-        foreground.leave()
         current.update {
             it.copy(
                 stage = Stage.PREPARING,
@@ -723,12 +751,12 @@ class LiveController(
                 setupProblems = emptySet(),
                 sentKbps = 0,
                 micMuted = false,
-                finishedRecapId = recap.id,
+                finishedRecapId = recapId,
                 apiProblem = false,
+                sendingRest = false,
             )
         }
         pushAudio()
-        releaseEngine()
     }
 
     /** 終えるときに閉じられなかった配信枠を、もう一度閉じに行く。閉じられたら true。 */
@@ -833,9 +861,15 @@ class LiveController(
      * 届いた値で動かず、毎回いまの状態を見る。
      */
     private suspend fun keepSending(live: Session) {
+        var wait = RESTART_DELAY_MS
+        var startedAtMs = parts.clock.monotonicMs()
         while (true) {
             live.publisher.state.first { it is PublishState.Failed }
-            delay(RESTART_DELAY_MS)
+            // 断られ続けているあいだは間を延ばす。しばらく送れていたあとと、回線が替わったときは、すぐやり直す。
+            if (parts.clock.monotonicMs() - startedAtMs >= STEADY_MS) wait = RESTART_DELAY_MS
+            withTimeoutOrNull(wait) { device.networkChanges.first() }
+            wait = (wait * 2).coerceAtMost(MAX_RESEND_DELAY_MS)
+            startedAtMs = parts.clock.monotonicMs()
             live.sending.withLock {
                 if (live.publisher.state.value is PublishState.Failed) live.publisher.start(live.target)
             }
@@ -845,19 +879,23 @@ class LiveController(
     /** カメラや符号化器が続けられなくなったら、同じ送り先のまま作り直す。動き出してすぐまた失敗しても、続ける。 */
     private suspend fun watchEngine(live: Session) {
         var wait = RESTART_DELAY_MS
+        var broken = false
         while (true) {
-            val failed = engine.state.first { it is EngineState.Failed } as EngineState.Failed
-            live.mark(MarkKind.ERROR, failed.cause.name)
-            engine.release()
-            engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
-            if (engine.state.value == EngineState.Ready) {
-                live.sending.withLock {
-                    // 映像の時刻が 0 に戻るので、送信も始め直す。遅らせているときは、溜めた分が消えるので止めない（時刻は中で続きにする）。
-                    if (live.delayed == null) live.publisher.stop()
-                    engine.start()
-                    if (engine.state.value is EngineState.Running && live.publisher.state.value == PublishState.Idle) live.publisher.start(live.target)
-                }
-                if (live.wantsRecording && engine.state.value is EngineState.Running) startRecording()
+            // 作り直しの途中で思わぬ失敗をすると、「失敗した」にもならずに止まっている。知らせを待たずに作り直す。
+            if (!broken) {
+                val failed = engine.state.first { it is EngineState.Failed } as EngineState.Failed
+                live.mark(MarkKind.ERROR, failed.cause.name)
+            }
+            try {
+                broken = false
+                remake(live)
+            } catch (e: RuntimeException) {
+                currentCoroutineContext().ensureActive()
+                // 見張りが終わると、映像は二度と戻らない。間を空けて、もう一度作り直す。
+                Log.w(TAG, "映像の作り直しの失敗: ${e.javaClass.name}")
+                broken = true
+            }
+            if (!broken && engine.state.value is EngineState.Running) {
                 // しばらく続けて動いたら、次に失敗したときはすぐ作り直す。
                 withTimeoutOrNull(STEADY_MS) { engine.state.first { it is EngineState.Failed } }
                 if (engine.state.value !is EngineState.Failed) {
@@ -870,23 +908,45 @@ class LiveController(
         }
     }
 
+    private suspend fun remake(live: Session) {
+        engine.release()
+        engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
+        if (engine.state.value != EngineState.Ready) return
+        live.sending.withLock {
+            // 映像の時刻が 0 に戻るので、送信も始め直す。遅らせているときは、溜めた分が消えるので止めない（時刻は中で続きにする）。
+            if (live.delayed == null) live.publisher.stop()
+            engine.start()
+            if (engine.state.value is EngineState.Running && live.publisher.state.value == PublishState.Idle) live.publisher.start(live.target)
+        }
+        if (live.wantsRecording && engine.state.value is EngineState.Running) startRecording()
+    }
+
     private suspend fun everySecond(live: Session) {
         var count = 0L
         while (true) {
-            if (count % HEAT_EVERY_SEC == 0L) measureHeat(live)
-            if (count % LOAD_EVERY_SEC == 0L) live.load = device.processLoad()
-            val now = parts.clock.monotonicMs()
-            val publish = live.publisher.stats.value
-            val network = publish.network.copy(atMs = now, connected = publish.network.connected && current.value.publish is PublishState.Live)
-            control(live, network)
-            live.sceneUse.tick(scenes.collection.value.activeSceneId)
-            live.effectUse.tick(shownEffects)
-            live.markChanges(featuresInUse(live), engine.problems.value.active)
-            live.log.append(sample(live, now, network))
-            current.update { it.copy(sentKbps = network.sentKbps) }
+            try {
+                tick(live, count)
+            } catch (e: RuntimeException) {
+                // ここが止まると、熱と回線に合わせて画質を下げる人がいなくなる。1回ぶんだけを諦める。
+                Log.w(TAG, "1秒ごとの仕事の失敗: ${e.javaClass.name}")
+            }
             count++
             delay(1_000)
         }
+    }
+
+    private fun tick(live: Session, count: Long) {
+        if (count % HEAT_EVERY_SEC == 0L) measureHeat(live)
+        if (count % LOAD_EVERY_SEC == 0L) live.load = device.processLoad()
+        val now = parts.clock.monotonicMs()
+        val publish = live.publisher.stats.value
+        val network = publish.network.copy(atMs = now, connected = publish.network.connected && current.value.publish is PublishState.Live)
+        control(live, network)
+        live.sceneUse.tick(scenes.collection.value.activeSceneId)
+        live.effectUse.tick(shownEffects)
+        live.markChanges(featuresInUse(live), engine.problems.value.active)
+        live.log.append(sample(live, now, network))
+        current.update { it.copy(sentKbps = network.sentKbps) }
     }
 
     /** 熱と電池に効く機能のうち、いま動かしているもの。 */
@@ -1243,6 +1303,9 @@ class LiveController(
         const val STEADY_MS = 10_000L
         const val LINGER_MS = 5_000L
         const val MAX_RESTART_DELAY_MS = 30_000L
+
+        /** 送り直しは、前の接続が相手に残っているだけのことが多いので、長くは待たない。 */
+        const val MAX_RESEND_DELAY_MS = 10_000L
         const val HEAT_EVERY_SEC = 10L
 
         /** メモリの測定は重いので、毎秒は測らない。 */

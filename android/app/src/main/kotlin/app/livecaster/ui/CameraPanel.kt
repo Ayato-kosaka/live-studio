@@ -145,6 +145,8 @@ private fun Adjustments(model: AppViewModel, camera: CameraCapabilities, control
 /** 自動か、手で決めるか。目盛りは倍々に効く（ISO もシャッターも、2倍で1段明るくなるため）。 */
 @Composable
 private fun ManualSlider(label: String, value: Long?, range: LongRange, onChange: (Long?) -> Unit, text: (Long) -> String) {
+    // 1つの値しか使えないカメラでは、決めるものが無い。
+    if (range.first >= range.last) return
     val low = ln(range.first.coerceAtLeast(1).toDouble())
     val high = ln(range.last.coerceAtLeast(2).toDouble())
     val at = if (value == null) 0.5f else ((ln(value.coerceAtLeast(1).toDouble()) - low) / (high - low)).toFloat()

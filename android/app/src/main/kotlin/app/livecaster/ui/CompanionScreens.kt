@@ -48,6 +48,7 @@ import java.util.Locale
 fun CompanionScreen(model: AppViewModel) {
     val desk = model.graph.companion
     val state by desk.state.collectAsStateWithLifecycle()
+    HideWhileSharing(model)
     Page("リモコン", model::back) {
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -249,8 +250,9 @@ private fun RemoteControls(status: CompanionStatus, enabled: Boolean, send: (Com
             status.scenes.forEach { ChoiceChip(it.name, selected = it.id == status.activeSceneId, onClick = { if (enabled) send(CompanionCommand.SwitchScene(it.id)) }) }
         }
     }
-    if (status.minZoom < status.maxZoom) {
-        RemoteSlider("ズーム", status.zoom, status.minZoom..minOf(status.maxZoom, 10f), enabled, { "%.1fx".format(Locale.ROOT, it) }) { send(CompanionCommand.Zoom(it)) }
+    val maxZoom = minOf(status.maxZoom, 10f)
+    if (status.minZoom < maxZoom) {
+        RemoteSlider("ズーム", status.zoom, status.minZoom..maxZoom, enabled, { "%.1fx".format(Locale.ROOT, it) }) { send(CompanionCommand.Zoom(it)) }
     }
     RemoteSlider("カメラの明るさ", status.exposureEv, -2f..2f, enabled, { "%+.1f".format(Locale.ROOT, it) }) { send(CompanionCommand.Exposure(it)) }
     // 0 まで下げても、上げ直せるように残す。

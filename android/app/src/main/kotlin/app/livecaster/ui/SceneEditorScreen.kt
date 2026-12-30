@@ -107,6 +107,8 @@ import kotlin.math.sin
 fun SceneEditorScreen(model: AppViewModel) {
     val draft = model.editor
     val scene = draft.scene ?: return
+    // ウィジェットの URL は、知られると投げ銭の通知をまねされる。
+    HideWhileSharing(model)
     var leaving by rememberSaveable { mutableStateOf(false) }
     val leave = { if (draft.isChanged) leaving = true else model.back() }
     var drawing by rememberSaveable { mutableStateOf(false) }

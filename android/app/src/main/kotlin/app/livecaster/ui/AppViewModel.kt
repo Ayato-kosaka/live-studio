@@ -51,9 +51,13 @@ import app.livecaster.store.Recap
 import app.livecaster.store.SoundSettings
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.store.save
+import app.livecaster.safetyNet
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -115,7 +119,9 @@ data class AccountState(
     val problem: String? = null,
 )
 
-class AppViewModel(val graph: AppGraph) : ViewModel() {
+class AppViewModel(val graph: AppGraph) :
+    // 画面の操作の失敗で、裏で続いている配信まで落とさない。
+    ViewModel(CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + safetyNet("AppViewModel"))) {
     val controller = graph.controller
     val status = controller.status
     val device = graph.device.state
@@ -173,7 +179,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
                 }
             }
         }
-        viewModelScope.launch { authState.collect { if (it == AuthState.SIGNED_IN) refreshAccount() else accountState.value = AccountState() } }
+        viewModelScope.launch { authState.collect { if (it == AuthState.SIGNED_IN) refreshAccount() else forgetAccount() } }
     }
 
     fun isOn(feature: Feature) = remote.value.isOn(feature)
@@ -362,7 +368,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
 
     private fun signedIn() {
         // 別のチャンネルになっていることがある。前のものを出したままにしない。
-        accountState.value = AccountState()
+        forgetAccount()
         studio.accountChanged()
         change { it.copy(destination = Destination.ACCOUNT) }
         refreshAccount()
@@ -378,9 +384,18 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         }
     }
 
+    private var accountJob: Job? = null
+
+    /** 読みかけの返事を捨てる。ログアウトしたあと・切り替えたあとに、前のチャンネルが戻らないように。 */
+    private fun forgetAccount() {
+        accountJob?.cancel()
+        accountState.value = AccountState()
+    }
+
     fun refreshAccount() {
         val api = graph.parts.liveApi ?: return
-        viewModelScope.launch {
+        accountJob?.cancel()
+        accountJob = viewModelScope.launch {
             accountState.update { it.copy(loading = true, problem = null) }
             accountState.value = try {
                 AccountState(channel = api.myChannel(), active = api.activeBroadcasts())
@@ -586,7 +601,8 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
                     graph.context.contentResolver.openOutputStream(uri, "wt")?.use { graph.parts.sessionLogs.export(recap.id, it) } != null
                 } catch (_: IOException) {
                     false
-                } catch (_: SecurityException) {
+                } catch (_: RuntimeException) {
+                    // 許可が無いときのほか、保存先のアプリが、中の失敗をそのまま投げてくることがある。
                     false
                 }
             }
