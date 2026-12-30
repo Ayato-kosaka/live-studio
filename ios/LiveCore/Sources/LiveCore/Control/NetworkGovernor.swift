@@ -50,7 +50,7 @@ struct NetworkGovernor {
         // 累計が戻ったら、送信を始め直した印。
         let dropped = input.droppedVideoFrames > lastDropped
         lastDropped = input.droppedVideoFrames
-        let draining = lastQueuedMs - input.queuedMs >= Self.drainMs
+        let draining = lastQueuedMs &- input.queuedMs >= Self.drainMs
         lastQueuedMs = input.queuedMs
 
         guard input.connected else {
@@ -67,7 +67,7 @@ struct NetworkGovernor {
             return
         }
         // 測れていない間を「安定」に数えない。
-        if let last, atMs - last > Self.maxGapMs { stableSince = nil }
+        if let last, atMs &- last > Self.maxGapMs { stableSince = nil }
 
         if dropped || (input.queuedMs >= Self.highQueueMs && !draining) {
             stableSince = nil
@@ -75,7 +75,7 @@ struct NetworkGovernor {
         } else if input.queuedMs <= Self.lowQueueMs {
             let since = stableSince ?? atMs
             stableSince = since
-            if atMs - since >= wait.currentMs(at: atMs) {
+            if atMs &- since >= wait.currentMs(at: atMs) {
                 stableSince = atMs
                 raise(at: atMs, thermalKbps: thermalKbps, thermalFps: thermalFps)
             }
@@ -85,7 +85,7 @@ struct NetworkGovernor {
     }
 
     private mutating func cut(at atMs: Int64, sentKbps: Int, thermalKbps: Int, thermalFps: Int) {
-        let sinceCut = lastCutAtMs.map { atMs - $0 } ?? .max
+        let sinceCut = lastCutAtMs.map { atMs &- $0 } ?? .max
         let using = min(bitrateKbps, thermalKbps)
         if using > config.minBitrateKbps {
             if sinceCut < Self.cutIntervalMs { return }

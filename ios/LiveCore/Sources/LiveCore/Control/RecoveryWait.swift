@@ -32,7 +32,7 @@ struct RecoveryWait {
     }
 
     private mutating func settle(_ atMs: Int64) {
-        guard let recovered = recoveredAtMs, atMs - recovered >= relapseWindowMs else { return }
+        guard let recovered = recoveredAtMs, atMs &- recovered >= relapseWindowMs else { return }
         factor = 1
         recoveredAtMs = nil
     }

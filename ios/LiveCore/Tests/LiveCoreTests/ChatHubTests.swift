@@ -27,15 +27,12 @@ struct ChatHubTests {
             )
         }
         let rig = HubRig(stream: pages)
-        let updates = Atomic(0)
         let shown = rig.hub.display
-        withExtendedLifetime(updates) {
-            let counter = Counter()
-            rig.time.launch { for await _ in shown.values() { counter.add() } }
-            rig.hub.start(liveChatId: "chat")
-            rig.time.advance(ms: 80_000)
-            #expect(counter.count <= 80 * 4 + 1)
-        }
+        let counter = Counter()
+        rig.time.launch { for await _ in shown.values() { counter.add() } }
+        rig.hub.start(liveChatId: "chat")
+        rig.time.advance(ms: 80_000)
+        #expect(counter.count <= 80 * 4 + 1)
         #expect(rig.hub.state.value.received == 5_000)
         #expect(rig.delivered.count == 5_000)
         let display = rig.hub.display.value
@@ -95,11 +92,10 @@ struct ChatHubTests {
             },
             config: try ChatHubConfig(subscriberCapacity: 10)
         )
-        let slow = Mutex<[ChatBatch]>([])
         let batches = rig.hub.batches(subscriber: "slow")
         let time = rig.time
+        let box = Box<[ChatBatch]>([])
         withExtendedLifetime(rig) {
-            let box = Box<[ChatBatch]>([])
             time.launch {
                 for await batch in batches {
                     box.value.withLock { $0.append(batch) }
@@ -111,9 +107,8 @@ struct ChatHubTests {
             #expect(rig.delivered.count == 50)
             #expect(box.value.withLock { $0.count } == 1)
             time.advance(ms: 60_000)
-            slow.withLock { slow in slow = box.value.withLock { $0 } }
         }
-        let got = slow.withLock { $0 }
+        let got = box.value.withLock { $0 }
         try #require(got.count == 2)
         #expect(got[1].missedTexts == 30)
         #expect(got[1].events.filter(\.isSupport).map(\.id) == ["s1", "s2", "s3", "s4"])

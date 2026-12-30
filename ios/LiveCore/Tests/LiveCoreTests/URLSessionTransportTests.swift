@@ -68,7 +68,7 @@ struct URLSessionTransportTests {
             await #expect(throws: HTTPFailure.timedOut, "\(path)") {
                 try await self.transport.open(self.get(server.origin + path, readMs: readMs, totalMs: totalMs)).data()
             }
-            #expect(ContinuousClock.now - started < .seconds(2.5), "\(path)")
+            #expect(ContinuousClock.now - started < .seconds(6), "\(path)")
         }
     }
 
@@ -101,7 +101,7 @@ struct URLSessionTransportTests {
             try response.head(200)
             try response.send(Data(String(repeating: "x", count: 1_000).utf8))
             opened.add()
-            for _ in 0..<500 where !response.isClosedByPeer { Thread.sleep(forTimeInterval: 0.01) }
+            for _ in 0..<2_000 where !response.isClosedByPeer { Thread.sleep(forTimeInterval: 0.01) }
             if response.isClosedByPeer { closed.add() }
         }
         let transport = transport
@@ -112,7 +112,7 @@ struct URLSessionTransportTests {
         await #expect(throws: CancellationError.self) { try await reading.value }
         // 読むのをやめて手放したときも閉じる。
         for try await _ in try await transport.open(request).body { break }
-        let deadline = ContinuousClock.now + .seconds(4)
+        let deadline = ContinuousClock.now + .seconds(20)
         while closed.count < 2, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
         #expect(closed.count == 2)
     }

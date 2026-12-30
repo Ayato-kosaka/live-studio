@@ -93,7 +93,7 @@ public struct OutcomeRecorder: Sendable {
 
         let index = networks.firstIndex { $0.kind == kind } ?? networks.endIndex
         if index == networks.endIndex { networks.append((kind, NetworkTally())) }
-        networks[index].tally.elapsedMs += min(max(input.atMs - previous.atMs, 0), Self.maxGapMs)
+        networks[index].tally.elapsedMs += min(max(input.atMs &- previous.atMs, 0), Self.maxGapMs)
         // 低い値から始めて上げていく途中も、回線の力ではない（学ぶと、低いまま抜け出せなくなる）。
         let probing = !congestionSeen && state.videoBitrateKbps < target.videoBitrateKbps
         let growing = input.queuedMs > previous.queuedMs && input.queuedMs > Self.quietQueueMs
@@ -101,7 +101,7 @@ public struct OutcomeRecorder: Sendable {
     }
 
     private func secondsSinceStart(_ atMs: Int64) -> Int64 {
-        max(atMs - startedAtMs, 0) / 1_000
+        max(atMs &- startedAtMs, 0) / 1_000
     }
 
     /// 送れた量の度数。24時間でも大きさが変わらない。

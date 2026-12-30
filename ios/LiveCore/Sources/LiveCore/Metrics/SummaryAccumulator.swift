@@ -45,12 +45,12 @@ public struct SummaryAccumulator: Sendable {
         samples += 1
         fpsTotal += Double(sample.encodedFps)
         // 記録が飛んだ（端末が眠った など）間のことは分からないので、続いていたとはみなさない。
-        let elapsed = before.map { min(max(sample.atMs - $0.atMs, 0), Self.maxGapMs) } ?? 0
+        let elapsed = before.map { min(max(sample.atMs &- $0.atMs, 0), Self.maxGapMs) } ?? 0
 
         if sample.connected {
             everConnected = true
             connectedSamples += 1
-            kbpsTotal += Int64(sample.sentKbps)
+            kbpsTotal &+= Int64(sample.sentKbps)
         } else if everConnected {
             disconnectedMs += elapsed
             if before?.connected == true { disconnectsBySample += 1 }
@@ -82,7 +82,7 @@ public struct SummaryAccumulator: Sendable {
             droppedByNetwork: droppedByNetwork,
             maxBatteryC: maxBatteryC,
             // 充電しながらで増えたときは、使った量を 0 とする。
-            batteryPercentUsed: firstPercent.flatMap { first in lastPercent.map { max(first - $0, 0) } },
+            batteryPercentUsed: firstPercent.flatMap { first in lastPercent.map { max(first &- $0, 0) } },
             severeMs: severeMs,
             peakViewers: peakViewers,
             chatReceived: chatReceived

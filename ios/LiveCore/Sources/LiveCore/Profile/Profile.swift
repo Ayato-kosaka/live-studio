@@ -1,4 +1,4 @@
-public enum NetworkKind: String, Codable, Sendable {
+public enum NetworkKind: String, Codable, Sendable, CaseIterable {
     case wifi = "WIFI"
     case cellular = "CELLULAR"
     case other = "OTHER"

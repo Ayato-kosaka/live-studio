@@ -151,13 +151,13 @@ struct ThermalGovernor: Sendable {
             } else {
                 let since = hotSince ?? atMs
                 hotSince = since
-                if atMs - since >= Self.escalateAfterMs { step = .last(of: level) }
+                if atMs &- since >= Self.escalateAfterMs { step = .last(of: level) }
             }
         } else {
             hotSince = nil
             let since = coolSince ?? atMs
             coolSince = since
-            if atMs - since >= wait.currentMs(at: atMs) {
+            if atMs &- since >= wait.currentMs(at: atMs) {
                 // ここは held.level < level なので、必ず1つ下がある。
                 let lower = ThermalLevel.allCases[level.rank - 1]
                 // 戻した先でも「長く続いた」方から入る。冷えたばかりで一気に負荷を戻さないため。
@@ -220,7 +220,7 @@ struct ThermalGovernor: Sendable {
             if let new {
                 value = new
                 measuredAtMs = atMs
-            } else if atMs - measuredAtMs > ThermalGovernor.staleAfterMs {
+            } else if atMs &- measuredAtMs > ThermalGovernor.staleAfterMs {
                 value = nil
             }
         }
