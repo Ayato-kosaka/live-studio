@@ -9,6 +9,8 @@
 | Kotlin 標準ライブラリ | 2.5.0 | Apache-2.0 |
 | kotlinx.coroutines | 1.11.0 | Apache-2.0 |
 | kotlinx.serialization | 1.13.0 | Apache-2.0 |
+| OkHttp | 5.5.1 | Apache-2.0 |
+| Okio（OkHttp が連れてくる） | 3.18.1 | Apache-2.0 |
 | AndroidX Core KTX | 1.20.0 | Apache-2.0 |
 | AndroidX Activity Compose | 1.13.1 | Apache-2.0 |
 | AndroidX Lifecycle | 2.11.1 | Apache-2.0 |

@@ -1,0 +1,7 @@
+{
+  "name": "想定の2倍の山: 毎秒50件を10秒 → 毎秒1,000件を1分 → 毎秒50件を10秒",
+  "phases": [{"seconds": 10, "eventsPerSecond": 50}, {"seconds": 60, "eventsPerSecond": 1000}, {"seconds": 10, "eventsPerSecond": 50}],
+  "supportEvery": 100,
+  "reopenEverySeconds": 10,
+  "redeliverOnReopen": 75
+}

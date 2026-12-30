@@ -48,3 +48,4 @@ Android（Kotlin）と iOS（Swift）が**同じファイル**を読む。片方
 - `(n + 1) % supportEvery == 0` なら投げ銭、それ以外は普通のコメント
 - 取得口は `reopenEverySeconds` 秒ごとに開き直され、そのとき直前の `redeliverOnReopen` 件が再び届く（重複）
 - 合格は仕様6章: 取りこぼし0・重複0・処理の遅れの95パーセンタイル1秒以下・メモリが増え続けない
+- `viewers-10k.json` が仕様6章の基準。`burst-1000.json` は、想定の2倍の山でも壊れないことを見るためのもの

@@ -113,6 +113,9 @@ interface LiveApi {
     /** 題・公開範囲を変える。配信中でもよい。null の欄は変えない（YouTube は書かなかった欄を消すので、実装が今の値を読んで埋める）。 */
     suspend fun updateBroadcast(id: String, title: String? = null, privacy: Privacy? = null): Broadcast
 
+    /** 自動終了を切る（F-03）。Studio などで作った枠を続ける前に呼ぶ。もう切れていれば何もせず今の枠を返す。配信中でもよい。 */
+    suspend fun disableAutoStop(id: String): Broadcast
+
     /** このアプリ用の入口を返す。無ければ作り、次からは同じものを使い回す（別の端末でも同じ鍵で続けられるように）。 */
     suspend fun reusableStream(): IngestStream
 

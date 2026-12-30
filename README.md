@@ -19,6 +19,7 @@
 |---|---|
 | 端末なしで動く試験を全部 | `./gradlew jvmTest` |
 | 1つのモジュールの試験だけ | `./gradlew :core:test`（`:stream:test`・`:fakeyt:test`・`:media:testDebugUnitTest`・`:app:testDebugUnitTest`） |
+| コメントの負荷試験（約16分。結果は `docs/results/chat-load.md`） | `./gradlew :fakeyt:chatLoad` |
 | lint | `./gradlew lintDebug` |
 | APK を作る | `./gradlew assembleDebug`（`app/build/outputs/apk/debug/app-debug.apk`） |
 | つないだ端末・エミュレーターで E2E | `./gradlew connectedDebugAndroidTest` |
