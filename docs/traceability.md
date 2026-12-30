@@ -138,7 +138,7 @@ PRISM の番号ごとの状態は `prism-coverage.md`。
 | F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち |
 | F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Store/Records`・LiveCore `FileSessionLog` | `LiveControllerTests`・`PartsTests` | Mac 待ち |
 | F-15 お知らせ・要望 | `UI/SettingsScreen` → `Remote/Feedback` | `PartsTests` | Mac 待ち（受け取り先が未定） |
-| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`・`LiveControllerTests` | Mac 待ち |
+| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`（1時間ごとに取りに行く）・`LiveControllerTests` | Mac 待ち |
 | F-19 リモコン | `UI/CompanionScreens` → `Companion/`、暗号は `Platform/SystemCiphers` | `CompanionTests`（Android の見本 `testdata/companion` と同じ鍵・証明・暗号文になること、外れた合言葉、切れたとき） | Mac 待ち（実機どうし・Android との相互） |
 | F-23 お絵描き・F-24 QR | `UI/Stage`・`UI/LayerControls` → `Picture/PictureBoard` → `Platform/ScreenPainter`・`Platform/Pictures` | `PartsTests`・`AppModelTests` | Mac 待ち（別の端末で QR を読む） |
 | F-26 コメントを重ねる・自動で消す | `Live/CommentOverlay` → `Picture/PictureBoard` | `LiveControllerTests` | Mac 待ち（毎秒500件での見え方と熱） |

@@ -25,7 +25,13 @@ public final class AssetLibrary: AssetResolver {
         .image: 30_000_000, .animation: 30_000_000, .video: 2_000_000_000, .audio: 200_000_000,
     ]
 
+    /// これより小さいものは、空きを見ずに写す。
+    static let largeBytes: Int64 = 10_000_000
+    /// 録画を止める境目（`RecordingConfig.minFreeBytes`）より多めに残す。
+    static let keepFreeBytes: Int64 = 1_500_000_000
+
     private let directory: URL
+    private let freeBytes: @Sendable (URL) -> Int64
     private let index: JSONFile<[Asset]>
     private let lane: any DiskLane
     private let lock = AsyncLock()
@@ -35,8 +41,12 @@ public final class AssetLibrary: AssetResolver {
     /// 新しい順。
     public var assets: StateValue<[Asset]> { source.state }
 
-    public init(directory: URL, clock: any LiveClock, lane: any DiskLane = QueueLane("assets")) {
+    public init(
+        directory: URL, clock: any LiveClock, lane: any DiskLane = QueueLane("assets"),
+        freeBytes: @escaping @Sendable (URL) -> Int64 = Recorder.availableBytes
+    ) {
         self.directory = directory
+        self.freeBytes = freeBytes
         self.lane = lane
         self.clock = clock
         index = JSONFile(url: directory.appendingPathComponent("index.json"))
@@ -53,10 +63,24 @@ public final class AssetLibrary: AssetResolver {
         asset(assetId).map { directory.appendingPathComponent($0.id) }
     }
 
+    /// 写しても、録画を続けられるだけの空きが残るか。
+    public func hasRoom(for file: URL) async -> Bool {
+        let bytes = Self.size(of: file)
+        guard bytes > Self.largeBytes else { return true }
+        return await lane.run { [directory, freeBytes] in
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return freeBytes(directory) - bytes >= Self.keepFreeBytes
+        }
+    }
+
+    private static func size(of file: URL) -> Int64 {
+        (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
     /// `file` を写して足す。大きすぎる・読めないなら nil。元のファイルは消さない。
     public func add(file: URL, name: String, kind: AssetKind) async -> Asset? {
-        let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue ?? 0
-        guard bytes > 0, bytes <= Self.maxBytes[kind] ?? 0 else { return nil }
+        let bytes = Self.size(of: file)
+        guard bytes > 0, bytes <= Int64(Self.maxBytes[kind] ?? 0) else { return nil }
         return await add(name: name, kind: kind, fileExtension: file.pathExtension) { target in
             (try? FileManager.default.copyItem(at: file, to: target)) != nil
         }

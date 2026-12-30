@@ -144,6 +144,10 @@ extension AppModel {
 
     /// 取り込む。だめなら知らせて nil。
     public func addAsset(file: URL, name: String, kind: AssetKind) async -> Asset? {
+        guard await services.assets.hasRoom(for: file) else {
+            say("空き容量が足りません")
+            return nil
+        }
         let asset = await services.assets.add(file: file, name: name, kind: kind)
         if asset == nil { say(Self.unusable(kind)) }
         return asset

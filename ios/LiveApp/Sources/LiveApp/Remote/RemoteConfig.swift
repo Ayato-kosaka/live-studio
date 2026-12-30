@@ -144,6 +144,7 @@ public actor RemoteConfigRepository {
         var json: String
     }
 
+    static let refreshEveryMs: Int64 = 60 * 60_000
     private static let maxConfigBytes = 256 * 1024
     private static let maxMaterialBytes = 8 * 1024 * 1024
 
@@ -167,6 +168,13 @@ public actor RemoteConfigRepository {
         let config = saved.flatMap { RemoteConfig.parse($0.json, context: context) }
         etag = config == nil ? nil : saved?.etag
         source = StateSource(config ?? RemoteConfig())
+    }
+
+    /// 開いたとき1回と、そのあと1時間ごとに取りに行く。アプリを開いたままでも、次の配信には新しい設定を使う。
+    /// 裏で止められていたあいだに1時間が過ぎていれば、前に出たときにすぐ取りに行く。
+    public func keepFresh(clock: any LiveClock) async {
+        guard !url.isEmpty else { return }
+        repeat { await refresh() } while (try? await clock.sleep(ms: Self.refreshEveryMs)) != nil
     }
 
     /// 取りに行く。失敗しても今の設定のまま続ける。
