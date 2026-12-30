@@ -43,6 +43,6 @@ Robolectric がこのほかに連れてくるもの（Guava・Conscrypt・AutoVa
 |---|---|---|---|
 | ffmpeg・ffprobe | 6.1 以上（OS の配布物） | LGPL-2.1 以上・GPL-2 以上（作り方による） | 送信の結合試験。素材を作り、RTMP を受け、届いたものを検査する |
 | Mesa（EGL・GLES のソフトウェア描画） | OS の配布物 | MIT | 映像の試験。GPU の無い場所で本物のシェーダーを動かす |
-| glslang（glslangValidator） | OS の配布物 | BSD-3-Clause・Apache-2.0・MIT ほか（一部に例外つきの GPL-3。呼ぶだけで配らない） | 映像の試験。シェーダーの文法を検査する |
+| glslang（glslangValidator） | OS の配布物 | BSD-3-Clause・Apache-2.0・MIT ほか（配布物の表示では、構文解析の生成ファイル1組が GPL-3。呼ぶだけで配らない） | 映像の試験。シェーダーの文法を検査する |
 
 RTMP(S) の送信は公開された仕様から自分で書いていて、外の部品は使っていない。
