@@ -239,6 +239,58 @@ class EngineE2eTest {
         assertColor(Color.BLUE, frameAt(file, 4_000).at(0.5f, 0.9f), "切り替えた後")
     }
 
+    private fun Collector.longestGapUs() = of(EncodedFrame.Kind.VIDEO).zipWithNext { a, b -> b.ptsUs - a.ptsUs }.max()
+
+    /** 小窓を足す・入れ替える・外すあいだ、送信が途切れず、時刻が戻らないこと。 */
+    @Test
+    fun swappingTheInset_neverStopsTheStream() = runBlocking<Unit> {
+        Screen(480, 848).use { screen ->
+            val engine = create()
+            val sink = Collector()
+            engine.addSink(sink)
+            engine.attachPreview(screen.surface, screen.width, screen.height)
+            engine.setScene(scene)
+            engine.ready()
+            engine.start()
+            val pip = Layer.CameraPip("pip", Frame(0.6f, 0.6f, 0.3f, 0.3f), cornerRadius = 0f)
+            engine.setScene(scene.copy(layers = listOf(camera, pip)))
+            waitFor("小窓に前のカメラ") { screen.picture?.let { Color.blue(it.at(0.75f, 0.85f)) > 190 && Color.green(it.at(0.2f, 0.9f)) > 190 } == true }
+            assertEquals(InsetMode.MOVING, engine.inset.value.mode)
+            engine.setScene(scene.copy(layers = listOf(camera.copy(facing = CameraFacing.FRONT), pip)))
+            waitFor("入れ替わる") { screen.picture?.let { Color.green(it.at(0.75f, 0.85f)) > 190 && Color.blue(it.at(0.2f, 0.9f)) > 190 } == true }
+            engine.setScene(scene)
+            waitFor("外れる") { engine.inset.value.mode == InsetMode.OFF }
+            Thread.sleep(1_000)
+            engine.stop()
+            val video = sink.of(EncodedFrame.Kind.VIDEO)
+            assertTrue(video.zipWithNext().all { (a, b) -> b.ptsUs > a.ptsUs })
+            assertTrue("映像の空き ${sink.longestGapUs() / 1_000} ミリ秒", sink.longestGapUs() < 1_000_000)
+        }
+    }
+
+    /** 前後を同時に使えない端末では、撮って戻し、写真を小窓に出すこと。 */
+    @Test
+    fun insetPhoto_isTakenWithoutStoppingTheStream() = runBlocking<Unit> {
+        Screen(480, 848).use { screen ->
+            val engine = create(SyntheticInputs(context, frontAndBackTogether = false))
+            val sink = Collector()
+            engine.addSink(sink)
+            engine.attachPreview(screen.surface, screen.width, screen.height)
+            engine.setScene(scene)
+            engine.ready()
+            engine.start()
+            val pip = Layer.CameraPip("pip", Frame(0.6f, 0.6f, 0.3f, 0.3f), cornerRadius = 0f)
+            engine.setScene(scene.copy(layers = listOf(camera, pip)))
+            waitFor("写真になる") { engine.inset.value.let { it.mode == InsetMode.PHOTO && it.photoAtMs != null } }
+            waitFor("前の写真と後ろの映像") { screen.picture?.let { Color.blue(it.at(0.75f, 0.85f)) > 190 && Color.green(it.at(0.2f, 0.9f)) > 190 } == true }
+            val first = engine.inset.value.photoAtMs
+            engine.refreshInset()
+            waitFor("撮り直す") { engine.inset.value.let { it.mode == InsetMode.PHOTO && it.photoAtMs != first } }
+            engine.stop()
+            assertTrue("映像の空き ${sink.longestGapUs() / 1_000} ミリ秒", sink.longestGapUs() < 1_000_000)
+        }
+    }
+
     @Test
     fun loweringResolution_keepsTimeAndSplitsRecording() = runBlocking<Unit> {
         val engine = create()

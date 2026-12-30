@@ -18,27 +18,28 @@ class CameraChoicesTest {
     private fun scene(vararg layers: Layer) = Scene("s", "s", layers = layers.toList())
 
     @Test
-    fun 前後同時は対応した端末だけで開く() {
+    fun 小窓は主と反対のカメラを映す() {
         val s = scene(Layer.Camera("c"), pip)
-        assertEquals(CameraPlan(CameraFacing.BACK, CameraFacing.FRONT), CameraPlan.of(s, both, together = true))
-        assertEquals(CameraPlan(CameraFacing.BACK, null), CameraPlan.of(s, both, together = false))
+        assertEquals(CameraPlan(CameraFacing.BACK, CameraFacing.FRONT), CameraPlan.of(s, both))
+        val swapped = scene(Layer.Camera("c", facing = CameraFacing.FRONT), pip)
+        assertEquals(CameraPlan(CameraFacing.FRONT, CameraFacing.BACK), CameraPlan.of(swapped, both))
     }
 
     @Test
     fun 映さないカメラは開かない() {
-        assertEquals(CameraPlan(null, null), CameraPlan.of(scene(Layer.Text("t", Frame.FULL, text = "休憩中")), both, true))
-        assertEquals(CameraPlan(null, null), CameraPlan.of(scene(Layer.Camera("c", visible = false)), both, true))
+        assertEquals(CameraPlan(null, null), CameraPlan.of(scene(Layer.Text("t", Frame.FULL, text = "休憩中")), both))
+        assertEquals(CameraPlan(null, null), CameraPlan.of(scene(Layer.Camera("c", visible = false)), both))
         assertEquals(
             CameraPlan(CameraFacing.BACK, null),
-            CameraPlan.of(scene(Layer.Camera("c"), pip.copy(visible = false)), both, true),
+            CameraPlan.of(scene(Layer.Camera("c"), pip.copy(visible = false)), both),
         )
     }
 
     @Test
     fun 頼まれた向きのカメラが無ければある方を使う() {
         val s = scene(Layer.Camera("c", facing = CameraFacing.BACK), pip)
-        assertEquals(CameraPlan(CameraFacing.FRONT, null), CameraPlan.of(s, setOf(CameraFacing.FRONT), true))
-        assertEquals(CameraPlan(null, null), CameraPlan.of(s, emptySet(), true))
+        assertEquals(CameraPlan(CameraFacing.FRONT, null), CameraPlan.of(s, setOf(CameraFacing.FRONT)))
+        assertEquals(CameraPlan(null, null), CameraPlan.of(s, emptySet()))
     }
 
     @Test

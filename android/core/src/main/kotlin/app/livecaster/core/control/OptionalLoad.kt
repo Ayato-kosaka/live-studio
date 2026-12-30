@@ -14,6 +14,9 @@ enum class OptionalLoad(val stopsAt: ThermalLevel) {
     /** コメントに付いてくる絵（ギフト）を取りに行くこと。止めているあいだは、名前と印だけを出す。 */
     COMMENT_IMAGES(ThermalLevel.HOT),
 
+    /** 小窓のもう1台のカメラ。止めているあいだは、最後のコマを写真として出す。 */
+    SECOND_CAMERA(ThermalLevel.HOT),
+
     /** 動画の再生。止めているあいだは、最後の1枚を出す。 */
     PLAYLIST(ThermalLevel.CRITICAL),
     NOISE_REDUCTION(ThermalLevel.CRITICAL),

@@ -70,6 +70,16 @@ class TimingTest {
     }
 
     @Test
+    fun 止まった画から戻るときに2つの時刻をくっつけない() {
+        val gate = PtsGate(startNs = 0)
+        assertEquals(0, gate.next(0, minGapNs = 16 * ms))
+        // 最後の画を 83 に描いた直後に、撮った時刻が 85 のコマが届く。
+        assertEquals(83_000, gate.next(83 * ms, minGapNs = 16 * ms))
+        assertNull(gate.next(85 * ms, minGapNs = 16 * ms))
+        assertEquals(118_000, gate.next(118 * ms, minGapNs = 16 * ms))
+    }
+
+    @Test
     fun コマ数が半分になってもキーフレームは2秒ごとに頼む() {
         val schedule = KeyFrameSchedule(intervalSec = 2)
         var keys = 0

@@ -8,17 +8,15 @@ import app.livecaster.media.ManualExposureRange
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** 場面に合わせて、どのカメラを開くか。 */
+/** 場面に合わせて、どのカメラを映すか。 */
 internal data class CameraPlan(val main: CameraFacing?, val pip: CameraFacing?) {
-    val open: Set<CameraFacing> get() = setOfNotNull(main, pip)
-
     companion object {
-        /** [available] に無いカメラは開かない。小窓は、前後同時に対応した端末だけ（F-04）。 */
-        fun of(scene: Scene?, available: Set<CameraFacing>, together: Boolean): CameraPlan {
+        /** [available] に無いカメラは選ばない。小窓を動く映像で出すか写真にするかは [app.livecaster.media.engine.FrontInset] が決める。 */
+        fun of(scene: Scene?, available: Set<CameraFacing>): CameraPlan {
             val layers = scene?.layers.orEmpty().filter { it.visible && it.opacity > 0f }
             val wanted = layers.firstNotNullOfOrNull { it as? Layer.Camera }?.facing
             val main = wanted?.let { if (it in available) it else available.firstOrNull() }
-            val pip = if (together && main != null && layers.any { it is Layer.CameraPip }) {
+            val pip = if (main != null && layers.any { it is Layer.CameraPip }) {
                 main.opposite().takeIf { it in available }
             } else {
                 null

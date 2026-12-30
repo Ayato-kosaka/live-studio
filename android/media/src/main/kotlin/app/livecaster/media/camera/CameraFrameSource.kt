@@ -30,7 +30,7 @@ import java.util.concurrent.Executor
 import kotlin.math.roundToInt
 
 /**
- * Camera2 のカメラ1台。
+ * Camera2 のカメラ1台。1倍より広い絵が別のカメラに分かれている機種では、倍率に合わせて [wide] と替える（同時には開かない）。
  *
  * 全部のカメラで [handler] のスレッドを共有する。開く・閉じるをそのスレッドで順に行うので、
  * 前後を切り替えたときに、前のカメラを放し終えてから次を開く（同時に開けない端末で必ず要る）。
@@ -38,7 +38,8 @@ import kotlin.math.roundToInt
  */
 internal class CameraFrameSource(
     context: Context,
-    private val spec: CameraSpec,
+    private val normal: CameraSpec,
+    private val wide: WideCamera?,
     private val handler: Handler,
     private val group: CameraGroup,
 ) : FrameSource {
@@ -46,9 +47,10 @@ internal class CameraFrameSource(
     private val executor = Executor { if (!handler.post(it)) Log.w(TAG, "閉じたあとの知らせ") }
     private val backoff = Backoff(firstMs = 500, maxMs = 5_000)
 
-    override val usesBootTime get() = spec.usesBootTime
+    override val usesBootTime get() = normal.usesBootTime
 
     // ここから下は handler のスレッドだけで触る。
+    private var spec = normal
     private var texture: SurfaceTexture? = null
     private var surface: Surface? = null
     private var listener: FrameSource.Listener? = null
@@ -87,6 +89,7 @@ internal class CameraFrameSource(
             if (closed) return@post
             this.request = request
             this.listener = listener
+            spec = lensFor(request)
             texture = output
             surface = Surface(output)
             manager.registerAvailabilityCallback(availability, handler)
@@ -99,8 +102,16 @@ internal class CameraFrameSource(
             if (closed || !::request.isInitialized || this.request == request) return@post
             val joining = request.concurrent && !this.request.concurrent
             this.request = request
+            val lens = lensFor(request)
             when {
-                // 前後同時に移るときは、2台とも開いてから組み立てる決まりなので、開き直す。
+                lens !== spec -> {
+                    closeDevice()
+                    spec = lens
+                    backoff.reset()
+                    handler.removeCallbacks(retry)
+                    openDevice()
+                }
+                // 2台とも開いてから組み立てる決まりなので、開き直す。
                 joining && (device != null || opening) -> {
                     closeDevice()
                     openDevice()
@@ -134,6 +145,8 @@ internal class CameraFrameSource(
             onClosed()
         }
     }
+
+    private fun lensFor(request: FrameRequest) = wide?.spec?.takeIf { request.controls.zoom < 1f } ?: normal
 
     // 許可は LiveEngine が開く前に確かめる。途中で取り上げられたときは SecurityException を下で受ける。
     @SuppressLint("MissingPermission")
@@ -331,7 +344,9 @@ internal class CameraFrameSource(
             CameraChoices.fps(spec.fpsRanges, request.fps)?.let {
                 set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(it.min, it.max))
             }
-            val zoom = controls.zoom.coerceIn(caps.minZoom, caps.maxZoom)
+            // 広いカメラの中の倍率に直す。
+            val asked = if (wide != null && spec === wide.spec) controls.zoom / wide.zoom else controls.zoom
+            val zoom = asked.coerceIn(caps.minZoom, caps.maxZoom)
             val exposure = Exposure.manual(controls, caps.manualExposure, autoExposure, request.fps)
             if (exposure == null) {
                 set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)

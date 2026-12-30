@@ -19,6 +19,7 @@ import app.livecaster.media.ManualExposureRange
 import app.livecaster.media.VideoMode
 import app.livecaster.media.WhiteBalance
 import app.livecaster.media.encode.EncoderCatalog
+import kotlin.math.hypot
 
 /** 開くカメラ1台の性質。 */
 internal class CameraSpec(
@@ -38,22 +39,38 @@ internal class CameraSpec(
     val awbModes: Map<WhiteBalance, Int> = emptyMap(),
     /** 明るさを合わせる範囲も選べるか。 */
     val hasExposureRegion: Boolean = false,
+    /** 35mm 判に直した焦点距離。小さいほど広く写る。分からなければ null。 */
+    val equivalentFocal: Float? = null,
 )
+
+/** 主のカメラより広く写る、別のカメラ。[zoom] は、主のカメラの1倍に対する広さ（0.5 なら半分の倍率）。 */
+internal class WideCamera(val spec: CameraSpec, val zoom: Float)
 
 /** 端末のカメラの一覧。前と後ろを1台ずつ選ぶ。 */
 internal class CameraCatalog private constructor(
     val cameras: Map<CameraFacing, CameraSpec>,
     val together: Boolean,
+    /** 主のカメラが自分で広く写せる機種では null。 */
+    val wideBack: WideCamera? = null,
     videoModes: Set<VideoMode> = EngineCapabilities.BASIC_VIDEO_MODES,
 ) {
     val capabilities = EngineCapabilities(
-        cameras = CameraFacing.entries.mapNotNull { cameras[it]?.capabilities },
+        cameras = CameraFacing.entries.mapNotNull { facing ->
+            val own = cameras[facing]?.capabilities
+            if (facing == CameraFacing.BACK && wideBack != null) own?.copy(minZoom = wideBack.zoom, wideIsSeparate = true) else own
+        },
         frontAndBackTogether = together,
         videoModes = videoModes,
     )
 
     companion object {
         private const val TAG = "CameraCatalog"
+
+        /** これより主に近い広さのカメラは、替えても広くなったと分からない。 */
+        private const val WIDE_BELOW = 0.8f
+
+        /** 35mm 判（36×24mm）の対角線。 */
+        private const val FULL_FRAME_DIAGONAL_MM = 43.27f
 
         fun read(context: Context): CameraCatalog {
             val manager = context.getSystemService(CameraManager::class.java)
@@ -72,7 +89,18 @@ internal class CameraCatalog private constructor(
             }.toMap()
             val pair = pickTogether(all.map { it.id to it.capabilities.facing }, concurrentIds(manager))
                 ?.mapValues { (_, id) -> all.first { it.id == id } }
-            return CameraCatalog(pair ?: single, together = pair != null, EncoderCatalog.read())
+            val chosen = pair ?: single
+            return CameraCatalog(chosen, together = pair != null, chosen[CameraFacing.BACK]?.let { wideOf(it, all) }, EncoderCatalog.read())
+        }
+
+        /** 1倍より広い絵が別のカメラに分かれている機種（Galaxy A56 など）で、そのカメラを探す。いちばん広いもの。 */
+        private fun wideOf(main: CameraSpec, all: List<CameraSpec>): WideCamera? {
+            if (main.capabilities.minZoom < 1f) return null
+            val focal = main.equivalentFocal ?: return null
+            return all.filter { it.id != main.id && it.capabilities.facing == main.capabilities.facing }
+                .mapNotNull { spec -> spec.equivalentFocal?.let { WideCamera(spec, it / focal) } }
+                .filter { it.zoom <= WIDE_BELOW }
+                .minByOrNull { it.zoom }
         }
 
         /**
@@ -171,7 +199,15 @@ internal class CameraCatalog private constructor(
                     CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME,
                 awbModes = awb,
                 hasExposureRegion = (c[CameraCharacteristics.CONTROL_MAX_REGIONS_AE] ?: 0) > 0,
+                equivalentFocal = equivalentFocal(c),
             )
+        }
+
+        private fun equivalentFocal(c: CameraCharacteristics): Float? {
+            val focal = c[CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS]?.minOrNull() ?: return null
+            val sensor = c[CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE] ?: return null
+            val diagonal = hypot(sensor.width, sensor.height)
+            return if (diagonal > 0f) focal * FULL_FRAME_DIAGONAL_MM / diagonal else null
         }
 
         /** 60コマは、1080p で出せるときだけ。小さい絵でしか出せない機種では、選んでも30コマになる。 */

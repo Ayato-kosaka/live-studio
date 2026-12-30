@@ -6,6 +6,7 @@ import app.livecaster.media.CameraControls
 import app.livecaster.media.EngineCapabilities
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.MicDevice
+import app.livecaster.media.camera.PairStore
 import app.livecaster.media.gl.SourceShape
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -23,6 +24,9 @@ interface MediaInputs {
     /** 許可が足りなければ false。 */
     fun hasPermission(): Boolean
 
+    /** 前後のカメラを同時に使えるかを確かめた結果の置き場。 */
+    val pairs: PairStore
+
     /** 端末の向きに合わせて絵を回すか。 */
     val followsDeviceRotation: Boolean
 
@@ -37,7 +41,7 @@ data class FrameRequest(
     val shortSide: Int,
     val fps: Int,
     val controls: CameraControls,
-    /** 前後のカメラを同時に使う。 */
+    /** もう1台のカメラとそろって開いてから映し始める。 */
     val concurrent: Boolean = false,
     /** [CameraControls.focus] が、この元の絵（届いたまま）のどこか。左上が (0, 0)、右下が (1, 1)。 */
     val focusAt: Pair<Float, Float>? = null,

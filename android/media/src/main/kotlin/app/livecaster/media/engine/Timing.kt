@@ -53,13 +53,17 @@ internal class FramePacer(fps: Int) {
 
 /** 配信の開始を 0 にした時刻を作り、必ず前より大きい値だけを通す（戻ると符号化器も受け手も壊れるため）。 */
 internal class PtsGate(private val startNs: Long) {
-    private var lastUs = -1L
+    private var lastUs: Long? = null
 
-    /** 使えないコマ（開始より前・前のコマ以前）なら null。 */
-    fun next(timestampNs: Long): Long? {
+    /**
+     * 使えないコマ（開始より前・前のコマ以前・前のコマから [minGapNs] たっていない）なら null。
+     * カメラが止まって最後の画を描いていたところへ本物のコマが戻ると、2つの時刻がくっつき、動きが一瞬だけ速く見える。
+     */
+    fun next(timestampNs: Long, minGapNs: Long = 0): Long? {
         if (timestampNs < startNs) return null
         val us = (timestampNs - startNs) / 1_000
-        if (us <= lastUs) return null
+        val last = lastUs
+        if (last != null && (us <= last || us - last < minGapNs / 1_000)) return null
         lastUs = us
         return us
     }

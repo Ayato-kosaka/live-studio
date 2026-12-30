@@ -12,6 +12,7 @@ import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FeedSource
+import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Scene
 import app.livecaster.media.AudioControls
@@ -23,6 +24,8 @@ import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineProblems
 import app.livecaster.media.EngineState
 import app.livecaster.media.EngineStats
+import app.livecaster.media.InsetMode
+import app.livecaster.media.InsetState
 import app.livecaster.media.LiveEngine
 import app.livecaster.media.ManualExposureRange
 import app.livecaster.media.MicDevice
@@ -143,6 +146,8 @@ class FakeEngine(
 
     override fun setScene(scene: Scene) {
         this.scene = scene
+        val hasPip = scene.layers.any { it is Layer.CameraPip && it.visible }
+        if (!hasPip) inset.value = InsetState() else if (inset.value.mode == InsetMode.OFF) inset.value = InsetState(InsetMode.MOVING, mainFps = 30, pipFps = 15)
     }
 
     override fun setOverlay(content: OverlayContent) {
@@ -168,6 +173,15 @@ class FakeEngine(
 
     override fun setCameraControls(controls: CameraControls) {
         camera = controls
+    }
+
+    override val inset = MutableStateFlow(InsetState())
+
+    var insetRefreshes = 0
+        private set
+
+    override fun refreshInset() {
+        insetRefreshes++
     }
 
     override fun setAudioControls(controls: AudioControls) {

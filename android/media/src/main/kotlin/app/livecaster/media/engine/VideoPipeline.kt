@@ -31,6 +31,7 @@ import app.livecaster.media.CameraControls
 import app.livecaster.media.EngineConfig
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.FocusPoint
+import app.livecaster.media.InsetState
 import app.livecaster.media.camera.CameraPlan
 import app.livecaster.media.encode.SinkHub
 import app.livecaster.media.encode.VideoEncoder
@@ -119,6 +120,8 @@ internal class VideoPipeline(
 
         /** 頼まれた画質では始められず、ふつうの画質に下げた。 */
         fun onVideoReduced()
+
+        fun onInset(state: InsetState)
     }
 
     /** 符号化しているあいだだけある。 */
@@ -177,8 +180,18 @@ internal class VideoPipeline(
     private var composed: RenderTarget? = null
 
     private var plan = CameraPlan(null, null)
+
+    // カメラの一覧と記録を読むので、呼び出し側のスレッドでは作らない。
+    private val inset by lazy { FrontInset(inputs.pairs, inputs.capabilities.frontAndBackTogether, hasPicture = { pictureOf(it) != null }) }
+    private var insetPlan = InsetPlan()
     private val sources = HashMap<CameraFacing, VideoSource>()
     private var shown: VideoSource? = null
+
+    /** カメラを放したあとも、最後のコマを出しているもの。後ろほど新しい。 */
+    private val kept = ArrayList<VideoSource>()
+
+    /** 前のカメラを、配信の大きさで開いてあるか。 */
+    private var frontIsFull = false
     private val feeds = HashMap<FeedSource, OpenFeed>()
     private val pacer = FramePacer(initial.quality.fps)
     private var latencyNs = 0L
@@ -209,6 +222,14 @@ internal class VideoPipeline(
 
         override fun onDisplayChanged(displayId: Int) {
             if (displayId == Display.DEFAULT_DISPLAY) readRotation()
+        }
+    }
+    private val insetTick = object : Runnable {
+        override fun run() = guarded {
+            if (plan.pip == null) return@guarded
+            glHandler.postDelayed(this, FrontInset.TICK_MS)
+            inset.tick(clock.monotonicMs())
+            followInset()
         }
     }
     private val holdTick = Runnable { guarded { renderHeld() } }
@@ -248,6 +269,7 @@ internal class VideoPipeline(
                 session = Session(startNs, keyFrameIntervalSec)
                 encoderFailures = 0
                 opened.complete(openEncoder())
+                syncSources()
                 scheduleHold(0)
             }
             opened.complete(false)
@@ -262,7 +284,10 @@ internal class VideoPipeline(
             session = null
             glHandler.removeCallbacks(reopenEncoder)
             glHandler.removeCallbacks(firstFrameTimeout)
-            guarded { retireEncoder { done.complete(Unit) } }
+            guarded {
+                retireEncoder { done.complete(Unit) }
+                syncSources()
+            }
             if (failed) done.complete(Unit)
         }
         awaitGl(done)
@@ -275,6 +300,11 @@ internal class VideoPipeline(
 
     fun requestKeyFrame() {
         encoder?.requestKeyFrame()
+    }
+
+    fun refreshInset() = post {
+        inset.refresh(clock.monotonicMs())
+        followInset()
     }
 
     fun attachPreview(surface: Surface, width: Int, height: Int) = post {
@@ -328,6 +358,7 @@ internal class VideoPipeline(
 
     private fun fatal(failure: EngineFailure) {
         failed = true
+        glHandler.removeCallbacks(insetTick)
         glHandler.removeCallbacks(holdTick)
         glHandler.removeCallbacks(reopenEncoder)
         glHandler.removeCallbacks(firstFrameTimeout)
@@ -365,8 +396,9 @@ internal class VideoPipeline(
         encoder = null
         retiring?.release()
         retiring = null
-        (sources.values + listOfNotNull(shown)).toSet().forEach { closing { it.dispose() } }
+        (sources.values + kept + listOfNotNull(shown)).toSet().forEach { closing { it.dispose() } }
         sources.clear()
+        kept.clear()
         shown = null
         feeds.values.forEach { closing { it.video.dispose() } }
         feeds.clear()
@@ -398,7 +430,6 @@ internal class VideoPipeline(
         val before = settings
         if (next == before) return
         settings = next
-        pacer.fps = quality.fps
         if (next.scene != before.scene) syncWidgets()
         syncSources()
         noteAlert(next)
@@ -435,33 +466,44 @@ internal class VideoPipeline(
 
     private fun syncSources() {
         val capabilities = inputs.capabilities
-        plan = CameraPlan.of(
-            settings.scene,
-            capabilities.cameras.map { it.facing }.toSet(),
-            capabilities.frontAndBackTogether,
-        )
+        plan = CameraPlan.of(settings.scene, capabilities.cameras.map { it.facing }.toSet())
+        val zoomsOut = settings.controls.zoom < 1f && capabilities.cameras.any { it.facing == plan.main && it.minZoom < 1f }
+        inset.update(InsetWish(plan.pip, zoomsOut, settings.quality.thermalLevel, live = session != null), clock.monotonicMs())
+        insetPlan = inset.plan
+        listener.onInset(insetPlan.state)
+        glHandler.removeCallbacks(insetTick)
+        if (plan.pip != null) glHandler.postDelayed(insetTick, FrontInset.TICK_MS)
+        pacer.fps = paceFps
+
+        val open = setOfNotNull(plan.main.takeIf { insetPlan.openMain }, plan.pip.takeIf { insetPlan.openPip })
+        val isPair = open.size > 1
         val request = FrameRequest(
             shortSide = quality.resolution.shortSide,
-            fps = quality.fps,
+            fps = pacer.fps,
             controls = settings.controls,
-            concurrent = plan.open.size > 1,
+            concurrent = isPair && !insetPlan.joins,
             focusAt = focusAt(),
         )
-        // ピントは、主の画面に触って決める。小窓のカメラには関係ない。
-        val beside = request.copy(controls = settings.controls.copy(focus = null), focusAt = null)
+        // 倍率・ピント・明るさ・ライトは、主の画面を見て決めたもの。小窓のカメラには効かせない。
+        val beside = request.copy(
+            fps = insetPlan.pipFps,
+            controls = CameraControls(stabilization = settings.controls.stabilization),
+            focusAt = null,
+        )
         // 先に閉じる。同時に開けない端末では、放さないと次が開かない。
         for (facing in CameraFacing.entries) {
-            if (facing in plan.open) continue
+            if (facing in open) continue
+            if (facing == CameraFacing.FRONT) frontIsFull = false
             val source = sources.remove(facing) ?: continue
             source.stop()
             listener.onVideoProblem(place(facing), null)
-            if (source !== shown) source.dispose()
+            kept += source
         }
-        for (facing in plan.open) {
-            val open = sources[facing]
-            val mine = if (facing == plan.main) request else beside
-            if (open != null) {
-                open.update(mine)
+        for (facing in open) {
+            val current = sources[facing]
+            val mine = (if (facing == plan.main) request else beside).copy(shortSide = shortSideOf(facing, isPair))
+            if (current != null) {
+                current.update(mine)
             } else {
                 sources[facing] = VideoSource(
                     facing,
@@ -479,10 +521,44 @@ internal class VideoPipeline(
         if (main == null) {
             show(null)
         } else {
-            sources[main]?.takeIf { it.hasImage }?.let(::show)
+            // 入れ替えたときは、小窓に出ていた絵をすぐ大きくする。写真だったなら、そのカメラが開くまで写真を出す。
+            pictureOf(main)?.let(::show)
         }
+        sweep()
         syncFeeds()
         syncPlaylist()
+    }
+
+    /**
+     * カメラに頼む絵の短辺。2台のときは、前のカメラを小さくして熱を抑える。
+     * 開いているカメラの大きさを変えると絵が一瞬止まるので、入れ替えても変えない。
+     */
+    private fun shortSideOf(facing: CameraFacing, isPair: Boolean): Int {
+        val full = quality.resolution.shortSide
+        if (facing == CameraFacing.BACK) return if (isPair) minOf(full, PAIR_BACK_SIDE) else full
+        if (!isPair) frontIsFull = true
+        return if (frontIsFull) minOf(full, if (isPair) PAIR_BACK_SIDE else full) else minOf(full, PAIR_FRONT_SIDE)
+    }
+
+    /** 2台のときは、カメラが続けて出せるコマ数に合わせる。届くより多く描くと、同じ絵が不規則に混じって、がたついて見える。 */
+    private val paceFps get() = minOf(quality.fps, insetPlan.mainFps ?: quality.fps)
+
+    /** [inset] の答えが変わっていたら、カメラを開き直す。 */
+    private fun followInset() {
+        val restarts = inset.takeRestartMain()
+        if (inset.plan != insetPlan) syncSources()
+        // 小窓を閉じたあとに行う。
+        if (restarts) plan.main?.let { sources[it] }?.restart()
+    }
+
+    /** このカメラのいちばん新しい絵。閉じていれば最後のコマ。 */
+    private fun pictureOf(facing: CameraFacing): VideoSource? =
+        sources[facing]?.takeIf { it.hasImage } ?: kept.lastOrNull { it.facing == facing && it.hasImage }
+
+    /** 閉じたカメラのうち、もう画面に出ないものを捨てる。 */
+    private fun sweep() {
+        val inUse = setOfNotNull(shown, plan.pip?.let(::pictureOf))
+        kept.removeAll { source -> (source !in inUse).also { if (it) source.dispose() } }
     }
 
     /** 触った1点が、カメラの絵のどこか。まだ絵が無ければ null。 */
@@ -567,14 +643,21 @@ internal class VideoPipeline(
 
     /** 主の画面に出す絵を替える。前のものは、もう使わなければ片づける。 */
     private fun show(source: VideoSource?) {
-        val old = shown
-        if (old === source) return
+        if (shown === source) return
         shown = source
-        if (old != null && old !in sources.values) old.dispose()
+        sweep()
     }
 
     private fun onSourceFrame(source: VideoSource, timestampNs: Long, skipped: Int) {
-        if (source.facing != plan.main) return
+        val facing = source.facing
+        if (facing == plan.main) onMainFrame(source, timestampNs, skipped)
+        if (facing == null || plan.pip == null) return
+        if (facing == plan.pip && kept.isNotEmpty()) sweep()
+        inset.onFrame(facing, timestampNs, skipped, clock.monotonicMs())
+        followInset()
+    }
+
+    private fun onMainFrame(source: VideoSource, timestampNs: Long, skipped: Int) {
         captured.addAndGet(1L + skipped)
         dropped.addAndGet(skipped.toLong())
         latencyNs = source.latencyNs
@@ -586,11 +669,17 @@ internal class VideoPipeline(
     private fun onSourceProblem(source: VideoSource, failure: EngineFailure?) {
         val facing = source.facing ?: return
         if (sources[facing] !== source) return
+        val triedPair = insetPlan.isPair
+        if (failure != null && plan.pip != null) {
+            inset.onLost(facing, clock.monotonicMs())
+            followInset()
+        }
+        // 小窓のカメラの失敗は、写真に替わるだけ。
+        if (facing != plan.main || sources[facing] !== source) return
         listener.onVideoProblem(place(facing), failure)
         // 使われているだけなら、空いたら自分で開くので、準備は済んだものとして進める。
-        if (failure != null && facing == plan.main) {
-            firstImage.complete(failure.takeIf { it != EngineFailure.CAMERA_BUSY })
-        }
+        // 2台を開こうとしての失敗なら、1台で開き直すのを待つ。
+        if (failure != null && !triedPair) firstImage.complete(failure.takeIf { it != EngineFailure.CAMERA_BUSY })
     }
 
     private fun place(facing: CameraFacing) = "camera-$facing"
@@ -648,7 +737,7 @@ internal class VideoPipeline(
                 dropped.incrementAndGet()
                 null
             } else {
-                it.gate.next(timestampNs)
+                it.gate.next(timestampNs, minGapNs = pacer.intervalNs / 2)
             }
         }
         val screen = preview?.takeIf { wantsPreview(startedNs) }
@@ -749,7 +838,7 @@ internal class VideoPipeline(
         val nowMs = clock.monotonicMs()
         val strength = fader.next(BeautyPlan.targetStrength(settings.effects.smoothing, quality.beauty), nowMs)
         val beauty = BeautyPlan.of(strength, quality.beauty)
-        val pip = plan.pip?.let { sources[it] }?.takeIf { it.hasImage }
+        val pip = plan.pip?.let(::pictureOf)
         // 2台のときは、顔が映っている側（前のカメラ）だけに美肌をかける。
         val beautified = if (pip?.facing == CameraFacing.FRONT) pip else shown
 
@@ -889,7 +978,7 @@ internal class VideoPipeline(
         val spec = VideoSpec(
             width = if (landscape) quality.resolution.longSide else quality.resolution.shortSide,
             height = if (landscape) quality.resolution.shortSide else quality.resolution.longSide,
-            fps = quality.fps,
+            fps = pacer.fps,
             bitrateKbps = quality.videoBitrateKbps,
             keyFrameIntervalSec = current.keyFrameIntervalSec,
             codec = if (reduced) VideoCodec.H264 else config.codec,
@@ -927,7 +1016,6 @@ internal class VideoPipeline(
         if (!canReduce()) return false
         Log.w(TAG, "頼まれた画質で始められないので、ふつうの画質に下げる")
         reduced = true
-        pacer.fps = quality.fps
         syncSources()
         listener.onVideoReduced()
         return true
@@ -1033,6 +1121,10 @@ internal class VideoPipeline(
         const val REDUCED_PREVIEW_FPS = 10
         const val MAX_ENCODER_FAILURES = 5
         const val BASIC_FPS = 30
+
+        /** 前後同時のカメラの大きさ。Galaxy A56 で15秒続けて確かめた組。 */
+        const val PAIR_BACK_SIDE = 1080
+        const val PAIR_FRONT_SIDE = 720
 
         /** ふつうは1秒以内に出てくる。 */
         const val FIRST_FRAME_WAIT_MS = 3_000L

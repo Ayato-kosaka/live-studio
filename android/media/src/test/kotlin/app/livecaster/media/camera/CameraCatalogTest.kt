@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraMetadata
 import android.util.Range
 import android.util.Rational
 import android.util.Size
+import android.util.SizeF
 import androidx.test.core.app.ApplicationProvider
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.media.ManualExposureRange
@@ -86,6 +87,36 @@ class CameraCatalogTest {
         )
         val picked = CameraCatalog.pickTogether(cameras, linkedSetOf(setOf("2", "3"), setOf("2", "1"), setOf("1", "0"), setOf("0", "2")))
         assertEquals(mapOf(CameraFacing.BACK to "0", CameraFacing.FRONT to "1"), picked)
+    }
+
+    private fun ShadowCameraCharacteristics.lens(focal: Float, sensor: SizeF) {
+        set(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE, Range(1f, 8f))
+        set(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS, floatArrayOf(focal))
+        set(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE, sensor)
+    }
+
+    @Test
+    fun 広い絵が別のカメラに分かれている機種ではそのカメラの広さまで引ける() {
+        // Galaxy A56 と同じ並び。後ろの主は 24mm 相当、広い方は 13mm 相当。
+        add("0", CameraMetadata.LENS_FACING_BACK) { lens(5.54f, SizeF(8f, 6f)) }
+        add("1", CameraMetadata.LENS_FACING_FRONT) { lens(3.18f, SizeF(4.4f, 3.3f)) }
+        add("2", CameraMetadata.LENS_FACING_BACK) { lens(1.74f, SizeF(4.6f, 3.45f)) }
+        val catalog = CameraCatalog.read(context)
+        val back = catalog.capabilities.cameras.first { it.facing == CameraFacing.BACK }
+        assertEquals("2", catalog.wideBack?.spec?.id)
+        assertEquals(0.55f, back.minZoom, 0.02f)
+        assertTrue(back.wideIsSeparate)
+        assertFalse(catalog.capabilities.cameras.first { it.facing == CameraFacing.FRONT }.wideIsSeparate)
+        assertTrue(catalog.capabilities.hasFrontAndBack)
+    }
+
+    @Test
+    fun 主のカメラが自分で広く写せるなら別のカメラを使わない() {
+        add("0", CameraMetadata.LENS_FACING_BACK)
+        add("2", CameraMetadata.LENS_FACING_BACK) { lens(1.74f, SizeF(4.6f, 3.45f)) }
+        val catalog = CameraCatalog.read(context)
+        assertEquals(null, catalog.wideBack)
+        assertEquals(0.6f, catalog.capabilities.cameras.single().minZoom)
     }
 
     @Test

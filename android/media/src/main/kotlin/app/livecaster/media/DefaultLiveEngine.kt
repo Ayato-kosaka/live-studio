@@ -88,12 +88,14 @@ class DefaultLiveEngine internal constructor(
     private val stateFlow = MutableStateFlow<EngineState>(EngineState.Idle)
     private val statsFlow = MutableStateFlow(EngineStats())
     private val recordingFlow = MutableStateFlow<RecordingState>(RecordingState.Off)
+    private val insetFlow = MutableStateFlow(InsetState())
     private val board = ProblemBoard()
 
     override val state: StateFlow<EngineState> = stateFlow.asStateFlow()
     override val problems: StateFlow<EngineProblems> = board.problems
     override val stats: StateFlow<EngineStats> = statsFlow.asStateFlow()
     override val recording: StateFlow<RecordingState> = recordingFlow.asStateFlow()
+    override val inset: StateFlow<InsetState> = insetFlow.asStateFlow()
     override val capabilities: EngineCapabilities get() = inputs.capabilities
     override val microphones: StateFlow<List<MicDevice>> =
         inputs.microphones.stateIn(scope, SharingStarted.WhileSubscribed(), emptyList())
@@ -190,6 +192,7 @@ class DefaultLiveEngine internal constructor(
         withContext(Dispatchers.IO) { oldAudio?.close() }
         oldVideo?.close()
         board.clear()
+        insetFlow.value = InsetState()
     }
 
     override fun attachPreview(surface: Surface, width: Int, height: Int) = synchronized(lock) {
@@ -258,6 +261,10 @@ class DefaultLiveEngine internal constructor(
     override fun setEffects(effects: EffectSettings) = change { copy(effects = effects) }
 
     override fun setCameraControls(controls: CameraControls) = change { copy(controls = controls) }
+
+    override fun refreshInset() {
+        video?.refreshInset()
+    }
 
     override fun applyQuality(quality: QualityState) = synchronized(lock) {
         change { copy(quality = quality) }
@@ -328,6 +335,10 @@ class DefaultLiveEngine internal constructor(
         override fun onPlaylistAudio(audio: FeedAudio?) = synchronized(lock) {
             playlistAudio = audio
             this@DefaultLiveEngine.audio?.playlist = audio
+        }
+
+        override fun onInset(state: InsetState) {
+            insetFlow.value = state
         }
 
         override fun onVideoReduced() = statsFlow.update { it.copy(reducedVideo = true) }

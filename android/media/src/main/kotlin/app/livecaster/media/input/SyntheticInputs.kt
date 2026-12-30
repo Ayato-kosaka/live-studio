@@ -19,6 +19,10 @@ import app.livecaster.media.CameraCapabilities
 import app.livecaster.media.EngineCapabilities
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.audio.AudioSpec
+import app.livecaster.media.camera.MemoryPairStore
+import app.livecaster.media.camera.PairProfile
+import app.livecaster.media.camera.PairRate
+import app.livecaster.media.camera.PairStore
 import app.livecaster.media.gl.SourceShape
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -35,8 +39,13 @@ class SyntheticInputs(
     private val video: Uri? = null,
     /** 0 なら無音。 */
     private val toneHz: Int = 440,
+    /** false なら、前後を同時に使えない端末として動く（小窓は写真になる）。 */
     frontAndBackTogether: Boolean = true,
 ) : MediaInputs {
+    override val pairs: PairStore = MemoryPairStore(
+        PairProfile(frontAndBackTogether, rates = CameraFacing.entries.associateWith { PairRate(main = 30, pip = 15) }),
+    )
+
     override val capabilities = EngineCapabilities(
         cameras = CameraFacing.entries.map {
             CameraCapabilities(

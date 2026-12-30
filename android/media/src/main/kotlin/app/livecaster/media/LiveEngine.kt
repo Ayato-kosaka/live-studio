@@ -111,6 +111,57 @@ data class CameraCapabilities(
     val manualExposure: ManualExposureRange? = null,
     /** 選べるホワイトバランス。自動しか無ければ空。 */
     val whiteBalances: Set<WhiteBalance> = emptySet(),
+    /** 1倍より広い絵が、別のカメラのもの。1倍をまたぐと開き直しになるので、指の広げ狭めではまたがせない。 */
+    val wideIsSeparate: Boolean = false,
+)
+
+/** 反対側のカメラの小窓を、いまどう出しているか。 */
+enum class InsetMode {
+    /** 小窓を置いていない。 */
+    OFF,
+
+    /** この端末で両方を続けて使えるかを、実際に開いて確かめている。準備の画面だけ。絵はもう出ている。 */
+    CHECKING,
+
+    /** 動く映像。 */
+    MOVING,
+
+    /** 1枚撮っている。主の映像は最後のコマで止まっている。 */
+    SHOOTING,
+
+    /** 写真。 */
+    PHOTO,
+}
+
+/** 小窓が動く映像ではなく写真になっている理由。 */
+enum class PhotoReason {
+    /** この端末では、前後を同時に使えない。または、配信中に初めて置いたので、まだ確かめていない。 */
+    DEVICE,
+
+    /** 1倍より広い絵を使っている。1倍に戻すと、動く映像に戻る。 */
+    WIDE,
+
+    /** 端末が熱い。 */
+    HEAT,
+
+    /** 冷めた。戻すと主の映像が一度止まるので、[LiveEngine.refreshInset] を待っている。 */
+    COOLED,
+
+    /** 途中で途切れた。 */
+    TROUBLE,
+}
+
+data class InsetState(
+    val mode: InsetMode = InsetMode.OFF,
+    /** 写真のとき（撮っている途中も）だけ。 */
+    val reason: PhotoReason? = null,
+    /** 写真を撮った時刻（単調時計）。まだ1枚も無ければ null。 */
+    val photoAtMs: Long? = null,
+    /** 撮り直すあいだ、主の映像が止まる時間。この端末で測ったことが無ければ null。 */
+    val shotMs: Int? = null,
+    /** 動く映像のとき、主と小窓のカメラに頼んでいるコマ数。 */
+    val mainFps: Int? = null,
+    val pipFps: Int? = null,
 )
 
 data class ManualExposureRange(val iso: IntRange, val shutterNs: LongRange)
@@ -121,10 +172,16 @@ data class VideoMode(val codec: VideoCodec, val resolution: Resolution, val fps:
 /** 端末でできること。画面は、できない操作を出さない。 */
 data class EngineCapabilities(
     val cameras: List<CameraCapabilities>,
-    /** `CameraManager.getConcurrentCameraIds` に前後の組があるか。false なら前後の切替に案内する（F-04）。 */
+    /**
+     * OS が「前後同時に使える」と宣言しているか。**小窓を出せるかの判断には使わない。** 宣言が無くても同時に使える端末があり、
+     * 使えない端末でも写真の小窓は出せる。出せるかは [hasFrontAndBack]、いまの出し方は [LiveEngine.inset] を見る。
+     */
     val frontAndBackTogether: Boolean,
     val videoModes: Set<VideoMode> = BASIC_VIDEO_MODES,
 ) {
+    /** 前後のカメラが両方あり、小窓（[app.livecaster.core.scene.Layer.CameraPip]）を出せる。 */
+    val hasFrontAndBack: Boolean get() = cameras.map { it.facing }.toSet().size > 1
+
     companion object {
         /** どの端末でも試す組み合わせ。 */
         val BASIC_VIDEO_MODES: Set<VideoMode> = Resolution.entries.filter { it <= Resolution.P1080 }
@@ -265,6 +322,9 @@ interface LiveEngine : AutoCloseable {
     /** いまつながっているマイク。抜き差しで変わる。1つしか無ければ選ばせない。 */
     val microphones: StateFlow<List<MicDevice>>
 
+    /** 小窓の出し方。場面に小窓があるあいだだけ変わる。 */
+    val inset: StateFlow<InsetState>
+
     /** カメラとマイクを開き、[EngineState.Ready] まで進める。許可は呼ぶ前に取っておく。失敗は [EngineState.Failed] に出す（投げない）。 */
     suspend fun prepare(config: EngineConfig)
 
@@ -311,6 +371,12 @@ interface LiveEngine : AutoCloseable {
     fun setEffects(effects: EffectSettings)
 
     fun setCameraControls(controls: CameraControls)
+
+    /**
+     * 小窓の写真を撮り直す。[PhotoReason.COOLED] なら、動く映像に戻す。
+     * 撮るあいだ、主の映像は最後のコマで止まる（[InsetState.shotMs]）。写真でないとき・熱すぎるときは何もしない。
+     */
+    fun refreshInset()
 
     fun setAudioControls(controls: AudioControls)
 
