@@ -8,7 +8,7 @@
 - **実機待ち** — つながっていて、端末なしで試せるところは通った。カメラ・GPU・符号化・熱・本物の YouTube など、端末や相手が要るところはまだ
 - **未実装** — コードが無い
 
-エミュレーターの試験（`app`・`media` の `androidTest`）は、KVM の無い機械の API 30 で走らせた。通ったもの・通っていないものは `docs/results/emulator.md`。本物の端末と API 34 以上では、まだ走らせていない。下の表の「試験」には、走った試験だけを書く。
+エミュレーターの試験（`app`・`media` の `androidTest`）は、CI の API 29・35・36 で全部通った。KVM の無い機械の API 30 での記録と合わせて `docs/results/emulator.md`。本物の端末では、まだ走らせていない。下の表の「試験」には、走った試験だけを書く。
 
 場所の書き方: `live/LiveController` は `android/app/src/main/kotlin/app/livecaster/` の下、ほかは先頭にモジュール名を付ける。
 
