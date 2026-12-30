@@ -1,7 +1,6 @@
 package app.livecaster.stand
 
 import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -11,10 +10,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import app.livecaster.AppGraph
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.scene.Layer
+import app.livecaster.decideDestination
 import java.io.ByteArrayOutputStream
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -41,6 +40,8 @@ class StandFlow(
     private val stand: StandClient,
     /** 待つ長さを何倍にするか。KVM の無い機械のエミュレーターで使う。 */
     private val pace: Int = 1,
+    /** 押す前に画面を見せておく長さ。画面を録画して人に見せるとき、目で追えるようにする。 */
+    private val lingerMs: Long = 0,
 ) {
     /** [size] は、受けた映像にあるはずの大きさ（例 `480x848`）。 */
     fun run(size: String) {
@@ -55,12 +56,7 @@ class StandFlow(
     private fun startWithANewBroadcast() {
         press("配信先を決める")
         waitFor("決める")
-        rule.onNode(hasSetTextAction()).performTextInput(TITLE)
-        rule.onNodeWithText("子ども向けではない").performScrollTo().performClick()
-        rule.onNodeWithText("決める").performScrollTo()
-        press("決める")
-        // 板の「決める」は「配信を始める」の真上に重なる。閉じる前に押すと、板の方を押してしまう。
-        waitUntil("板が閉じる") { rule.onAllNodesWithText("決める").fetchSemanticsNodes().isEmpty() }
+        rule.decideDestination(TITLE, ::waitUntil)
         startedNs = System.nanoTime()
         press("配信を始める")
         waitFor("終了")
@@ -101,8 +97,13 @@ class StandFlow(
 
     /** 受けた側で映像を調べられるだけの長さを送る。ffmpeg は、最初の数秒を読んでから書き始める。 */
     private fun sendForAWhile() {
-        val until = System.nanoTime() + 6_000_000_000 * pace
-        waitUntil("映像を送る") { System.nanoTime() > until }
+        stay(6_000L * pace)
+    }
+
+    /** 画面を動かしたまま待つ。 */
+    private fun stay(ms: Long) {
+        val until = System.nanoTime() + ms * 1_000_000
+        waitUntil("$ms ミリ秒待つ") { System.nanoTime() > until }
     }
 
     private fun endAndCheckTheRecap(size: String) {
@@ -158,6 +159,7 @@ class StandFlow(
     private fun press(text: String) {
         val button = hasText(text) and isEnabled()
         waitUntil("「$text」が押せる") { rule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        if (lingerMs > 0) stay(lingerMs)
         rule.onAllNodes(button).onFirst().performClick()
         rule.waitForIdle()
     }
