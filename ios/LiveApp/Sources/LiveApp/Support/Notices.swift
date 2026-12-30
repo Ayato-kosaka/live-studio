@@ -1,0 +1,131 @@
+import LiveCore
+import LiveMediaCore
+import LiveStream
+
+public enum NoticeTone: Sendable {
+    case info
+    case warning
+    case danger
+}
+
+/// 画面に出す知らせ1つ。起きていることと、次の一手。
+public struct ScreenNotice: Equatable, Sendable {
+    public enum Action: Equatable, Sendable {
+        case retryPreview
+        case useOwnSettings
+        case end
+        case dismissProblem
+        case dismissLowered
+
+        public var label: String {
+            switch self {
+            case .retryPreview: "もう一度"
+            case .useOwnSettings: "設定どおりにする"
+            case .end: "終える"
+            case .dismissProblem, .dismissLowered: "閉じる"
+            }
+        }
+    }
+
+    public let text: String
+    public var tone = NoticeTone.warning
+    /// SF Symbols の名前。
+    public var icon = "exclamationmark.triangle.fill"
+    public var action: Action?
+    /// 起きてからの時間を後ろに足す。単調時計。
+    public var sinceMs: Int64?
+}
+
+/// 準備の画面の知らせ。いちばん先に直すこと1つだけ。
+public func prepareNotice(status: LiveStatus, device: DeviceState, settings: AppSettings, suggestion: StartSuggestion?) -> ScreenNotice? {
+    if case .failed(let cause) = status.engine {
+        return ScreenNotice(text: cause.text, tone: .danger, action: .retryPreview)
+    }
+    if status.problems.contains(.cameraBusy) { return ScreenNotice(text: "ほかのアプリがカメラを使っています。") }
+    if !device.online { return ScreenNotice(text: "回線がつながっていません。", icon: "wifi.slash") }
+    if let percent = device.batteryPercent, percent < 20, device.charging != true {
+        return ScreenNotice(text: "電池が残り\(percent)%です。充電しながらの配信をおすすめします。", icon: "battery.25percent")
+    }
+    guard let suggestion, suggestion.config.target != settings.quality, suggestion.reasons.contains(where: { $0 != .usage }) else { return nil }
+    let why = suggestion.reasons.contains(.heatHistory) ? "熱くなりにくい" : "途切れにくい"
+    return ScreenNotice(text: "\(why)\(qualityText(suggestion.config.target))で始めます。", tone: .info, icon: "sparkles", action: .useOwnSettings)
+}
+
+extension EngineFailure {
+    var text: String {
+        switch self {
+        case .camera, .cameraBusy: "カメラを開けません。ほかのアプリを閉じてください。"
+        case .microphone: "マイクを使えません。ほかのアプリを閉じてください。"
+        case .permission: "カメラとマイクを許可してください。"
+        case .encoder, .gpu: "映像を作れません。解像度を下げてください。"
+        case .feed: "外からの映像が届いていません。"
+        case .background: "アプリを開くと、映像が戻ります。"
+        }
+    }
+}
+
+/// 配信中の知らせ。いちばん先に知らせることから2つまで。
+public func liveNotices(status: LiveStatus, device: DeviceState, chat: ChatConnection?) -> [ScreenNotice] {
+    guard status.stage == .live else { return [] }
+    var notices: [ScreenNotice] = []
+    if let broadcast = status.broadcast?.status, broadcast == .complete || broadcast == .revoked {
+        notices.append(ScreenNotice(text: "この配信は YouTube で終わっています。", tone: .danger, action: .end))
+    }
+    if status.engine.isFailed || status.engine == .preparing {
+        notices.append(ScreenNotice(text: "映像が止まりました。立て直しています。", tone: .danger, icon: "video.slash.fill"))
+    } else if !status.publish.isLive {
+        let lost: Int64? = if case .reconnecting(let lostAtMs, _, _, _) = status.publish { lostAtMs } else { nil }
+        notices.append(ScreenNotice(
+            text: device.online ? "YouTube につなぎ直しています" : "圏外です。戻ったら自動でつなぎます", tone: .danger, icon: "wifi.slash", sinceMs: lost
+        ))
+    }
+    if status.problems.contains(.cameraBusy) || status.problems.contains(.camera) {
+        notices.append(ScreenNotice(text: "ほかのアプリがカメラを使っています。閉じると映像が戻ります。", icon: "video.slash.fill"))
+    }
+    if status.mutedByCall, !status.micMuted {
+        notices.append(ScreenNotice(text: "通話中なので、マイクを切っています。", icon: "phone.fill"))
+    } else if status.problems.contains(.microphone) {
+        notices.append(ScreenNotice(text: "ほかのアプリがマイクを使っています。声が配信に入っていません。", icon: "mic.slash.fill"))
+    }
+    if case .finished(_, let failure?) = status.recording {
+        notices.append(ScreenNotice(
+            text: failure == .noSpace ? "空き容量が少なく、録画を止めました。配信は続いています。" : "録画が止まりました。配信は続いています。",
+            icon: "externaldrive.badge.exclamationmark"
+        ))
+    }
+    if let quality = status.quality, status.publish.isLive {
+        if quality.limits.contains(.thermal) {
+            notices.append(ScreenNotice(text: "本体が熱いので、\(quality.resolution.shortSide)p・\(quality.fps)コマに下げています。", icon: "thermometer.high"))
+        } else if quality.limits.contains(.network) {
+            notices.append(ScreenNotice(text: "回線が細いので、画質を下げています。", icon: "cellularbars"))
+        }
+    }
+    if status.startedLowered {
+        notices.append(ScreenNotice(text: "選んだ画質を使えないので、下げて始めました。", action: .dismissLowered))
+    }
+    switch chat {
+    case .quotaExhausted: notices.append(ScreenNotice(text: "今日はコメントをこれ以上読めません。配信は続いています。", icon: "text.bubble"))
+    case .authRequired: notices.append(ScreenNotice(text: "コメントを読めません。配信のあとにログインし直してください。", icon: "text.bubble"))
+    default: break
+    }
+    if status.bgmFailed { notices.append(ScreenNotice(text: "BGM の曲を開けません。「ほか」から選び直してください。", icon: "music.note")) }
+    if status.captions == .unavailable { notices.append(ScreenNotice(text: "字幕を出せません。声は配信に入っています。", icon: "captions.bubble")) }
+    if status.apiProblem { notices.append(ScreenNotice(text: "YouTube に反映できませんでした。", action: .dismissProblem)) }
+    if let percent = device.batteryPercent, percent <= 10, device.charging != true {
+        notices.append(ScreenNotice(text: "電池が残り\(percent)%です。充電してください。", icon: "battery.25percent"))
+    }
+    return Array(notices.prefix(2))
+}
+
+/// 省電力表示に出す、直してほしいこと。無ければ何も出さない。
+public func dimLines(_ status: LiveStatus) -> [String] {
+    var lines: [String] = []
+    if !status.publish.isLive { lines.append("つなぎ直しています") }
+    if !status.problems.subtracting([.feed]).isEmpty { lines.append("カメラかマイクが止まっています") }
+    if status.quality?.limits.contains(.thermal) == true { lines.append("本体が熱くなっています") }
+    return lines
+}
+
+extension PublishState {
+    public var isReconnecting: Bool { if case .reconnecting = self { true } else { false } }
+}
