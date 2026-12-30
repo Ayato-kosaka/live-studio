@@ -376,6 +376,22 @@ struct LiveControllerTests {
         #expect(app.scenes.value.active?.layers.count == 3)
     }
 
+    @Test func aPipBeingDraggedIsShownButSavedOnlyAtTheEnd() throws {
+        let app = TestApp()
+        app.changeScene { try $0.withPip(true) }
+        func shown() -> Frame? { app.engine.told.withLock { $0.scene?.pip?.frame } }
+        let before = try #require(app.scenes.value.active?.pip?.frame)
+        let moved = before.pipMoved(-0.3, 0.2)
+        app.tell { await $0.showPip(moved) }
+        #expect(shown() == moved && app.scenes.value.active?.pip?.frame == before)
+        app.tell { await $0.changePip { var pip = $0.shaped(.round, .portrait); pip.frame = moved; return pip } }
+        #expect(shown() == moved && app.scenes.value.active?.pip?.frame == moved && app.scenes.value.active?.pip?.cornerRadius == 1)
+        // 元の場所に戻して離しても、途中の絵のまま残らない。
+        app.tell { await $0.showPip(before) }
+        app.tell { await $0.changePip { $0 } }
+        #expect(shown() == moved)
+    }
+
     @Test func usesTheSuggestedQualityUntilTheUserDeclines() throws {
         let app = TestApp()
         let lower = try QualityTarget(resolution: .p720, fps: 30, videoBitrateKbps: 4_000)

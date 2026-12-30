@@ -363,6 +363,28 @@ struct VideoPipelineTests {
         #expect(single.cameras.state.withLock { $0.request?.plan } == CameraPlan(main: .back))
     }
 
+    @Test func 熱いあいだは小窓のカメラを閉じ_最後のコマを写真として出す() throws {
+        let pip = Layer.cameraPip(.init(id: "pip", frame: Frame(x: 0.6, y: 0.6, width: 0.3, height: 0.3)))
+        let rig = Rig(Scene(id: "s", name: "s", layers: [camera, pip]))
+        let screen = FakePreview()
+        rig.pipeline.attach(screen)
+        rig.run(500)
+        #expect(rig.renderer.lastJob?.labels == ["BACK", "FRONT"])
+        rig.set { $0.quality.thermalLevel = .hot }
+        #expect(rig.cameras.state.withLock { $0.request?.plan } == CameraPlan(main: .back))
+        rig.run(500)
+        #expect(rig.renderer.lastJob?.labels == ["BACK", "FRONT"])
+        // 冷めたら、動く映像に戻す。
+        rig.set { $0.quality.thermalLevel = .warm }
+        #expect(rig.cameras.state.withLock { $0.request?.plan } == CameraPlan(main: .back, pip: .front))
+        // 熱いあいだに小窓を外したら、写真も残さない。
+        rig.set { $0.quality.thermalLevel = .hot }
+        rig.set { $0.scene.layers = [camera] }
+        rig.run(200)
+        #expect(rig.renderer.lastJob?.labels == ["BACK"])
+        #expect(screen.state.withLock { $0.shown } > 0)
+    }
+
     @Test func 触った場所をカメラの絵の中の位置に直して1度だけ頼む() throws {
         let rig = Rig(Scene(id: "s", name: "s", layers: [.camera(.init(id: "camera", facing: .front, mirrored: true))]))
         rig.run(200)

@@ -183,7 +183,7 @@ final class CaptureCameras: CameraDriver, @unchecked Sendable {
     private func configure(_ request: CameraRequest) throws {
         guard let session, let mainFacing = request.plan.main, let main = eyes[mainFacing] else { throw Unavailable() }
         if let multi = session as? AVCaptureMultiCamSession, let pip = request.plan.pip.flatMap({ eyes[$0] }) {
-            let wanted = MultiCamWanted(shortSide: request.shortSide, fps: request.fps, stabilized: request.controls.stabilization)
+            let wanted = MultiCamWanted(main: mainFacing, shortSide: request.shortSide, fps: request.fps, stabilized: request.controls.stabilization)
             if multiCamWanted != wanted || main.shape == nil || pip.shape == nil {
                 try fit(multi, main, pip, wanted)
                 multiCamWanted = wanted
@@ -203,6 +203,8 @@ final class CaptureCameras: CameraDriver, @unchecked Sendable {
     }
 
     private struct MultiCamWanted: Equatable {
+        /// 前後を入れ替えたら、大きいほうの撮り方も入れ替える。
+        var main: CameraFacing
         var shortSide: Int
         var fps: Int
         var stabilized: Bool

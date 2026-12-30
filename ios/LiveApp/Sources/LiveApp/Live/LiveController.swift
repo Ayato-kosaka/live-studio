@@ -126,6 +126,8 @@ public actor LiveController {
     private var lowered = false
     private var shownEffects = EffectSettings()
     private var trialEffects: EffectSettings?
+    /// 指で動かしている途中の小窓。離したら場面に書く。
+    private var trialPip: Frame?
     private var commentOverlay = CommentOverlay()
     private var overlayWake: Task<Void, Never>?
     private var reaction: Reaction?
@@ -741,6 +743,19 @@ public actor LiveController {
         parts.engine.setEffects(effects)
     }
 
+    /// 小窓を指で動かしている途中。保存しない。nil なら、場面のとおりに戻す。
+    public func showPip(_ frame: Frame?) {
+        trialPip = frame
+        if let scene = shownScene() { parts.engine.setScene(scene) }
+    }
+
+    /// 小窓の位置・大きさ・形を決めて、使っている場面に残す（F-04）。
+    public func changePip(_ change: @escaping @Sendable (Layer.CameraPip) -> Layer.CameraPip) async {
+        await scenes.update { $0.changingActive { $0.changingPip(change) } }
+        // 残してから外す。先に外すと、一瞬だけ元の場所に戻る。
+        showPip(nil)
+    }
+
     public func setMuted(_ on: Bool) { update { $0.micMuted = on } }
 
     public func toggleMute() { setMuted(!status.value.micMuted) }
@@ -882,6 +897,13 @@ public actor LiveController {
                 guard case .text(var text) = layer else { return layer }
                 text.motion = .none
                 return .text(text)
+            }
+        }
+        if let trialPip {
+            scene = scene.changingPip {
+                var pip = $0
+                pip.frame = trialPip
+                return pip
             }
         }
         return scene

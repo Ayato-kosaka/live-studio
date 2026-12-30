@@ -329,6 +329,11 @@ public final class AppModel {
 
     public func flipCamera() { order { await $0.flipCamera() } }
 
+    /// 小窓を指で動かしている途中。保存しない。
+    public func showPip(_ frame: Frame) { order { await $0.showPip(frame) } }
+
+    public func changePip(_ change: @escaping @Sendable (Layer.CameraPip) -> Layer.CameraPip) { order { await $0.changePip(change) } }
+
     public func setCameraOff(_ on: Bool) { order { await $0.setCameraOff(on) } }
 
     public func setZoom(_ zoom: Float) { order { await $0.setZoom(zoom) } }

@@ -189,10 +189,11 @@ private struct ScenePanel: View {
             if model.isOn(.dualCamera) {
                 let together = model.capabilities.frontAndBackTogether
                 SwitchRow(
-                    title: "前後のカメラを同時に映す", note: together ? nil : "この端末では使えません。「切替」で前と後ろを入れ替えられます",
+                    title: "もう1つのカメラを小窓で映す", note: together ? nil : "この端末では使えません。「切替」で前と後ろを入れ替えられます",
                     isOn: together && scenes.active?.pip?.visible == true
                 ) { on in model.changeScenes { try $0.changingActive { try $0.withPip(on) } } }
                     .disabled(!together)
+                if together, let scene = scenes.active, let pip = scene.pip, pip.visible { InsetSettings(pip: pip, orientation: scene.orientation) }
             }
             HStack(spacing: 10) {
                 SecondaryButton(title: "編集", icon: "pencil") {

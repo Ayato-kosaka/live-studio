@@ -56,6 +56,7 @@ struct StageLayout<Overlay: View, Controls: View>: View {
                         let fill = model.settings.fillPreview && drawing == nil
                         EnginePreview(engine: model.services.parts.engine)
                             .overlay { StageTouch(pen: drawing) }
+                            .overlay { if drawing == nil { InsetOver() } }
                             .aspectRatio(model.settings.orientation == .portrait ? 9 / 16 : 16 / 9, contentMode: fill ? .fill : .fit)
                             .frame(maxWidth: fill ? .infinity : nil, maxHeight: fill ? .infinity : nil)
                             .clipShape(.rect(cornerRadius: 12))

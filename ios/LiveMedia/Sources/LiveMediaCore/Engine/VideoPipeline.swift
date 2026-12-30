@@ -123,6 +123,8 @@ final class VideoPipeline: @unchecked Sendable {
     private var sources: [CameraFacing: SceneComposer.Source] = [:]
     /// 主の画面に出している絵。切り替え中は、次が届くまで前のものを出し続ける。
     private var shown: (facing: CameraFacing, source: SceneComposer.Source)?
+    /// 小窓の最後のコマ。熱でもう1台のカメラを閉じているあいだ、写真として出す。
+    private var still: (facing: CameraFacing, source: SceneComposer.Source)?
     private var feeds: [FeedSource: OpenFeed] = [:]
     private var pictures: [String: (picture: LayerPicture, image: any MediaImage)] = [:]
     private var focused: (point: FocusPoint, at: FocusPoint)?
@@ -383,6 +385,13 @@ final class VideoPipeline: @unchecked Sendable {
         plan = CameraPlan(
             settings.scene, available: Set(parts.cameras.cameras.map(\.facing)), together: parts.cameras.frontAndBackTogether, off: settings.controls.off
         )
+        let wantedPip = plan.pip
+        if let pip = wantedPip, !allows(.secondCamera) {
+            if let last = sources[pip] { still = (pip, last) }
+            plan.pip = nil
+        }
+        // 小窓を外した・前後を入れ替えたら、古い写真は使わない。
+        if still?.facing != wantedPip { still = nil }
         for facing in before.open.subtracting(plan.open) {
             sources[facing] = nil
             onEvent(.problem(place: Self.place(facing), nil))
@@ -506,6 +515,7 @@ final class VideoPipeline: @unchecked Sendable {
             guard plan.open.contains(facing), !background else { return }
             let source = SceneComposer.Source(image: image, shape: shape)
             sources[facing] = source
+            if facing == plan.pip { still = nil }
             guard facing == plan.main else { return }
             let first = shown == nil || shown?.facing != facing
             shown = (facing, source)
@@ -569,7 +579,8 @@ final class VideoPipeline: @unchecked Sendable {
         let job = composer.compose(.init(
             scene: settings.scene, overlay: settings.overlay, effects: settings.effects, pictures: pictures.mapValues(\.image),
             beautyCap: quality.beauty, allowsMotion: allows(.motion), animatesImages: config.animatedImages, mainCamera: shown,
-            pipCamera: plan.pip.flatMap { facing in sources[facing].map { (facing, $0) } },
+            // 冷めて開き直した直後は、最初のコマが届くまで写真のまま。
+            pipCamera: plan.pip.flatMap { facing in sources[facing].map { (facing, $0) } } ?? still,
             standby: shown == nil ? settings.standby : nil,
             feeds: feeds.compactMapValues { $0.lost ? nil : $0.source }, playlist: playlist.shown, nowMs: nowMs, epochMs: parts.epochMs()
         ), width: width, height: height)
