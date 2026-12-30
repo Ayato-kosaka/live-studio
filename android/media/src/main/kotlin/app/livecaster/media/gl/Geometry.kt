@@ -55,6 +55,16 @@ internal object Geometry {
         (0..3).sumOf { (l[it * 4 + row] * r[col * 4 + it]).toDouble() }.toFloat()
     }
 
+    /** 平面の写し方（[affine]）の逆。 */
+    fun invert(m: FloatArray): FloatArray {
+        val det = m[0] * m[5] - m[4] * m[1]
+        val a = m[5] / det
+        val b = -m[4] / det
+        val d = -m[1] / det
+        val e = m[0] / det
+        return affine(a, b, -(a * m[12] + b * m[13]), d, e, -(d * m[12] + e * m[13]))
+    }
+
     /** 点 (x, y) を写す。 */
     fun map(m: FloatArray, x: Float, y: Float): Pair<Float, Float> =
         (m[0] * x + m[4] * y + m[12]) to (m[1] * x + m[5] * y + m[13])
@@ -139,6 +149,27 @@ internal object Geometry {
         val down = (dy * cos(rad) - dx * sin(rad)).toFloat() / h + 0.5f
         val (u, v) = map(cameraCrop(source, deviceRotation, w, h), across.coerceIn(0f, 1f), 1 - down.coerceIn(0f, 1f))
         return u to 1 - v
+    }
+}
+
+/**
+ * 顔の補正が使う座標「立てた元の絵」。視聴者から見て正しい向きに立てた、切り落とす前のカメラの絵で、
+ * 単位はその画素、左上が原点。切り抜きや拡大を変えても、顔の位置の意味が変わらない。
+ */
+internal class ViewSpace(source: SourceShape, deviceRotation: Int, surfaceMatrix: FloatArray) {
+    private val turned = source.followsDevice && Math.floorMod(deviceRotation, 180) == 90
+    val width = if (turned) source.height else source.width
+    val height = if (turned) source.width else source.height
+    private val whole = Geometry.cameraCrop(source, deviceRotation, width.toFloat(), height.toFloat())
+    private val toUnit = Geometry.affine(1f / width, 0f, 0f, 0f, -1f / height, 1f)
+
+    /** 立てた元の絵 → テクスチャの座標。 */
+    val toTexture: FloatArray = Geometry.multiply(surfaceMatrix, Geometry.multiply(whole, toUnit))
+
+    /** 立てた元の絵 → 貼り付けの中の位置（左下が原点）。 */
+    fun toLayer(source: SourceShape, deviceRotation: Int, layerW: Float, layerH: Float): FloatArray {
+        val crop = Geometry.cameraCrop(source, deviceRotation, layerW, layerH)
+        return Geometry.multiply(Geometry.invert(crop), Geometry.multiply(whole, toUnit))
     }
 }
 

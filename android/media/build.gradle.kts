@@ -17,6 +17,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // 端末の試験でも、同じ CG の顔を使う。
+    sourceSets["androidTest"].resources.srcDir("src/test/resources")
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
@@ -31,6 +33,8 @@ android {
 dependencies {
     api(project(":core"))
     implementation(libs.kotlinx.coroutines.android)
+    // 顔の点を端末の中で取る（docs/beauty.md）。使うのは推論の部品だけで、通信する部品は入っていない。
+    implementation(libs.litert)
 
     testImplementation(testFixtures(project(":core")))
     testImplementation(libs.kotlin.test.junit)

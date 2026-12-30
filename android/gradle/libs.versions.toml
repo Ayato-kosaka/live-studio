@@ -19,6 +19,7 @@ androidxTestRunner = "1.7.0"
 androidxTestExt = "1.3.0"
 espresso = "3.7.0"
 androidxTestRules = "1.7.0"
+litert = "2.5.0"
 lwjgl = "3.4.3"
 tomcatAnnotations = "9.0.125"
 zxing = "3.5.4"
@@ -45,6 +46,8 @@ compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
 
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
+
+litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }

@@ -19,7 +19,12 @@
 | Material Icons（使う絵の形だけを `AppIcons.kt` に写した） | 1.7.8 | Apache-2.0 |
 | Google Play 開発者サービス（play-services-auth と、連れてくる base・basement・tasks・fido・auth-base・auth-api-phone） | 22.0.0 ほか | **Android Software Development Kit License**（例外。理由は `docs/decisions.md`） |
 
-上の部品が連れてくるもの（AndroidX の各部品、JetBrains Annotations、JSpecify、Guava ListenableFuture）も Apache-2.0。
+| LiteRT（顔の点を取る推論。litert・litert-api） | 2.5.0 | Apache-2.0 |
+| MediaPipe BlazeFace（短い距離用）のモデル `face_detector.tflite` | `face_landmarker.task` float16 版の中身 | Apache-2.0 |
+| MediaPipe Face Mesh V2 のモデル `face_landmarks_detector.tflite` | 同 | Apache-2.0 |
+| MediaPipe の標準の顔（`canonical_face_model.obj`。点の網 `mesh.bin` の元） | 取得日 2026-12-30 | Apache-2.0 |
+
+上の部品が連れてくるもの（AndroidX の各部品、JetBrains Annotations、JSpecify、Guava とその ListenableFuture）も Apache-2.0。塗り分けの地図・メイクの色・フィルター・飾りの絵は自作。
 
 ## ビルドと試験だけに使い、アプリに入らないもの
 
@@ -52,6 +57,17 @@ Robolectric がこのほかに連れてくるもの（Guava・Conscrypt・AutoVa
 |---|---|---|---|
 | ffmpeg・ffprobe | 6.1 以上（OS の配布物） | LGPL-2.1 以上・GPL-2 以上（作り方による） | 送信の結合試験。素材を作り、RTMP を受け、届いたものを検査する |
 | Mesa（EGL・GLES のソフトウェア描画） | OS の配布物 | MIT | 映像の試験。GPU の無い場所で本物のシェーダーを動かす |
+| ai-edge-litert・NumPy（Python） | 2.5.0・2.6.0 | Apache-2.0・BSD-3-Clause | 試験用の顔の点の記録。アプリと同じモデルを PC で動かす |
+| Blender（bpy）・MPFB | 5.3.1・2.0.18 | GPL-3.0 以上（呼ぶだけで配らない） | 試験に使う、実在しない人の CG を描く |
 | glslang（glslangValidator） | OS の配布物 | BSD-3-Clause・Apache-2.0・MIT ほか（配布物の表示では、構文解析の生成ファイル1組が GPL-3。呼ぶだけで配らない） | 映像の試験。シェーダーの文法を検査する |
+
+## 試験の絵の素材
+
+`android/media/src/test/resources/face/` の CG に使ったもの。どれも CC0 で、アプリには入らない。
+
+| 素材 | ライセンス |
+|---|---|
+| MakeHuman の人体・肌・目・歯・髪・服（MPFB の標準の素材） | CC0-1.0 |
+| Poly Haven の HDRI `urban_street_01` | CC0-1.0 |
 
 RTMP(S) の送信は公開された仕様から自分で書いていて、外の部品は使っていない。

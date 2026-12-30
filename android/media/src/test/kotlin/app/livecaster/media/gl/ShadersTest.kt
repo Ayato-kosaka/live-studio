@@ -11,10 +11,12 @@ class ShadersTest {
     @Test
     fun 全部の組み合わせが文法どおり() {
         val directory = File("build/shaders").apply { mkdirs() }
-        val files = listOf(File(directory, "quad.vert").apply { writeText(Shaders.vertex()) }) +
-            Shaders.allKeys(external = true).mapIndexed { i, key ->
-                File(directory, "$i-${key.fragment}").apply { writeText(Shaders.fragment(key)) }
-            }
+        val files = Shaders.allKeys(external = true).flatMapIndexed { i, key ->
+            listOf(
+                File(directory, "$i-${key.fragment}").apply { writeText(Shaders.fragment(key)) },
+                File(directory, "$i-${key.vertex}").apply { writeText(Shaders.vertex(key)) },
+            )
+        }
         val process = try {
             ProcessBuilder(listOf("glslangValidator") + files.map { it.path }).redirectErrorStream(true).start()
         } catch (e: IOException) {

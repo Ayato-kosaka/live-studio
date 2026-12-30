@@ -22,7 +22,7 @@ internal class ColorAdjust(
         private const val LG = 0.7152f
         private const val LB = 0.0722f
 
-        /** 何もしないなら null（計算ごと外す）。美肌の強さはここでは見ない。 */
+        /** 何もしないなら null（計算ごと外す）。顔の補正はここでは見ない。 */
         fun of(e: EffectSettings): ColorAdjust? {
             if (e.brightness == 0f && e.contrast == 0f && e.saturation == 0f && e.warmth == 0f) return null
             val gainR = 1f + 0.12f * e.warmth

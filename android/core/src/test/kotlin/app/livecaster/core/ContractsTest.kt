@@ -14,9 +14,14 @@ import app.livecaster.core.encoded.EncodedFrame
 import app.livecaster.core.metrics.LogRecord
 import app.livecaster.core.metrics.MetricSample
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FaceShape
+import app.livecaster.core.scene.FilterChoice
+import app.livecaster.core.scene.Makeup
+import app.livecaster.core.scene.SkinCare
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
+import kotlinx.serialization.json.Json
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -68,6 +73,20 @@ class ContractsTest {
         assertTrue(EffectSettings().isNeutral)
         assertFalse(EffectSettings(warmth = -0.1f).isNeutral)
         assertFailsWith<IllegalArgumentException> { EffectSettings(smoothing = 1.1f) }
+        assertFalse(EffectSettings(filter = FilterChoice("film")).needsFace)
+        assertTrue(EffectSettings(shape = FaceShape(chin = -0.1f)).needsFace)
+        assertTrue(EffectSettings(makeup = Makeup("rose", amount = 0f)).isNeutral)
+        assertFailsWith<IllegalArgumentException> { FaceShape(slim = -0.1f) }
+        assertFailsWith<IllegalArgumentException> { SkinCare(tone = 1.1f) }
+    }
+
+    @Test
+    fun 前の版で保存した補正をそのまま読める() {
+        val json = Json { ignoreUnknownKeys = true }
+        val old = json.decodeFromString(EffectSettings.serializer(), """{"smoothing":0.3,"warmth":0.2,"preset":"あたたかく"}""")
+        assertEquals(EffectSettings(smoothing = 0.3f, warmth = 0.2f, preset = "あたたかく"), old)
+        val all = old.copy(shape = FaceShape(slim = 0.6f), makeup = Makeup("rose", lip = 1.5f), filter = FilterChoice("film"), accessory = "cat")
+        assertEquals(all, json.decodeFromString(EffectSettings.serializer(), json.encodeToString(EffectSettings.serializer(), all)))
     }
 
     @Test

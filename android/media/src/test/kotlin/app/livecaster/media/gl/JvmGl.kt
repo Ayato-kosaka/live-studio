@@ -85,6 +85,8 @@ internal class JvmGl : GlApi, AutoCloseable {
 
     override fun uniform(location: Int, x: Float, y: Float) = GLES30.glUniform2f(location, x, y)
 
+    override fun uniform(location: Int, x: Float, y: Float, z: Float, w: Float) = GLES30.glUniform4f(location, x, y, z, w)
+
     override fun uniformMatrix(location: Int, columnMajor: FloatArray) =
         GLES30.glUniformMatrix4fv(location, false, columnMajor)
 
@@ -122,21 +124,51 @@ internal class JvmGl : GlApi, AutoCloseable {
     var targets = 0
         private set
 
-    override fun createTarget(width: Int, height: Int): RenderTarget {
+    override fun upload(texture: Int, width: Int, height: Int, rgba: ByteBuffer, mipmap: Boolean) {
+        bindTexture(0, texture, external = false)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA8, width, height, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, rgba)
+        if (mipmap) {
+            GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
+        }
+    }
+
+    override fun createCube(size: Int, rgba: ByteBuffer): Int {
+        val id = GLES30.glGenTextures()
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, id)
+        for (name in listOf(GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_TEXTURE_MAG_FILTER)) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, name, GLES30.GL_LINEAR)
+        }
+        for (name in listOf(GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_TEXTURE_WRAP_R)) {
+            GLES30.glTexParameteri(GLES30.GL_TEXTURE_3D, name, GLES30.GL_CLAMP_TO_EDGE)
+        }
+        GLES30.glTexImage3D(GLES30.GL_TEXTURE_3D, 0, GLES30.GL_RGBA8, size, size, size, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, rgba)
+        return id
+    }
+
+    override fun bindCube(unit: Int, id: Int) {
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_3D, id)
+    }
+
+    override fun createTarget(width: Int, height: Int, colors: Int): RenderTarget {
         targets++
-        val texture = createTexture(false)
-        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, width, height)
+        val textures = IntArray(colors) {
+            createTexture(false).also { GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, width, height) }
+        }
         val fb = GLES30.glGenFramebuffers()
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fb)
-        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, texture, 0)
+        val places = IntArray(colors) { GLES30.GL_COLOR_ATTACHMENT0 + it }
+        for (i in 0 until colors) GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, places[i], GLES30.GL_TEXTURE_2D, textures[i], 0)
+        GLES30.glDrawBuffers(places)
         check(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE)
-        return RenderTarget(fb, texture, width, height)
+        return RenderTarget(fb, textures, width, height)
     }
 
     override fun deleteTarget(target: RenderTarget) {
         targets--
         GLES30.glDeleteFramebuffers(target.framebuffer)
-        deleteTexture(target.texture)
+        target.textures.forEach(::deleteTexture)
     }
 
     /** 画面の代わり。null への描画はここへ向ける。 */
@@ -158,6 +190,68 @@ internal class JvmGl : GlApi, AutoCloseable {
     }
 
     override fun drawQuad() = GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
+
+    override fun createMesh(movingSize: Int, fixedSize: Int, fixed: FloatArray, indices: ShortArray): Mesh {
+        val array = GLES30.glGenVertexArrays()
+        val buffers = IntArray(3) { GLES30.glGenBuffers() }
+        val vertices = fixed.size / fixedSize
+        GLES30.glBindVertexArray(array)
+        for ((i, size) in listOf(movingSize, fixedSize).withIndex()) {
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, buffers[i])
+            GLES30.glEnableVertexAttribArray(i)
+            GLES30.glVertexAttribPointer(i, size, GLES30.GL_FLOAT, false, 0, 0L)
+        }
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, fixed, GLES30.GL_STATIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, buffers[2])
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, indices, GLES30.GL_STATIC_DRAW)
+        GLES30.glBindVertexArray(0)
+        return Mesh(array, buffers[0], buffers[1], buffers[2], vertices, movingSize, indices.size)
+    }
+
+    override fun deleteMesh(mesh: Mesh) {
+        GLES30.glDeleteVertexArrays(mesh.array)
+        GLES30.glDeleteBuffers(intArrayOf(mesh.movingBuffer, mesh.fixedBuffer, mesh.indexBuffer))
+    }
+
+    override fun updateMesh(mesh: Mesh, moving: FloatArray) {
+        check(moving.size == mesh.vertices * mesh.movingSize)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.movingBuffer)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, moving, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+    }
+
+    override fun drawMesh(mesh: Mesh, first: Int, count: Int) {
+        GLES30.glBindVertexArray(mesh.array)
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, count, GLES30.GL_UNSIGNED_SHORT, first * 2L)
+        GLES30.glBindVertexArray(0)
+    }
+
+    override fun clearTransparent() {
+        GLES30.glClearColor(0f, 0f, 0f, 0f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
+    }
+
+    /** ソフトウェア描画では待たずに読めるので、その場で読んで渡すまで持っておく。 */
+    private val reads = HashMap<Int, ByteBuffer>()
+
+    override fun startRead(target: RenderTarget, height: Int): PendingRead {
+        val raw = ByteBuffer.allocateDirect(target.width * height * 4)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, target.framebuffer)
+        GLES30.glReadPixels(0, 0, target.width, height, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, raw)
+        val id = reads.size + 1
+        reads[id] = raw
+        return PendingRead(id, 0, raw.capacity())
+    }
+
+    override fun finishRead(read: PendingRead, into: ByteBuffer): Boolean {
+        into.clear()
+        into.put(reads.remove(read.buffer)!!).flip()
+        return true
+    }
+
+    override fun cancelRead(read: PendingRead) {
+        reads.remove(read.buffer)
+    }
 
     override fun checkError(where: String) {
         val error = GLES30.glGetError()

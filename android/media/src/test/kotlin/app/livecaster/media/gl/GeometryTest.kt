@@ -1,6 +1,5 @@
 package app.livecaster.media.gl
 
-import app.livecaster.core.control.BeautyCap
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Frame
 import org.junit.Test
@@ -62,8 +61,6 @@ class GeometryTest {
     fun 何もしない効果は計算を持たない() {
         assertNull(ColorAdjust.of(EffectSettings()))
         assertNull(ColorAdjust.of(EffectSettings(smoothing = 1f)))
-        assertNull(BeautyPlan.of(BeautyPlan.targetStrength(0f, BeautyCap.FULL), BeautyCap.FULL))
-        assertNull(BeautyPlan.of(BeautyPlan.targetStrength(1f, BeautyCap.OFF), BeautyCap.OFF))
     }
 
     @Test
@@ -73,20 +70,6 @@ class GeometryTest {
             val ramp = (0..20).map { adjust.apply(it / 20f, it / 20f, it / 20f)[0] }
             assertTrue(ramp.zipWithNext().all { (a, z) -> z >= a - 1e-6 }, "明るさ $b・コントラスト $c: $ramp")
         }
-    }
-
-    @Test
-    fun 熱の上限が下がると美肌は弱く軽くなり一瞬では変わらない() {
-        assertEquals(0.6f, BeautyPlan.targetStrength(1f, BeautyCap.LIGHT))
-        val full = checkNotNull(BeautyPlan.of(1f, BeautyCap.FULL))
-        val light = checkNotNull(BeautyPlan.of(0.6f, BeautyCap.LIGHT))
-        assertTrue(light.taps < full.taps && light.downscale > full.downscale)
-
-        val fader = StrengthFader()
-        assertEquals(1f, fader.next(1f, 0))
-        assertEquals(0.75f, fader.next(0f, 250))
-        assertEquals(0f, fader.next(0f, 5_000))
-        assertEquals(0.5f, fader.next(1f, 5_500))
     }
 
     @Test

@@ -42,6 +42,9 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             // 出荷する中身（R8 済み）を端末で確かめるための署名。ストアに出す版の鍵はリポジトリに置かず、公開の手順で付ける。
             signingConfig = signingConfigs.getByName("debug")
+            // 顔の推論の部品は CPU の種類ごとに要る。スマートフォンに無い x86 の分で、配るファイルを太らせない。
+            //noinspection ChromeOsAbiSupport
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         }
     }
     buildFeatures {
