@@ -10,7 +10,7 @@ extension DefaultLiveEngine {
     /// 本物の部品で組む。アプリに1つだけ作る。
     public convenience init(assets: any AssetResolver, clock: any LiveClock) {
         self.init(assets: assets, clock: clock, parts: EngineParts(
-            cameras: CaptureCameras(), renderer: MetalRenderer(), videoEncoders: ToolboxEncoders(), audioEncoders: AacEncoders(),
+            cameras: Self.cameraDriver(), renderer: MetalRenderer(), videoEncoders: ToolboxEncoders(), audioEncoders: AacEncoders(),
             painter: CoreTextPainter(assets: assets), media: AssetMediaReader(), mic: EngineMicrophone(), speech: OnDeviceSpeech(),
             decoders: ToolboxDecoders(),
             videoQueue: DispatchWorkQueue("video", qos: .userInteractive), paintQueue: DispatchWorkQueue("paint", qos: .utility),
@@ -19,6 +19,14 @@ extension DefaultLiveEngine {
             watchBackground: watchAppBackground, addresses: { NetworkAddresses.local() }, makeListener: { NetworkListener() },
             screen: Self.screenAccess()
         ))
+    }
+
+    private static func cameraDriver() -> any CameraDriver {
+        #if targetEnvironment(simulator)
+        SimulatedCameras()
+        #else
+        CaptureCameras()
+        #endif
     }
 
     /// 拡張との共有の置き場。組み立ての設定（App Group）に無ければ、画面の配信だけが使えない。
