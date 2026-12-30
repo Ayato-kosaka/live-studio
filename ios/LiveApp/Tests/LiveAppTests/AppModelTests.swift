@@ -182,10 +182,11 @@ struct AppModelTests {
         _ = app.model.start()
         await app.until("始まらない") { app.model.status.stage == .live }
         for zoom in stride(from: Float(1), through: 6, by: 0.05) { app.model.setZoom(zoom) }
-        app.model.setZoom(2)
-        await app.until("最後の値にならない") { app.model.status.camera.zoom == 2 }
+        // 途中では通らない値にする。
+        app.model.setZoom(2.52)
+        await app.until("最後の値にならない") { app.model.status.camera.zoom == 2.52 }
         try? await Task.sleep(for: .milliseconds(50))
-        #expect(app.model.status.camera.zoom == 2)
+        #expect(app.model.status.camera.zoom == 2.52)
         await app.end()
     }
 

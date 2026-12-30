@@ -141,7 +141,7 @@ private struct EditorCanvas: View {
                 let scale = value.second?.first?.magnification ?? before.scale
                 let angle = value.second?.second?.rotation ?? before.angle
                 let (dx, dy) = (Float((travel.width - before.travel.width) / size.width), Float((travel.height - before.travel.height) / size.height))
-                let (zoom, turn) = (Float(scale / max(before.scale, 0.01)), Float((angle - before.angle).degrees))
+                let (zoom, turn) = (Float(scale / max(before.scale, 0.01)), Float(angle.degrees - before.angle.degrees))
                 (before.travel, before.scale, before.angle) = (travel, scale, angle)
                 guard let target = model.draft?.selected, !target.locked else { return }
                 model.draft?.change(group: "gesture") {

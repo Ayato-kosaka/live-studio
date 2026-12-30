@@ -335,7 +335,7 @@ private struct Composer: View {
                         text = text.filter { !$0.isNewline }
                         send()
                     }
-                    let kept = clipped(text, to: Self.maxLength)
+                    let kept = LiveApp.clipped(text, to: Self.maxLength)
                     if kept != text { text = kept }
                 }
             Button(action: send) {

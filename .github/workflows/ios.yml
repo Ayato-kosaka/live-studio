@@ -58,8 +58,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: XcodeGen と、受けた映像を調べる ffmpeg を入れる
-        run: brew install xcodegen ffmpeg
+      - name: XcodeGen（配布物の中身を確かめる）と、受けた映像を調べる ffmpeg を入れる
+        env:
+          VERSION: 2.49.1
+          SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+          brew install ffmpeg
       - name: 組み立て・部品の試験・E2E
         run: tools/e2e-ios.sh
       - name: 出荷用の設定でも組み立てられることを見る（署名はしない）

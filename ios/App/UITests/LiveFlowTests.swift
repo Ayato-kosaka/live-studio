@@ -68,7 +68,7 @@ final class LiveFlowTests: XCTestCase {
         see(app.buttons["配信を始める"])
     }
 
-    /// 前の回と、書き換えていない設定が残り、落ちたあとも画面が開く。
+    /// ログインの設定が無い版でも、配信キーを入れれば始められる。キーは、アプリを終わらせても残る。
     func testAStreamKeyIsEnoughWithoutSigningIn() throws {
         // 相手の場所だけで、認可を渡さない。ログインの無い版と同じになる。
         let app = try launch(["LC_STAND_YOUTUBE": "http://127.0.0.1:1"])

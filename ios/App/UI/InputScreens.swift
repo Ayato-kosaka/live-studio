@@ -49,7 +49,7 @@ struct ExternalCameraScreen: View {
         if model.scenes.active?.shows(.externalCamera) != true {
             PrimaryButton(title: "いまの場面に入れる", icon: "plus") { model.showFeed(.externalCamera) }
         }
-        LabeledSlider(label: "外部カメラの音量", value: model.settings.mix.externalCamera) { value in model.change { $0.mix.externalCamera = value } }
+        VolumeSlider(label: "外部カメラの音量", mix: \.externalCamera)
         SecondaryButton(title: "合言葉を新しくする") {
             model.renewExternalCameraKey()
             key = model.externalCameraKey

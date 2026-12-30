@@ -32,7 +32,7 @@ final class Boot {
 
         let platform = AppPlatform(
             transport: URLSessionTransport(), device: DeviceWatch(), host: LiveSession(), vault: vault,
-            makeEngine: { DefaultLiveEngine(assets: $0, clock: $1) }, makePublisher: { RtmpStreamPublisher(clock: $0) },
+            makeEngine: { DefaultLiveEngine(assets: $0, clock: $1) }, makePublisher: { RtmpStreamPublisher(clock: $0, channels: NetworkChannel.Factory()) },
             consent: { await GoogleConsent.shared.ask($0, callbackScheme: $1) },
             companion: CompanionNetwork(
                 listener: { NetworkListener() }, channels: NetworkChannel.Factory(), ciphers: SystemCiphers(), address: LocalAddress.current

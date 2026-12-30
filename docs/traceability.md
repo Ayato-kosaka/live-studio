@@ -88,3 +88,33 @@ F-17・F-19〜F-36 の「場所」は、先に置いた型と口。画面から�
 
 - 配信キーだけの配信では、コメントを読まない。core には公開の配信のコメントを読む口（`PublicLiveLookup`）がある。API キーをビルドの設定で渡すと決めたので、F-35 でつなぐ
 - 投げ銭の通知に「この段より上だけ」を選ぶ欄が無い（判定は `AlertQueue` にある）。仕様は求めていない
+
+# 機能と、実装・試験の対応（iPhone の画面とアプリ本体）
+
+`ios/App`・`ios/LiveApp` の分。映像・音・送信（`ios/LiveMedia`・`ios/LiveStream`）は含めない。2026-12-30 の状態。
+
+**`ios/App`（SwiftUI）は未コンパイル。** Mac が無く、文法（`swiftc -parse`）と、XcodeGen で `project.yml` からプロジェクトを作れることまでを Linux で確かめた。ビルド・画面・E2E（`tools/e2e-ios.sh`）は、まだ1度も動かしていない。
+だから画面を持つ機能は、試験が通っていても「Mac 待ち」と書く。試験は全部 `ios/LiveApp/Tests` のもので、画面を通さず `AppModel`（画面の値と頼み）から先を試す。
+
+| 機能 | 実装の場所（画面 → 進行 → 処理） | 走った試験 | 状態 |
+|---|---|---|---|
+| F-02 ログインと配信枠・配信キー | `UI/Panels` → `Model/AppModel+Account` → LiveCore `GoogleSignIn`、`Platform/GoogleConsent`・`Platform/KeychainVault` | `AppModelTests`・`PartsTests` | Mac 待ち。本物の Google のログインは、クライアントの登録後に実機で |
+| F-03 続きから配信 | `UI/PrepareScreen`・`UI/Panels` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち（2台の端末での引き継ぎ） |
+| F-06 貼り付けと場面 | `UI/ScenesScreen`・`UI/SceneEditorScreen`・`UI/LayerControls` → `Scene/` → `Store/SceneRepository` | `PartsTests` | Mac 待ち |
+| F-07 ブラウザウィジェット | `Platform/WidgetPainter`（WKWebView の画を渡す）、開く・回数は `Picture/WidgetPlan` | `PartsTests` | Mac 待ち（取り出しの重さと熱は実機） |
+| F-09 コメントの取得は1か所 | `Live/LiveController` → LiveCore `DefaultChatHub` | `LiveControllerTests`・`AppModelTests` | Mac 待ち |
+| F-10 固定・送信・非表示・追放 | `UI/CommentsScreen` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests` | Mac 待ち |
+| F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち |
+| F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Store/Records`・LiveCore `FileSessionLog` | `LiveControllerTests`・`PartsTests` | Mac 待ち |
+| F-15 お知らせ・要望 | `UI/SettingsScreen` → `Remote/Feedback` | `PartsTests` | Mac 待ち（受け取り先が未定） |
+| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`・`LiveControllerTests` | Mac 待ち |
+| F-19 リモコン | `UI/CompanionScreens` → `Companion/`、暗号は `Platform/SystemCiphers` | `CompanionTests`（Android の見本 `testdata/companion` と同じ鍵・証明・暗号文になること、外れた合言葉、切れたとき） | Mac 待ち（実機どうし・Android との相互） |
+| F-23 お絵描き・F-24 QR | `UI/Stage`・`UI/LayerControls` → `Picture/PictureBoard` → `Platform/ScreenPainter`・`Platform/Pictures` | `PartsTests`・`AppModelTests` | Mac 待ち（別の端末で QR を読む） |
+| F-26 コメントを重ねる・自動で消す | `Live/CommentOverlay` → `Picture/PictureBoard` | `LiveControllerTests` | Mac 待ち（毎秒500件での見え方と熱） |
+| F-31 枠の設定と予約 | `UI/StudioScreens` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（本物の YouTube） |
+| F-32 広告 | `UI/Panels` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（収益化しているチャンネル） |
+| F-33 管理者・ギフト | `UI/CommentsScreen`・`UI/StudioScreens` → `Live/Moderation` | `PartsTests`・`StudioTests` | Mac 待ち |
+| F-34 高評価・公開のコメント | `UI/LiveScreen`・`UI/Panels` → `Live/LiveController+Watching` | `AppModelTests`・`LiveControllerTests` | Mac 待ち |
+| F-35 まとめの移り変わり | `UI/RecapScreen` → `Store/Records` | `StudioTests` | Mac 待ち |
+| F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` | `PartsTests` | Mac 待ち |
+| ほかの担当の機能の、設定と操作（F-01・04・05・08・12・17・20〜22・25・27〜30） | `UI/LiveScreen`・`UI/Panels`・`UI/SoundPanel`・`UI/InputScreens`・`UI/SettingsScreen` → `Live/LiveController` → `LiveEngine` の口 | `LiveControllerTests`・`ScreenTextTests` | Mac 待ち |

@@ -195,7 +195,7 @@ struct FeedbackScreen: View {
                     .lineLimit(6...14)
                     .field()
                     .onChange(of: text) {
-                        let kept = clipped(text, to: Feedback.maxLength)
+                        let kept = LiveApp.clipped(text, to: Feedback.maxLength)
                         if kept != text { text = kept }
                     }
                 SwitchRow(title: "端末の名前を付ける", note: "\(device) / 版 \(model.services.app.version)", isOn: withDevice) { withDevice = $0 }

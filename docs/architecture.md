@@ -19,9 +19,11 @@ ios/
   LiveCore/         Swift Package。core と同じ中身。Linux で試験できる
   LiveStream/       Swift Package。RTMP(S) の送信と外部カメラの受信。通信（ByteChannel）だけを差し替えて Linux で試験する
   LiveMedia/        Swift Package。LiveMediaCore は撮影・合成・音・録画の判断と計算（Linux で試験）、LiveMedia は Apple の枠組みに触る薄い層
-  App/              SwiftUI の画面・進行・ログイン・保存。XcodeGen の project.yml
+  LiveApp/          Swift Package。iPhone のアプリの、画面以外の全部（進行・設定と記録の保存・ログイン・リモコン・画面の値と言葉）。Linux で試験する
+  App/              SwiftUI の画面と、OS に触る薄い部品。XcodeGen の project.yml
 tools/fakeyt/       擬似 YouTube（JVM・試験用）。配信枠・コメント・1万人規模のコメントの発生
 tools/stand/        E2E の相手（JVM・試験用）。擬似 YouTube と本物の RTMP 受信（ffmpeg）をつなぎ、端末の外から回線を切る・コメントを送る
+tools/e2e-ios.sh    シミュレーターでの部品の試験と E2E（Mac で動かす）
 tools/e2e.sh        エミュレーター・端末での E2E を全部。tools/release-check.sh は出荷用 APK の検査
 ```
 

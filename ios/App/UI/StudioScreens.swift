@@ -32,7 +32,7 @@ struct SetupScreen: View {
                     .field()
                     .onAppear { description = setup.description }
                     .onChange(of: description) {
-                        let kept = clipped(description, to: BroadcastSetup.maxDescription)
+                        let kept = LiveApp.clipped(description, to: BroadcastSetup.maxDescription)
                         if kept != description { description = kept }
                         if description != model.settings.setup.description { model.changeSetup(description: description) }
                     }

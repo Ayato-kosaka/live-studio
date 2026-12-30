@@ -38,6 +38,7 @@ public struct Mix: Codable, Equatable, Sendable {
     public var alert: Float = 1
     public var playlist: Float = 1
     public var externalCamera: Float = 1
+    public var screen: Float = 1
 
     public init() {}
 
@@ -47,6 +48,7 @@ public struct Mix: Codable, Equatable, Sendable {
         alert = try c.value(.alert, or: 1)
         playlist = try c.value(.playlist, or: 1)
         externalCamera = try c.value(.externalCamera, or: 1)
+        screen = try c.value(.screen, or: 1)
     }
 }
 

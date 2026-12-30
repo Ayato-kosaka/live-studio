@@ -101,7 +101,7 @@ struct LayerControls: View {
         switch layer {
         case .text(let text):
             TextField("文字", text: Binding(get: { text.text }, set: { value in
-                edit("text") { if case .text(var text) = $0 { text.text = clipped(value, to: 200); $0 = .text(text) } }
+                edit("text") { if case .text(var text) = $0 { text.text = LiveApp.clipped(value, to: 200); $0 = .text(text) } }
             }), axis: .vertical)
             .lineLimit(1...4)
             .field()

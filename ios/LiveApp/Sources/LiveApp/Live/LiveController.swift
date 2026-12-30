@@ -882,7 +882,7 @@ public actor LiveController {
             },
             alertVolume: setting.mix.alert,
             playlistVolume: setting.mix.playlist,
-            feedVolume: [.externalCamera: setting.mix.externalCamera],
+            feedVolume: [.externalCamera: setting.mix.externalCamera, .screen: setting.mix.screen],
             inputId: setting.microphoneId,
             noiseReduction: setting.noiseReduction && remote.value.isOn(.noiseReduction)
         )
