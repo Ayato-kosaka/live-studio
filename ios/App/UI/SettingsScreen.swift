@@ -75,7 +75,7 @@ struct SettingsScreen: View {
             picker("圧縮の方式", \.hevc, [false, true]) { $0 ? "HEVC" : "H.264（おすすめ）" }
         }
         picker("キーフレームの間隔", \.keyFrameSec, AppSettings.keyFrameSeconds) { $0 == 2 ? "2秒（おすすめ）" : "\($0)秒" }
-        picker("配信を遅らせる", \.delaySec, AppSettings.delaySeconds, delayText)
+        picker("配信を遅らせる", \.delaySec, AppSettings.delaySeconds) { delayText(seconds: $0) }
     }
 
     @ViewBuilder

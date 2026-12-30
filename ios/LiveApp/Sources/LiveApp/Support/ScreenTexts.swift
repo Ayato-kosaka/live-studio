@@ -4,6 +4,9 @@ import LiveMediaCore
 
 public func orientationText(_ orientation: Orientation) -> String { orientation == .portrait ? "縦" : "横" }
 
+/// 配信を遅らせる長さ（設定の選択肢）。
+public func delayText(seconds: Int) -> String { seconds == 0 ? "しない" : seconds % 60 == 0 ? "\(seconds / 60)分" : "\(seconds)秒" }
+
 public func dimText(minutes: Int) -> String { minutes == 0 ? "しない" : "操作しないまま\(minutes)分" }
 
 public func scaleText(_ scale: Float) -> String {

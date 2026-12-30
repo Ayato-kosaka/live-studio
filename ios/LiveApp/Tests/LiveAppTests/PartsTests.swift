@@ -411,3 +411,43 @@ struct SupportTests {
         for failure in StartFailure.allCases { #expect(!failure.guidance.body.isEmpty) }
     }
 }
+
+struct PlatformPlanTests {
+    @Test func onlyVisibleWidgetsRunAndOnePageIsOpenedOnce() throws {
+        func widget(_ id: String, _ url: String, visible: Bool = true, fps: Int = 15) -> Layer {
+            .widget(Layer.Widget(id: id, frame: Frame(x: 0, y: 0, width: 0.5, height: 0.3), visible: visible, url: url, maxFps: fps))
+        }
+        #expect(WidgetPlan(scene: nil, qualityFps: 15).pages.isEmpty)
+        #expect(WidgetPlan(scene: Scene(id: "s", name: "場面"), qualityFps: 15).pages.isEmpty)
+        let scene = Scene(id: "s", name: "場面", layers: [
+            widget("a", "https://a.example/key", fps: 5), widget("b", "https://a.example/key"), widget("c", "https://c.example/key", visible: false),
+        ])
+        let plan = WidgetPlan(scene: scene, qualityFps: 10)
+        #expect(plan.pages.count == 1)
+        let (page, target) = try #require(plan.pages.first)
+        #expect(target.layerIds == ["a", "b"])
+        #expect(target.fps == 10)
+        #expect(target.pictureWidth == 540)
+        #expect(!"\(page)".contains("example"))
+        // 熱で止めても、ページは開いたままにする。
+        #expect(WidgetPlan(scene: scene, qualityFps: 0).pages[page]?.fps == 0)
+    }
+
+    @Test func aStillWidgetIsReadLessOften() {
+        var pace = WidgetPace()
+        var elapsed = 0
+        while elapsed < 2_000 { elapsed += pace.next(changed: false, fps: 10) }
+        #expect(pace.next(changed: false, fps: 10) == 500)
+        #expect(pace.next(changed: true, fps: 10) == 100)
+        #expect(pace.next(changed: false, fps: 1) == 1_000)
+    }
+
+    @Test func theLockScreenShowsOnlyALiveBroadcast() {
+        var status = LiveStatus()
+        #expect(LockScreenState(status, startedAtEpochMs: 1) == nil)
+        status.stage = .live
+        status.micMuted = true
+        status.publish = .reconnecting(lostAtMs: 0, attempt: 1, nextAttemptAtMs: nil, cause: .network)
+        #expect(LockScreenState(status, startedAtEpochMs: 1) == LockScreenState(startedAtEpochMs: 1, reconnecting: true, micMuted: true))
+    }
+}

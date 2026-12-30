@@ -1,0 +1,26 @@
+{
+  "code": "K7PMX4RT",
+  "salt": "AAECAwQFBgcICQoLDA0ODw==",
+  "iterations": 100000,
+  "hostNonce": "EBESExQVFhcYGRobHB0eHw==",
+  "remoteNonce": "ICEiIyQlJicoKSorLC0uLw==",
+  "secret": "WVixLfDG8TPi4Sgrp+CPKvXISDH9ekqrELsadRVoyaY=",
+  "remoteProof": "ImyHtSfvE0o3xEOA9N8CyxCX6HmKb94wHB0dI3066UQ=",
+  "hostProof": "QPZ3+FainWl23XMe4eDkOHcnM8v56m7GVHp8lifo1MM=",
+  "remoteKey": "iWN9W+ASQe/1ESjfNOooEGmYAc4jfJkaO+YE7ce7voA=",
+  "hostKey": "l17JcKkAGtpqQvJ8PZpKDmZYuAKF5aRsvZ/0UsLcrYA=",
+  "fromRemote": [
+    {
+      "plain": "{\"type\":\"micMuted\",\"muted\":true}",
+      "sealed": "Z0bFgurXCmX8VHzq6trGN5g7/B1diQ4NGDZNHttMiHiXyBnXj8wQEHZ4SI2SoKto"
+    },
+    {
+      "plain": "",
+      "sealed": "HSBH3O0mdSrQ0qiXJgwmXQ=="
+    },
+    {
+      "plain": "{\"type\":\"zoom\",\"zoom\":1.5}",
+      "sealed": "KoHZlGSlroS2goB3IZh9MUTSWDzK4bzNs9HKXVqpdZDWBWcmxLK296yp"
+    }
+  ]
+}

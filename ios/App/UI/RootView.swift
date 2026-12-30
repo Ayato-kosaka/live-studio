@@ -1,6 +1,7 @@
 import AVFoundation
 import LiveApp
 import LiveCore
+import Speech
 import SwiftUI
 
 struct RootView: View {
@@ -92,6 +93,15 @@ enum Permissions {
     static func request() async {
         _ = await AVCaptureDevice.requestAccess(for: .video)
         _ = await AVCaptureDevice.requestAccess(for: .audio)
+    }
+
+    /// 字幕のために話した言葉を読む許可。もう許してあれば、すぐ返る。
+    static func requestSpeech() async -> Bool {
+        if SFSpeechRecognizer.authorizationStatus() == .authorized { return true }
+        return await withCheckedContinuation { done in
+            // OS は別のスレッドから呼び返す。
+            SFSpeechRecognizer.requestAuthorization { @Sendable status in done.resume(returning: status == .authorized) }
+        }
     }
 }
 

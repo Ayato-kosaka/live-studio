@@ -65,6 +65,7 @@ struct RecapScreen: View {
     @State private var deleting = false
     @State private var files: [URL] = []
     @State private var record: URL?
+    @State private var exporting = false
     @State private var saving = false
 
     var body: some View {
@@ -97,11 +98,10 @@ struct RecapScreen: View {
                             ShareLink(item: url) { SecondaryLabel(title: "URL を送る", icon: "square.and.arrow.up") }.buttonStyle(.plain)
                         }
                     }
-                    Group {
-                        if let record {
-                            ShareLink(item: record) { SecondaryLabel(title: "計測の記録を書き出す", icon: "square.and.arrow.down") }.buttonStyle(.plain)
-                        } else {
-                            SecondaryButton(title: "計測の記録を書き出す", icon: "square.and.arrow.down") {}.disabled(true)
+                    SecondaryButton(title: "計測の記録を書き出す", icon: "square.and.arrow.down") {
+                        Task {
+                            record = await model.exportRecord(recap)
+                            exporting = record != nil
                         }
                     }
                     Note(text: "温度・画質・回線の1秒ごとの記録です。コメントと配信キーは入りません。")
@@ -111,8 +111,8 @@ struct RecapScreen: View {
             .safeAreaInset(edge: .bottom) { PrimaryButton(title: "閉じる") { model.home() }.padding(20).background(Palette.background) }
             .page("配信のまとめ")
             .toolbar { Button { deleting = true } label: { Image(systemName: "trash") }.accessibilityLabel("このまとめを消す") }
-            .task(id: recap.recordings) { files = model.recordings(recap).filter { FileManager.default.fileExists(atPath: $0.path) } }
-            .task { record = await model.exportRecord(recap) }
+            .task(id: recap.recordings) { files = model.recordings(recap) }
+            .fileMover(isPresented: $exporting, file: record) { if case .failure = $0 { model.say("書き出せませんでした") } }
             .alert("このまとめを消しますか", isPresented: $deleting) {
                 Button("消す", role: .destructive) { model.deleteRecap(recap) }
                 Button("やめる", role: .cancel) {}

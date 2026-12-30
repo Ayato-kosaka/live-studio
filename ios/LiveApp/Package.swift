@@ -20,7 +20,7 @@ let package = Package(
             "LiveCore", "LiveStream", .product(name: "LiveMediaCore", package: "LiveMedia"),
         ]),
         .testTarget(name: "LiveAppTests", dependencies: [
-            "LiveApp", .product(name: "LiveCoreTesting", package: "LiveCore"),
+            "LiveApp", .product(name: "LiveCoreTesting", package: "LiveCore"), .product(name: "LiveStreamTesting", package: "LiveStream"),
         ]),
     ],
     swiftLanguageModes: [.v6]

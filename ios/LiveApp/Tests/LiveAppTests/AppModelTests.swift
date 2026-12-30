@@ -2,6 +2,7 @@ import Foundation
 import LiveCore
 import LiveMediaCore
 import LiveStream
+import LiveStreamTesting
 import Synchronization
 import Testing
 @testable import LiveApp
@@ -18,7 +19,7 @@ final class ModelApp {
     let directory: URL
     let model: AppModel
 
-    init(signIn: Bool = false, publicChat: Bool = false, directory: URL? = nil) async {
+    init(signIn: Bool = false, publicChat: Bool = false, companion: Bool = false, directory: URL? = nil) async {
         let place = directory ?? FileManager.default.temporaryDirectory.appendingPathComponent("liveapp-\(UUID().uuidString)")
         self.directory = place
         parts = FakeParts(clock: SystemLiveClock(), signIn: signIn, capabilities: FakeEngine.able)
@@ -40,7 +41,10 @@ final class ModelApp {
         model = AppModel(AppServices(
             parts: parts, controller: controller, device: device, settings: settings, scenes: scenes, keys: keys, assets: assets,
             recaps: recaps, remote: remote, feedback: FeedbackSender(url: "", transport: URLSessionTransport(clock: parts.clock)), app: app,
-            recordings: recordings, signIn: signIn ? login : nil, publicLives: publicChat ? finder : nil
+            recordings: recordings, signIn: signIn ? login : nil, publicLives: publicChat ? finder : nil,
+            companion: !companion ? nil : CompanionNetwork(
+                listener: { FreePortListener() }, channels: PosixChannel.Factory(), ciphers: TestCiphers(), address: { "127.0.0.1" }
+            )
         ))
     }
 
@@ -57,6 +61,14 @@ final class ModelApp {
         model.close()
         await model.services.controller.close()
     }
+}
+
+/// 並べて走る試験どうしで番号がぶつからないように、いつも空いている番号で待ち受ける。
+final class FreePortListener: ByteListener {
+    private let real = PosixByteListener()
+    func start(port: Int, onAccept: @escaping @Sendable (any ByteChannel) -> Void) async throws -> Int { try await real.start(port: 0, onAccept: onAccept) }
+    func waitUntilStopped() async { await real.waitUntilStopped() }
+    func close() { real.close() }
 }
 
 final class FakeSignIn: SignIn {
