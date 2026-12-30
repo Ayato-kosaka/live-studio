@@ -104,8 +104,9 @@ final class CompanionClient: Sendable {
     private func join(_ wire: CompanionWire) async throws -> CompanionChannel {
         let hello = try await wire.readJSON(CompanionHello.self)
         guard hello.v == CompanionWire.version else { throw Ended(end: .refused(.version)) }
-        // 相手の言うとおりの回数を計算すると、いくらでも待たされる。
-        guard (1...CompanionCrypto.iterations * 10).contains(hello.iterations) else { throw ChannelError.lost("iterations") }
+        // 相手の言うとおりの回数を計算すると、いくらでも待たされる。少なすぎる回数は、なりすました相手が、こちらの証明から
+        // 合言葉を総当たりで当てるためのもの（1回なら、合言葉の期限のうちに当たる）。
+        guard (CompanionCrypto.iterations...CompanionCrypto.iterations * 10).contains(hello.iterations) else { throw ChannelError.lost("iterations") }
         let nonce = CompanionCrypto.random(CompanionCrypto.nonceBytes)
         let (secret, ticket): (Data, String?) = switch credential {
         case .code(let code): (ciphers.stretch(code, salt: hello.salt, iterations: hello.iterations), nil)
