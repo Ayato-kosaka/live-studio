@@ -144,6 +144,9 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
 
     private fun press(text: String) = rule.onAllNodesWithText(text)[0].performClick()
 
+    /** 文字が大きいと画面の外へ出る項目は、送って見えるようにしてから押す。 */
+    private fun reach(text: String) = rule.onAllNodesWithText(text)[0].performScrollTo().performClick()
+
     @Test
     fun preparing() {
         val (app, model) = launchApp()
@@ -159,11 +162,11 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
         press("補正")
         shot("05-effects")
-        press("愛らしく")
-        press("顔の形")
-        press("小顔 60")
+        reach("愛らしく")
+        reach("顔の形")
+        reach("小顔 60")
         shot("05-effects-shape")
-        press("メイク")
+        reach("メイク")
         shot("05-effects-makeup")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
