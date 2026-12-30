@@ -26,6 +26,20 @@ public struct EngineParts: Sendable {
     /// 同じ回線の機器から見える、この端末の住所。
     public var addresses: @Sendable () -> [String]
     public var makeListener: @Sendable () -> any ByteListener
+    /// 端末の画面（F-20）。使えない版では nil。
+    public var screen: ScreenAccess?
+
+    public struct ScreenAccess: Sendable {
+        /// 画面を撮る拡張との、共有の置き場。
+        public var directory: URL
+        /// この端末の中からだけつなげる待ち受け。
+        public var makeListener: @Sendable () -> any ByteListener
+
+        public init(directory: URL, makeListener: @escaping @Sendable () -> any ByteListener) {
+            self.directory = directory
+            self.makeListener = makeListener
+        }
+    }
 
     public struct Limits: Sendable {
         public var maxFps: Int
@@ -42,7 +56,8 @@ public struct EngineParts: Sendable {
         painter: any ArtworkPainter, media: any MediaReader, mic: any MicSource, speech: any SpeechRecognition, decoders: any DecoderFactory,
         videoQueue: any WorkQueue, paintQueue: any WorkQueue, feedQueue: any WorkQueue, limits: Limits,
         watchBackground: @escaping @Sendable (_ onChange: @escaping @Sendable (Bool) -> Void) -> Void,
-        addresses: @escaping @Sendable () -> [String], makeListener: @escaping @Sendable () -> any ByteListener
+        addresses: @escaping @Sendable () -> [String], makeListener: @escaping @Sendable () -> any ByteListener,
+        screen: ScreenAccess? = nil
     ) {
         self.cameras = cameras
         self.renderer = renderer
@@ -60,13 +75,12 @@ public struct EngineParts: Sendable {
         self.watchBackground = watchBackground
         self.addresses = addresses
         self.makeListener = makeListener
+        self.screen = screen
     }
 }
 
 /// `LiveEngine` の本物。ここにあるのは、始める・止めるの順番と、設定の置き場だけ。映像は `VideoPipeline`、音は `SoundEngine` が持つ。
 public final class DefaultLiveEngine: LiveEngine {
-    private static let feedAudio = FeedSource.externalCamera
-
     /// 利用者と自動制御が決めたこと。準備の前に渡された値も、準備ができたら効く。
     private struct State {
         var scene = Scene(id: "", name: "")
@@ -100,8 +114,9 @@ public final class DefaultLiveEngine: LiveEngine {
     private let turn = Turn()
     private let hub: SinkHub
     private let keyAsk: KeyAsk
-    private let feed: EncodedFeed
+    private let feeds: [FeedSource: EncodedFeed]
     private let receiver: ExternalCamera
+    private let screenReceiver: ScreenReceiver?
     private let captions: Captions
 
     private let stateSource = StateSource(EngineState.idle)
@@ -127,7 +142,12 @@ public final class DefaultLiveEngine: LiveEngine {
         let keyAsk = KeyAsk()
         self.keyAsk = keyAsk
         hub = SinkHub { keyAsk.ask() }
-        feed = EncodedFeed(decoders: parts.decoders, queue: parts.feedQueue)
+        let feed = EncodedFeed(decoders: parts.decoders, queue: parts.feedQueue)
+        let screenFeed = EncodedFeed(decoders: parts.decoders, queue: parts.feedQueue)
+        feeds = [.externalCamera: feed, .screen: screenFeed]
+        screenReceiver = parts.screen.map {
+            ScreenReceiver(feed: screenFeed, clock: clock, directory: $0.directory, makeListener: $0.makeListener)
+        }
         receiver = ExternalCamera(feed: feed, clock: clock, makeListener: parts.makeListener, addresses: parts.addresses, source: externalSource)
         let relay = CaptionRelay()
         captions = Captions(speech: parts.speech, clock: clock, source: captionSource, setTap: relay.setTap, show: relay.show)
@@ -158,7 +178,7 @@ public final class DefaultLiveEngine: LiveEngine {
                 state.board.clear()
                 let settings = VideoSettings(
                     scene: state.scene, overlay: Self.overlay(state), effects: state.effects, controls: state.camera, quality: config.quality,
-                    standby: state.standby, pictures: state.pictures, feeds: [Self.feedAudio: feed]
+                    standby: state.standby, pictures: state.pictures, feeds: feeds
                 )
                 let pipeline = VideoPipeline(
                     parts: VideoParts(
@@ -178,7 +198,7 @@ public final class DefaultLiveEngine: LiveEngine {
                     )
                 )
                 state.sound = sound
-                Self.syncSound(state, feed)
+                Self.syncSound(state, feeds)
                 state.statsTask = Task { [weak self, clock] in
                     var last = (at: clock.monotonicMs(), captured: Int64(0), encoded: Int64(0))
                     while !Task.isCancelled {
@@ -276,6 +296,7 @@ public final class DefaultLiveEngine: LiveEngine {
         case .problem(let place, let failure): setProblem(place, failure)
         case .cameraPressure(let status): store.withLock { $0.cameraStatus = status }
         case .alertSound(let file, let volume): store.withLock { $0.sound }?.playAlert(file, volume: volume)
+        case .screen(let shape): screenReceiver?.set(shape)
         case .playlistAudio(let source): store.withLock { $0.sound }?.update { $0.playlist = source }
         case .fatal(let failure):
             Task { [self] in
@@ -334,7 +355,7 @@ public final class DefaultLiveEngine: LiveEngine {
             state.scene = scene
             let ids = Set(scene.layers.map(\.id))
             state.pictures = state.pictures.filter { ids.contains($0.key) }
-            Self.syncSound(state, feed)
+            Self.syncSound(state, feeds)
         }, { settings in
             settings.scene = scene
             let ids = Set(scene.layers.map(\.id))
@@ -370,27 +391,25 @@ public final class DefaultLiveEngine: LiveEngine {
     public func setAudioControls(_ controls: AudioControls) {
         store.withLock { state in
             state.audio = controls
-            Self.syncSound(state, feed)
+            Self.syncSound(state, feeds)
         }
     }
 
     public func applyQuality(_ quality: QualityState) {
         change({ state in
             state.quality = quality
-            Self.syncSound(state, feed)
+            Self.syncSound(state, feeds)
         }, { $0.quality = quality })
         syncCaptions()
     }
 
     /// 外の音は、その映像が場面に出ているあいだだけ混ぜる。
-    private static func syncSound(_ state: State, _ feed: EncodedFeed) {
-        let shown = state.scene.layers.contains { layer in
-            if case .feed(let l) = layer { l.source == feedAudio && l.visible && l.opacity > 0 } else { false }
-        }
+    private static func syncSound(_ state: State, _ feeds: [FeedSource: EncodedFeed]) {
+        let sounds = feeds.filter { state.scene.shows($0.key) }.mapValues { $0.sound as any PcmSource }
         let allowed = state.quality?.thermalLevel.allows(.noiseReduction) ?? true
         state.sound?.update { wanted in
             wanted.controls = state.audio
-            wanted.feeds = shown ? [feedAudio: feed.sound] : [:]
+            wanted.feeds = sounds
             wanted.allowsNoiseReduction = allowed
         }
     }

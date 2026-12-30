@@ -4,12 +4,15 @@ import PackageDescription
 // 撮影・合成・符号化・音・録画。
 // - LiveMediaCore: 判断と計算。Apple の枠組みに触らず、Linux で試験する
 // - LiveMedia: AVFoundation・Metal・VideoToolbox に触る薄い層。Apple の環境でだけ中身がある
+// - LiveMediaBroadcast: 端末の画面を撮る拡張（ios/Broadcast）の中身。拡張に許されるメモリが少ないので、カメラと合成は持ち込まない
+// - LiveMediaParts: 上の2つが共に使う、符号化器と仕事の列
 let package = Package(
     name: "LiveMedia",
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [
         .library(name: "LiveMediaCore", targets: ["LiveMediaCore"]),
         .library(name: "LiveMedia", targets: ["LiveMedia"]),
+        .library(name: "LiveMediaBroadcast", targets: ["LiveMediaBroadcast"]),
     ],
     dependencies: [
         .package(path: "../LiveCore"),
@@ -17,9 +20,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "LiveMediaCore", dependencies: ["LiveCore", "LiveStream"]),
-        .target(name: "LiveMedia", dependencies: ["LiveMediaCore", "LiveCore", "LiveStream"], resources: [.process("Shaders")]),
+        .target(name: "LiveMediaParts", dependencies: ["LiveMediaCore", "LiveCore", "LiveStream"]),
+        .target(name: "LiveMedia", dependencies: ["LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream"], resources: [.process("Shaders")]),
+        .target(name: "LiveMediaBroadcast", dependencies: ["LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream"]),
         .testTarget(name: "LiveMediaCoreTests", dependencies: [
-            "LiveMediaCore", "LiveCore", "LiveStream",
+            "LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream",
             .product(name: "LiveCoreTesting", package: "LiveCore"),
             .product(name: "LiveStreamTesting", package: "LiveStream"),
         ]),

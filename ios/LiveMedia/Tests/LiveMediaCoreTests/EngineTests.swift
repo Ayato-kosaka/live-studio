@@ -34,14 +34,15 @@ private final class Rig: Sendable {
     let background = Mutex<(@Sendable (Bool) -> Void)?>(nil)
     let engine: DefaultLiveEngine
 
-    init() {
+    init(screenIn directory: URL? = nil) {
         let world = world
         let background = Box()
         engine = DefaultLiveEngine(assets: NoAssets(), clock: world, parts: EngineParts(
             cameras: cameras, renderer: FakeRenderer(world), videoEncoders: encoders, audioEncoders: FakeAudioEncoders(), painter: FakePainter(),
             media: FakeMedia(), mic: mic, speech: QuietSpeech(), decoders: NoDecoders(), videoQueue: world, paintQueue: world, feedQueue: world,
             limits: .init(maxFps: 60, maxResolution: .p1440), watchBackground: { change in background.value.withLock { $0 = change } },
-            addresses: { ["192.0.2.1"] }, makeListener: { PosixByteListener() }
+            addresses: { ["192.0.2.1"] }, makeListener: { PosixByteListener() },
+            screen: directory.map { EngineParts.ScreenAccess(directory: $0) { PosixByteListener() } }
         ))
         self.background.withLock { $0 = background.value.withLock { $0 } }
     }
@@ -106,6 +107,24 @@ struct EngineTests {
         try await rig.release()
         #expect(rig.engine.state.value == .idle)
         #expect(rig.cameras.state.withLock { $0.onEvent == nil } && rig.mic.state.withLock { $0.onSamples == nil })
+    }
+
+    @Test func 画面の拡張を待つのは_場面に画面を出した配信のあいだだけ() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("engine-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        func link() -> ScreenLink? { ScreenLink.read(from: directory) }
+        let rig = Rig(screenIn: directory)
+        try await rig.prepare()
+        try await rig.start()
+        rig.shoot(500)
+        #expect(link() == nil)
+        rig.engine.setScene(Scene(id: "s", name: "s", layers: [.feed(.init(id: "screen", source: .screen))]))
+        #expect(await rig.shoot { link()?.isShown == true })
+        #expect(link()?.width == 1_080)
+        try await rig.stop()
+        #expect(await rig.shoot { link() == nil })
+        try await rig.release()
     }
 
     @Test func 許可が無ければ理由を出し_とれたら準備できる() async throws {

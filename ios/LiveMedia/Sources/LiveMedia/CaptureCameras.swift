@@ -3,6 +3,7 @@
 import Foundation
 import LiveCore
 import LiveMediaCore
+import LiveMediaParts
 
 /// 内蔵カメラ。片方だけのときは `AVCaptureSession`、前後同時のときだけ `AVCaptureMultiCamSession` を使う
 /// （同時に使える撮り方は少なく、画像処理の回路の費用も高いため）。

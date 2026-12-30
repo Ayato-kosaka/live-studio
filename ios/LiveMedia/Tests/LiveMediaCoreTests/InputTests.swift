@@ -180,6 +180,34 @@ struct EncodedFeedTests {
         #expect(decoders.state.withLock { $0.openVideo } == 0)
     }
 
+    @Test func 復号せずに渡すときも_キーフレームから_決めた遅れの等間隔で渡す() {
+        let feed = EncodedFeed(decoders: decoders, queue: world)
+        feed.onVideoFormat(videoFormat(1_280, 720))
+        send(feed, 10)
+        let passed = Collected<(pts: Int64, at: Int64)>()
+        let lost = Collected<Int>()
+        feed.relay { event in
+            switch event {
+            case .frame(let frame, let format, let atNs):
+                #expect(format.width == 1_280)
+                passed.append((frame.ptsUs, atNs))
+            case .lost: lost.append(1)
+            }
+        }
+        send(feed, 60, from: 10)
+        #expect(passed.all.first?.pts == 990_000)
+        #expect(passed.all.count >= 34)
+        #expect(zip(passed.all, passed.all.dropFirst()).allSatisfy { $1.at - $0.at == 33 * ms })
+        #expect(decoders.state.withLock { $0.video == 0 && $0.openVideo == 0 })
+        world.advance(3_000)
+        #expect(lost.all == [1])
+        send(feed, 40, from: 70)
+        feed.onEnded()
+        world.advance()
+        #expect(lost.all == [1, 1])
+        feed.close()
+    }
+
     @Test func 復号器が壊れたら1秒おきにキーフレームからやり直す() {
         decoders.state.withLock { $0.broken = true }
         let feed = EncodedFeed(decoders: decoders, queue: world)

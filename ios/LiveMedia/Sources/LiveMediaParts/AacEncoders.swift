@@ -4,10 +4,10 @@ import Foundation
 import LiveCore
 import LiveMediaCore
 
-enum AacCodec {
-    static let framesPerPacket = 1_024
+package enum AacCodec {
+    package static let framesPerPacket = 1_024
 
-    static func format(sampleRate: Int, channels: Int) throws -> AVAudioFormat {
+    package static func format(sampleRate: Int, channels: Int) throws -> AVAudioFormat {
         var description = AudioStreamBasicDescription(
             mSampleRate: Double(sampleRate), mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0,
             mFramesPerPacket: UInt32(framesPerPacket), mBytesPerFrame: 0, mChannelsPerFrame: UInt32(channels), mBitsPerChannel: 0, mReserved: 0
@@ -17,7 +17,7 @@ enum AacCodec {
     }
 
     /// 1まとまりを渡し、出てきた分を `output` に受け取る。まだ出てこなければ、長さ 0 のまま。
-    static func convert(_ converter: AVAudioConverter, _ input: AVAudioBuffer, into output: AVAudioBuffer) throws {
+    package static func convert(_ converter: AVAudioConverter, _ input: AVAudioBuffer, into output: AVAudioBuffer) throws {
         var given = false
         var error: NSError?
         let status = converter.convert(to: output, error: &error) { _, inputStatus in
@@ -33,8 +33,10 @@ enum AacCodec {
     }
 }
 
-struct AacEncoders: AudioEncoderFactory {
-    func open(bitrateKbps: Int, onOutput: @escaping (EncoderOutput.Audio) -> Void) throws -> any AudioEncoding {
+package struct AacEncoders: AudioEncoderFactory {
+    package init() {}
+
+    package func open(bitrateKbps: Int, onOutput: @escaping (EncoderOutput.Audio) -> Void) throws -> any AudioEncoding {
         try AacEncoder(bitrateKbps, onOutput)
     }
 }

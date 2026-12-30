@@ -1,6 +1,7 @@
 #if os(iOS)
 @preconcurrency import CoreVideo
 import LiveMediaCore
+import LiveMediaParts
 @preconcurrency import Metal
 
 /// 場面を1回の描画でまとめて合成する。画素は CPU に戻さない。
@@ -258,5 +259,14 @@ final class MetalRenderer: VideoRenderer, @unchecked Sendable {
         }
         return .success(buffer)
     }
+}
+
+/// 字と画像を起こした絵。
+final class TextureImage: MediaImage, @unchecked Sendable {
+    let texture: any MTLTexture
+    var width: Int { texture.width }
+    var height: Int { texture.height }
+
+    init(_ texture: any MTLTexture) { self.texture = texture }
 }
 #endif

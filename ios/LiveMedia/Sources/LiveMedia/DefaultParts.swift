@@ -2,6 +2,7 @@
 import AVFoundation
 import LiveCore
 import LiveMediaCore
+import LiveMediaParts
 import LiveStream
 import UIKit
 
@@ -15,8 +16,17 @@ extension DefaultLiveEngine {
             videoQueue: DispatchWorkQueue("video", qos: .userInteractive), paintQueue: DispatchWorkQueue("paint", qos: .utility),
             feedQueue: DispatchWorkQueue("feed", qos: .userInteractive),
             limits: .init(maxFps: 60, maxResolution: .p1440),
-            watchBackground: watchAppBackground, addresses: { NetworkAddresses.local() }, makeListener: { NetworkListener() }
+            watchBackground: watchAppBackground, addresses: { NetworkAddresses.local() }, makeListener: { NetworkListener() },
+            screen: Self.screenAccess()
         ))
+    }
+
+    /// 拡張との共有の置き場。組み立ての設定（App Group）に無ければ、画面の配信だけが使えない。
+    private static func screenAccess() -> EngineParts.ScreenAccess? {
+        let group = ScreenShare.groupId(bundleId: Bundle.main.bundleIdentifier ?? "")
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group).map { directory in
+            EngineParts.ScreenAccess(directory: directory) { NetworkListener(.thisDevice) }
+        }
     }
 }
 

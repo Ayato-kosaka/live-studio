@@ -2,6 +2,7 @@
 @preconcurrency import AVFoundation
 import CoreMedia
 import LiveMediaCore
+import LiveMediaParts
 import UIKit
 
 /// 出来上がりの画を映す面。配信に出るのと同じ画をそのまま渡すので、画面のために GPU をもう1度使わない。

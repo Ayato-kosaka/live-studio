@@ -203,8 +203,16 @@ public enum FeedEvent: Sendable {
     case lost(Bool)
 }
 
-/// 外からの映像（F-17）。場面に出しているあいだだけ開く。
+public enum RelayEvent: Sendable {
+    /// `atNs` は、配信に出す時刻。
+    case frame(EncodedFrame, VideoFormat, atNs: Int64)
+    case lost
+}
+
+/// 外からの映像（F-17・F-20）。場面に出しているあいだだけ開く。
 public protocol VideoFeed: AnyObject, Sendable {
     func open(onEvent: @escaping @Sendable (FeedEvent) -> Void)
+    /// 復号せずに、符号化されたまま受け取る。`open` と同時には使わない。
+    func relay(onEvent: @escaping @Sendable (RelayEvent) -> Void)
     func close()
 }

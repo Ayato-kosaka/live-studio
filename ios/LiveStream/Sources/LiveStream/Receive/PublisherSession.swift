@@ -24,13 +24,14 @@ struct PublisherSession {
     private var phase = Phase.hello
     private var parser: ChunkParser
     private var writer = ChunkWriter()
-    private var media = IncomingMedia()
+    private var media: IncomingMedia
     private var receivedBytes: Int64 = 0
     private var acknowledgedBytes: Int64 = 0
     private var ackWindow = PublisherSession.ackWindowBytes
     private(set) var isPublishing = false
 
-    init() {
+    init(_ source: ReceiveSource = .externalCamera) {
+        media = IncomingMedia(source)
         parser = ChunkParser()
         parser.maxMessage = Self.maxMessageBeforePublish
     }

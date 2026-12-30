@@ -4,6 +4,7 @@ import CoreVideo
 import Foundation
 import ImageIO
 import LiveMediaCore
+import LiveMediaParts
 
 /// 端末の中の動画と曲を読む（F-22・BGM・通知の音）。
 struct AssetMediaReader: MediaReader {

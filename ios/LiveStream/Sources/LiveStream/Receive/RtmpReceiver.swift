@@ -37,11 +37,15 @@ public final class RtmpReceiver: Sendable {
     private let clock: any LiveClock
     private let server: any ByteListener
     private let listener: any RtmpReceiverListener
+    private let source: ReceiveSource
     private let state = Mutex(State())
     /// 知らせの順を保つ。状態の鍵とは分け、相手の実装を鍵の中で呼んで固まらないようにする。
     private let delivery = NSRecursiveLock()
 
-    public init(key: Secret, clock: any LiveClock, server: any ByteListener, listener: any RtmpReceiverListener) {
+    public init(
+        key: Secret, clock: any LiveClock, server: any ByteListener, listener: any RtmpReceiverListener, source: ReceiveSource = .externalCamera
+    ) {
+        self.source = source
         self.key = key
         self.clock = clock
         self.server = server
@@ -128,7 +132,7 @@ public final class RtmpReceiver: Sendable {
 
     private func talk(_ channel: any ByteChannel, _ id: Int, _ progress: Shared<Progress>) async throws {
         try await channel.open()
-        var session = PublisherSession()
+        var session = PublisherSession(source)
         while let data = try await channel.read() {
             session.feed(data)
             if session.isPublishing { progress.value.withLock { $0.atMs = clock.monotonicMs() } }

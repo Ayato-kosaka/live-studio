@@ -8,12 +8,17 @@ import LiveStream
 import VideoToolbox
 
 /// 端末の符号化の回路。
-struct ToolboxEncoders: VideoEncoderFactory {
-    /// iOS 18 が動く iPhone は、どれも HEVC の回路を持つ。
-    let supportsHevc = true
+package struct ToolboxEncoders: VideoEncoderFactory {
+    /// 渡す絵の画素の並び。
+    private let pixelFormat: OSType
 
-    func open(_ spec: VideoSpec, onOutput: @escaping @Sendable (EncoderOutput) -> Void) throws -> any VideoEncoding {
-        try ToolboxEncoder(spec, onOutput: onOutput)
+    package init(pixelFormat: OSType = kCVPixelFormatType_32BGRA) { self.pixelFormat = pixelFormat }
+
+    /// iOS 18 が動く iPhone は、どれも HEVC の回路を持つ。
+    package let supportsHevc = true
+
+    package func open(_ spec: VideoSpec, onOutput: @escaping @Sendable (EncoderOutput) -> Void) throws -> any VideoEncoding {
+        try ToolboxEncoder(spec, pixelFormat, onOutput: onOutput)
     }
 }
 
@@ -26,14 +31,14 @@ final class ToolboxEncoder: VideoEncoding, @unchecked Sendable {
     private var finished = false
     private var sentFormat = false
 
-    init(_ spec: VideoSpec, onOutput: @escaping @Sendable (EncoderOutput) -> Void) throws {
+    init(_ spec: VideoSpec, _ pixelFormat: OSType, onOutput: @escaping @Sendable (EncoderOutput) -> Void) throws {
         self.spec = spec
         self.onOutput = onOutput
         var made: VTCompressionSession?
         try StatusError.check(VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault, width: Int32(spec.width), height: Int32(spec.height),
             codecType: spec.codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264, encoderSpecification: nil,
-            imageBufferAttributes: PixelImage.attributes(kCVPixelFormatType_32BGRA, width: spec.width, height: spec.height) as CFDictionary,
+            imageBufferAttributes: PixelImage.attributes(pixelFormat, width: spec.width, height: spec.height) as CFDictionary,
             compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &made
         ))
         guard let made else { throw StatusError(status: kVTAllocationFailedErr) }
