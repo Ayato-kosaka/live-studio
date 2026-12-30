@@ -39,13 +39,15 @@ struct StandClient {
 
     private struct Answer: Decodable {}
 
+    /// 返事が届くまで待たせるあいだの置き場。
+    private final class Box: @unchecked Sendable { var result: Result<Data, any Error> = .failure(URLError(.unknown)) }
+
     private func call<Reply: Decodable>(_ method: String, _ path: String, _ query: [String: String] = [:]) throws -> Reply {
         var parts = try XCTUnwrap(URLComponents(url: url.appendingPathComponent(path), resolvingAgainstBaseURL: false))
-        if !query.isEmpty { parts.queryItems = query.map(URLQueryItem.init) }
+        if !query.isEmpty { parts.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
         // 映像を調べるのに時間がかかる。
         var request = URLRequest(url: try XCTUnwrap(parts.url), timeoutInterval: 120)
         request.httpMethod = method
-        final class Box: @unchecked Sendable { var result: Result<Data, any Error> = .failure(URLError(.unknown)) }
         let (box, done) = (Box(), DispatchSemaphore(value: 0))
         URLSession.shared.dataTask(with: request) { data, response, error in
             let code = (response as? HTTPURLResponse)?.statusCode

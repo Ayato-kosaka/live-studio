@@ -66,7 +66,7 @@ struct SettingsScreen: View {
                 ForEach([30, 60], id: \.self) { Text("\($0)コマ").tag($0) }
             }
         }
-        Picker("ビットレート", selection: Binding(get: { now.videoBitrateKbps }, set: model.setBitrate)) {
+        Picker("ビットレート", selection: Binding(get: { now.videoBitrateKbps }, set: { model.setBitrate($0) })) {
             let choices = AppSettings.bitrateChoices(for: now)
             ForEach(choices.contains(now.videoBitrateKbps) ? choices : (choices + [now.videoBitrateKbps]).sorted(), id: \.self) { kbps in
                 Text(speedText(kbps: kbps) + (kbps == AppSettings.defaultBitrateKbps(now.resolution, fps: now.fps) ? "（おすすめ）" : "")).tag(kbps)
