@@ -87,6 +87,11 @@ internal class FaceTracker {
         var lipBase: FloatArray? = null
         var lipTarget = 1f
         var fresh = true
+
+        /** いま出している位置・大きさ・傾きと、新しい検出との食い違いの残り。 */
+        val shown = FloatArray(4)
+        val jump = FloatArray(4)
+        var corrected = false
     }
 
     private val tracks = ArrayList<Track>()
@@ -184,6 +189,7 @@ internal class FaceTracker {
             local[i * 3 + 2] = (sample.points[i * 3 + 2] - pose.tz) / size
         }
         track.shape.next(local, dt)
+        track.corrected = true
         noteColors(track, sample.colors, dt)
     }
 
@@ -234,10 +240,18 @@ internal class FaceTracker {
                 // 揺れを速さと取り違えて延ばさない。ゆっくりのうちは延ばさず、はっきり動いたら延ばす。
                 return r.value[i] + speed * ahead * smoothStep(0.02f, 0.15f, abs(speed))
             }
-            view.size = exp(at(2))
-            view.cx = at(0) * track.unit
-            view.cy = at(1) * track.unit
-            view.roll = at(3)
+            // 新しい検出のたびに位置が跳ばないよう、食い違いは数コマに分けて詰める。
+            for (i in 0..3) {
+                val to = at(i)
+                if (track.corrected) track.jump[i] = if (view.strength == 0f || passed == 0f) 0f else track.shown[i] + r.speed[i] * passed - to
+                track.jump[i] *= exp(-passed / CATCH_UP_SEC)
+                track.shown[i] = to + track.jump[i]
+            }
+            track.corrected = false
+            view.size = exp(track.shown[2])
+            view.cx = track.shown[0] * track.unit
+            view.cy = track.shown[1] * track.unit
+            view.roll = track.shown[3]
             val blend = if (view.strength == 0f || passed == 0f) 1f else 1f - exp(-passed / SHAPE_FOLLOW_SEC)
             for (i in view.points.indices) view.points[i] += blend * (track.shape.value[i] - view.points[i])
             view.pose = HeadPose.fit(view.points)
@@ -259,13 +273,14 @@ internal class FaceTracker {
         private const val MIN_PRESENCE = 0.5f
         private const val MAX_MISFIT_CM = 2.2f
         private const val RIGID_CUTOFF_HZ = 1.5f
-        private const val RIGID_BETA = 40f
+        private const val RIGID_BETA = 90f
         private const val SHAPE_CUTOFF_HZ = 1.6f
-        private const val SHAPE_BETA = 14f
+        private const val SHAPE_BETA = 40f
         private const val MAX_GAP_SEC = 0.35f
         private const val MAX_AHEAD_SEC = 0.12f
         private const val FADE_IN_SEC = 0.25f
         private const val FADE_OUT_SEC = 0.25f
+        private const val CATCH_UP_SEC = 0.03f
         private const val COLOR_SEC = 0.8f
         private const val SHAPE_FOLLOW_SEC = 0.03f
         private const val TURN = (2 * Math.PI).toFloat()

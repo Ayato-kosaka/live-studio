@@ -159,6 +159,12 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
         press("補正")
         shot("05-effects")
+        press("愛らしく")
+        press("顔の形")
+        press("小顔 60")
+        shot("05-effects-shape")
+        press("メイク")
+        shot("05-effects-makeup")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
         press("ほか")

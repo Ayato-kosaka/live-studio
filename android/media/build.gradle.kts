@@ -17,6 +17,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // 端末の試験でも、同じ CG の顔を使う。
+    sourceSets["androidTest"].resources.srcDir("src/test/resources")
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
