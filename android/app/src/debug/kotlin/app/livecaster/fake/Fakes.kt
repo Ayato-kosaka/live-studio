@@ -1,0 +1,385 @@
+package app.livecaster.fake
+
+import app.livecaster.core.Clock
+import app.livecaster.core.LiveCasterJson
+import app.livecaster.core.chat.ChatBatch
+import app.livecaster.core.chat.ChatConnection
+import app.livecaster.core.chat.ChatDisplay
+import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.chat.ChatHub
+import app.livecaster.core.chat.ChatHubState
+import app.livecaster.core.control.ControlInput
+import app.livecaster.core.control.BeautyCap
+import app.livecaster.core.control.NetworkInput
+import app.livecaster.core.control.PreviewMode
+import app.livecaster.core.control.QualityConfig
+import app.livecaster.core.control.QualityController
+import app.livecaster.core.control.QualityState
+import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.encoded.AudioFormat
+import app.livecaster.core.encoded.EncodedFrame
+import app.livecaster.core.encoded.VideoFormat
+import app.livecaster.core.metrics.MarkKind
+import app.livecaster.core.metrics.MetricSample
+import app.livecaster.core.metrics.SessionHeader
+import app.livecaster.core.metrics.SessionLog
+import app.livecaster.core.metrics.SessionMark
+import app.livecaster.core.metrics.SessionSummary
+import app.livecaster.core.profile.Personalizer
+import app.livecaster.core.profile.ProfileStore
+import app.livecaster.core.profile.SessionOutcome
+import app.livecaster.core.profile.StartContext
+import app.livecaster.core.profile.StartSuggestion
+import app.livecaster.core.profile.StreamProfile
+import app.livecaster.core.scene.Scene
+import app.livecaster.core.scene.SceneCollection
+import app.livecaster.core.scene.SceneStore
+import app.livecaster.core.youtube.Broadcast
+import app.livecaster.core.youtube.BroadcastStatus
+import app.livecaster.core.youtube.IngestStatus
+import app.livecaster.core.youtube.IngestStream
+import app.livecaster.core.youtube.LiveApi
+import app.livecaster.core.youtube.LiveApiError
+import app.livecaster.core.youtube.LiveApiException
+import app.livecaster.core.youtube.MyChannel
+import app.livecaster.core.youtube.NewBroadcast
+import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.Secret
+import app.livecaster.live.LiveParts
+import app.livecaster.live.SessionLogs
+import app.livecaster.stream.PublishFailure
+import app.livecaster.stream.PublishState
+import app.livecaster.stream.PublishStats
+import app.livecaster.stream.PublishTarget
+import app.livecaster.stream.ReconnectPolicy
+import app.livecaster.stream.StreamPublisher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.encodeToJsonElement
+import java.io.OutputStream
+
+// 画面を作る・試すための仮の実装（debug だけ）。通信もカメラも使わない。
+
+class FakeClock(var nowMs: Long = 1_000_000) : Clock {
+    override fun monotonicMs() = nowMs
+
+    override fun epochMs() = 1_798_000_000_000 + nowMs
+}
+
+class FakePublisher(private val clock: Clock) : StreamPublisher {
+    override val state = MutableStateFlow<PublishState>(PublishState.Idle)
+    override val stats = MutableStateFlow(PublishStats(NetworkInput(0, connected = false, queuedMs = 0, queuedBytes = 0, sentKbps = 0)))
+    override val keyFrameRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** 次につなぐときの結果。null ならつながる。 */
+    var nextFailure: PublishFailure? = null
+
+    /** つながらないまま、試し続ける。 */
+    var neverConnect = false
+    var target: PublishTarget? = null
+        private set
+    var networkChanges = 0
+        private set
+
+    override fun start(target: PublishTarget, policy: ReconnectPolicy) {
+        check(state.value == PublishState.Idle || state.value is PublishState.Failed)
+        this.target = target
+        val failure = nextFailure
+        nextFailure = null
+        if (neverConnect) lose() else if (failure == null) connected() else state.value = PublishState.Failed(failure)
+    }
+
+    fun connected(reconnects: Int = 0) {
+        state.value = PublishState.Live(clock.monotonicMs(), reconnects)
+        stats.value = PublishStats(NetworkInput(clock.monotonicMs(), connected = true, queuedMs = 40, queuedBytes = 30_000, sentKbps = 6_100))
+    }
+
+    fun lose() {
+        val now = clock.monotonicMs()
+        state.value = PublishState.Reconnecting(now, attempt = 1, nextAttemptAtMs = now + 1_000, cause = PublishFailure.NETWORK)
+        stats.value = PublishStats(NetworkInput(now, connected = false, queuedMs = 0, queuedBytes = 0, sentKbps = 0))
+    }
+
+    override fun onNetworkChanged() {
+        networkChanges++
+    }
+
+    override suspend fun stop() {
+        state.value = PublishState.Idle
+    }
+
+    override fun onVideoFormat(format: VideoFormat) = Unit
+
+    override fun onAudioFormat(format: AudioFormat) = Unit
+
+    override fun onFrame(frame: EncodedFrame) = Unit
+
+    override fun close() = Unit
+}
+
+class FakeQualityController(override val config: QualityConfig) : QualityController {
+    override var state = QualityState(
+        thermalLevel = ThermalLevel.NORMAL,
+        resolution = config.target.resolution,
+        fps = config.target.fps,
+        videoBitrateKbps = config.startBitrateKbps,
+        widgetFps = config.widgetFps,
+        beauty = BeautyCap.FULL,
+        preview = PreviewMode.FULL,
+    )
+
+    override fun accept(input: ControlInput): QualityState = state
+}
+
+class FakePersonalizer : Personalizer {
+    /** 試験で返す提案。null なら利用者の設定のまま。 */
+    var suggestion: StartSuggestion? = null
+
+    override fun suggest(profile: StreamProfile, context: StartContext) = suggestion ?: StartSuggestion(QualityConfig(context.userTarget))
+
+    override fun learn(profile: StreamProfile, outcome: SessionOutcome) =
+        if (profile.enabled) profile.copy(outcomes = listOf(outcome) + profile.outcomes) else profile
+}
+
+class FakeProfileStore(var profile: StreamProfile = StreamProfile()) : ProfileStore {
+    override suspend fun load() = profile
+
+    override suspend fun save(profile: StreamProfile) {
+        this.profile = profile
+    }
+
+    override suspend fun reset() {
+        profile = StreamProfile(enabled = profile.enabled)
+    }
+}
+
+class FakeSceneStore(var saved: SceneCollection? = null) : SceneStore {
+    override suspend fun load() =
+        saved ?: Scene(id = "default", name = "カメラだけ").let { SceneCollection(activeSceneId = it.id, scenes = listOf(it)) }
+
+    override suspend fun save(collection: SceneCollection) {
+        saved = collection
+    }
+}
+
+class FakeSessionLog(override val header: SessionHeader) : SessionLog {
+    val samples = mutableListOf<MetricSample>()
+    val marks = mutableListOf<SessionMark>()
+    override val isHealthy = true
+
+    override fun append(sample: MetricSample) {
+        samples += sample
+    }
+
+    override fun mark(mark: SessionMark) {
+        marks += mark
+    }
+
+    override suspend fun summary() = SessionSummary(
+        header = header,
+        durationMs = maxOf(samples.lastOrNull()?.atMs ?: 0, marks.lastOrNull()?.atMs ?: 0),
+        sampleCount = samples.size.toLong(),
+        averageKbps = samples.map { it.sentKbps }.average().takeIf { !it.isNaN() }?.toInt() ?: 0,
+        averageFps = samples.map { it.encodedFps }.average().takeIf { !it.isNaN() }?.toFloat() ?: 0f,
+        disconnects = marks.count { it.kind == MarkKind.DISCONNECTED },
+        disconnectedMs = samples.count { !it.connected } * 1_000L,
+        droppedByEncoder = samples.lastOrNull()?.droppedByEncoder ?: 0,
+        droppedByNetwork = samples.lastOrNull()?.droppedByNetwork ?: 0,
+        maxBatteryC = samples.mapNotNull { it.batteryC }.maxOrNull(),
+        peakViewers = samples.mapNotNull { it.viewers }.maxOrNull(),
+        chatReceived = samples.lastOrNull()?.chatReceived ?: 0,
+    )
+
+    override suspend fun finish() = summary()
+
+    override suspend fun export(out: OutputStream) {
+        out.write(LiveCasterJson.encodeToJsonElement(SessionSummary.serializer(), summary()).toString().encodeToByteArray())
+    }
+}
+
+class FakeSessionLogs : SessionLogs {
+    val logs = mutableMapOf<String, FakeSessionLog>()
+
+    override fun create(header: SessionHeader) = FakeSessionLog(header).also { logs[header.sessionId] = it }
+
+    override suspend fun open(sessionId: String) = logs[sessionId]
+
+    override suspend fun delete(sessionId: String) {
+        logs.remove(sessionId)
+    }
+}
+
+class FakeChatHub : ChatHub {
+    override val state = MutableStateFlow(ChatHubState())
+    override val display = MutableStateFlow(ChatDisplay())
+    override val pinned = MutableStateFlow<ChatEvent?>(null)
+    private val all = MutableSharedFlow<ChatBatch>(extraBufferCapacity = 64)
+
+    override fun batches(subscriber: String): Flow<ChatBatch> = all
+
+    override fun start(liveChatId: String) {
+        state.value = state.value.copy(connection = ChatConnection.LIVE)
+    }
+
+    override fun stop() {
+        state.value = state.value.copy(connection = ChatConnection.STOPPED)
+    }
+
+    fun receive(vararg events: ChatEvent) {
+        all.tryEmit(ChatBatch(events.toList()))
+        display.value = display.value.copy(events = display.value.events + events)
+        state.value = state.value.copy(received = state.value.received + events.size)
+    }
+
+    override fun pin(eventId: String): Boolean {
+        pinned.value = display.value.events.firstOrNull { it.id == eventId } ?: return false
+        return true
+    }
+
+    override fun unpin() {
+        pinned.value = null
+    }
+
+    override fun removeLocally(eventId: String) {
+        display.value = display.value.copy(events = display.value.events.filterNot { it.id == eventId })
+        if (pinned.value?.id == eventId) pinned.value = null
+    }
+
+    override fun removeAuthorLocally(channelId: String) {
+        display.value = display.value.copy(events = display.value.events.filterNot { it.authorChannelId == channelId })
+        if (pinned.value?.authorChannelId == channelId) pinned.value = null
+    }
+
+    private val ChatEvent.authorChannelId: String?
+        get() = when (this) {
+            is ChatEvent.Text -> author.channelId
+            is ChatEvent.Support -> author.channelId
+            else -> null
+        }
+}
+
+class FakeLiveApi : LiveApi {
+    val broadcasts = mutableMapOf<String, Broadcast>()
+    val sent = mutableListOf<String>()
+    val banned = mutableListOf<Pair<String, Long?>>()
+    val unbanned = mutableListOf<String>()
+    val deleted = mutableListOf<String>()
+
+    /** 次の要求を失敗させる。 */
+    var nextError: LiveApiError? = null
+    var viewers: Long? = null
+
+    private fun failIfAsked() {
+        nextError?.let {
+            nextError = null
+            throw LiveApiException(it)
+        }
+    }
+
+    override suspend fun myChannel(): MyChannel {
+        failIfAsked()
+        return MyChannel("UC-test", "テストのチャンネル")
+    }
+
+    override suspend fun activeBroadcasts() = broadcasts.values.filter { it.status == BroadcastStatus.LIVE }
+
+    override suspend fun upcomingBroadcasts() = broadcasts.values.filter { it.status == BroadcastStatus.READY }
+
+    override suspend fun broadcast(id: String): Broadcast {
+        failIfAsked()
+        return broadcasts[id] ?: throw LiveApiException(LiveApiError.NOT_FOUND)
+    }
+
+    override suspend fun createBroadcast(request: NewBroadcast): Broadcast {
+        failIfAsked()
+        return put(
+            Broadcast(
+                id = "broadcast-${broadcasts.size + 1}",
+                title = request.title,
+                privacy = request.privacy,
+                status = BroadcastStatus.READY,
+                liveChatId = "chat-${broadcasts.size + 1}",
+            ),
+        )
+    }
+
+    override suspend fun updateBroadcast(id: String, title: String?, privacy: Privacy?): Broadcast {
+        failIfAsked()
+        return broadcast(id).let { put(it.copy(title = title ?: it.title, privacy = privacy ?: it.privacy)) }
+    }
+
+    override suspend fun reusableStream() = stream("stream-1")
+
+    override suspend fun stream(id: String) = IngestStream(
+        id = id,
+        rtmpsUrl = PublishTarget.YOUTUBE_RTMPS,
+        streamKey = Secret("fake-stream-key"),
+        status = IngestStatus.ACTIVE,
+    )
+
+    override suspend fun bind(broadcastId: String, streamId: String) = put(broadcast(broadcastId).copy(boundStreamId = streamId))
+
+    override suspend fun goLive(broadcastId: String) = put(broadcast(broadcastId).copy(status = BroadcastStatus.LIVE))
+
+    override suspend fun complete(broadcastId: String): Broadcast {
+        failIfAsked()
+        return put(broadcast(broadcastId).copy(status = BroadcastStatus.COMPLETE))
+    }
+
+    override suspend fun concurrentViewers(broadcastId: String) = viewers
+
+    override suspend fun sendChat(liveChatId: String, text: String) {
+        failIfAsked()
+        sent += text
+    }
+
+    override suspend fun deleteChat(messageId: String) {
+        failIfAsked()
+        deleted += messageId
+    }
+
+    override suspend fun ban(liveChatId: String, channelId: String, durationSec: Long?): String {
+        failIfAsked()
+        banned += channelId to durationSec
+        return "ban-$channelId"
+    }
+
+    override suspend fun unban(banId: String) {
+        failIfAsked()
+        unbanned += banId
+    }
+
+    fun put(broadcast: Broadcast) = broadcast.also { broadcasts[it.id] = it }
+}
+
+class FakeLiveParts(
+    override val clock: Clock,
+    scope: CoroutineScope,
+    override val liveApi: FakeLiveApi? = null,
+    override val engine: FakeEngine = FakeEngine(clock, scope),
+) : LiveParts {
+    override val personalizer = FakePersonalizer()
+    override val profileStore = FakeProfileStore()
+    override val sceneStore = FakeSceneStore()
+    override val sessionLogs = FakeSessionLogs()
+    override val chat: FakeChatHub? = liveApi?.let { FakeChatHub() }
+
+    /** 最後に作った送信。 */
+    var publisher: FakePublisher? = null
+        private set
+    var quality: FakeQualityController? = null
+        private set
+    var nextPublishFailure: PublishFailure? = null
+    var neverConnect = false
+
+    override fun newPublisher() = FakePublisher(clock).also {
+        it.nextFailure = nextPublishFailure
+        it.neverConnect = neverConnect
+        nextPublishFailure = null
+        publisher = it
+    }
+
+    override fun newQualityController(config: QualityConfig) = FakeQualityController(config).also { quality = it }
+}

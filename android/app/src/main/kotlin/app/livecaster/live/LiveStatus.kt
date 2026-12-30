@@ -1,0 +1,87 @@
+package app.livecaster.live
+
+import app.livecaster.core.control.QualityState
+import app.livecaster.core.youtube.Broadcast
+import app.livecaster.core.youtube.Privacy
+import app.livecaster.media.AudioControls
+import app.livecaster.media.CameraControls
+import app.livecaster.media.EngineFailure
+import app.livecaster.media.EngineState
+import app.livecaster.media.RecordingState
+import app.livecaster.stream.PublishState
+
+/** 配信の進み具合。 */
+enum class Stage {
+    /** 配信していない。 */
+    PREPARING,
+
+    /** 「配信を始める」から、映像が届き始めるまで。 */
+    STARTING,
+
+    /** 配信中。つなぎ直しているあいだも、利用者が終えるまでここ。 */
+    LIVE,
+    ENDING,
+}
+
+/** 始められなかった理由。画面はこれを利用者の次の一手に直す。 */
+enum class StartFailure {
+    NO_STREAM_KEY,
+    PERMISSION,
+    CAMERA,
+    MICROPHONE,
+    ENCODER,
+
+    /** 配信キーが違う、または同じキーで別の端末が配信している。 */
+    REJECTED,
+    SIGN_IN,
+    LIVE_NOT_ENABLED,
+    QUOTA,
+    NETWORK,
+
+    /** 続きから始めようとした配信が、もう終わっている。 */
+    BROADCAST_ENDED,
+
+    /** OS が裏での開始を断った。画面を開いて始め直せば通る。 */
+    BACKGROUND,
+    OTHER,
+}
+
+/** 何を始めるか。 */
+sealed interface StartRequest {
+    /** 保存した配信キーで配信する。 */
+    data object StreamKey : StartRequest
+
+    /** 新しい配信枠を作って配信する。 */
+    data class NewBroadcast(val title: String, val privacy: Privacy, val madeForKids: Boolean) : StartRequest
+
+    /** 進行中の配信枠に、この端末から続ける（F-03）。 */
+    data class Continue(val broadcastId: String) : StartRequest
+}
+
+/** 画面と通知が見る、配信の全部。時刻は単調時計。 */
+data class LiveStatus(
+    val stage: Stage = Stage.PREPARING,
+    val engine: EngineState = EngineState.Idle,
+    val problems: Set<EngineFailure> = emptySet(),
+    val publish: PublishState = PublishState.Idle,
+    val quality: QualityState? = null,
+    /** 配信を始めた時刻。つなぎ直しても変わらない。 */
+    val startedAtMs: Long? = null,
+    val broadcast: Broadcast? = null,
+    val viewers: Long? = null,
+    val sentKbps: Int = 0,
+    val camera: CameraControls = CameraControls(),
+    val audio: AudioControls = AudioControls(),
+    /** 利用者が消音にしている。通話で切れているときは [mutedByCall]。 */
+    val micMuted: Boolean = false,
+    val mutedByCall: Boolean = false,
+    val micPeak: Float = 0f,
+    val recording: RecordingState = RecordingState.Off,
+    val startFailure: StartFailure? = null,
+    /** 終えた直後の配信。まとめを開いたら [LiveController.recapShown] で消す。 */
+    val finishedRecapId: String? = null,
+    /** 題の変更・終了などで、YouTube に届かなかった操作がある。 */
+    val apiProblem: Boolean = false,
+) {
+    val isOnAir: Boolean get() = stage == Stage.STARTING || stage == Stage.LIVE || stage == Stage.ENDING
+}

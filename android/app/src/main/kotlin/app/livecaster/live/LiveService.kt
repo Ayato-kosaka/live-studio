@@ -1,0 +1,213 @@
+package app.livecaster.live
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import app.livecaster.LiveCasterApp
+import app.livecaster.MainActivity
+import app.livecaster.R
+import app.livecaster.stream.PublishState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 配信中、画面が消えてもカメラとマイクを使い続けるための前面サービス。配信の中身は [LiveController] が持つ。 */
+class LiveService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val controller by lazy { (application as LiveCasterApp).graph.controller }
+    private val notifications by lazy { getSystemService(NotificationManager::class.java) }
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_START -> begin()
+            ACTION_TOGGLE_MUTE -> controller.toggleMute()
+            // 途中で落ちたあと、OS がサービスだけを起こし直した。裏からはカメラを開けないので、開いてもらう。
+            null -> {
+                notifications.notify(INTERRUPTED_ID, interrupted())
+                stopSelf()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun begin() {
+        createChannels(this)
+        notifications.cancel(INTERRUPTED_ID)
+        try {
+            ServiceCompat.startForeground(
+                this,
+                LIVE_ID,
+                live(controller.status.value.toNotice()),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            )
+        } catch (e: RuntimeException) {
+            // 許可を外された・画面が裏に回った直後（SecurityException・ForegroundServiceStartNotAllowedException）。
+            Log.w(TAG, "前面サービスを始められない: ${e.javaClass.simpleName}")
+            controller.onForegroundRefused()
+            stopSelf()
+            return
+        }
+        inForeground = true
+        if (leaveRequested) {
+            stopSelf()
+            return
+        }
+        if (wakeLock == null) {
+            wakeLock = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "livecaster:live")
+                .apply { setReferenceCounted(false) }
+            scope.launch {
+                while (true) {
+                    // 期限つきで取り、延ばし続ける。サービスが異常に終わっても、電池を使い続けない。
+                    wakeLock?.acquire(WAKE_LOCK_MS)
+                    delay(WAKE_LOCK_MS / 2)
+                }
+            }
+            scope.launch {
+                controller.status.map { it.toNotice() }.distinctUntilChanged().collect {
+                    notifications.notify(LIVE_ID, live(it))
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        inForeground = false
+        scope.cancel()
+        wakeLock?.takeIf { it.isHeld }?.release()
+        wakeLock = null
+        super.onDestroy()
+    }
+
+    /** 通知に出すことだけ。毎秒変わるものを入れない（通知の更新は回数に上限がある）。 */
+    private data class Notice(val text: String, val sinceMs: Long?, val muted: Boolean)
+
+    private fun LiveStatus.toNotice() = Notice(
+        text = when {
+            stage == Stage.STARTING -> "接続しています"
+            stage == Stage.ENDING -> "終了しています"
+            publish is PublishState.Live -> if (audio.micMuted) "配信中・マイクは切れています" else "配信中"
+            else -> "回線が切れました。つなぎ直しています"
+        },
+        sinceMs = startedAtMs,
+        muted = micMuted,
+    )
+
+    private fun live(notice: Notice): Notification {
+        val builder = NotificationCompat.Builder(this, LIVE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_live)
+            .setContentTitle(notice.text)
+            .setContentIntent(openApp(this))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+        val since = notice.sinceMs
+        if (since != null) {
+            builder.setUsesChronometer(true)
+                .setShowWhen(true)
+                .setWhen(System.currentTimeMillis() - (SystemClock.elapsedRealtime() - since))
+                .addAction(0, if (notice.muted) "マイクを入れる" else "マイクを切る", toggleMute())
+        }
+        return builder.build()
+    }
+
+    private fun interrupted(): Notification {
+        createChannels(this)
+        return NotificationCompat.Builder(this, ALERT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_live)
+            .setContentTitle("配信が止まりました")
+            .setContentText("タップすると続きから配信できます")
+            .setContentIntent(openApp(this))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+    }
+
+    private fun toggleMute(): PendingIntent = PendingIntent.getService(
+        this,
+        1,
+        Intent(this, LiveService::class.java).setAction(ACTION_TOGGLE_MUTE),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    companion object {
+        private const val TAG = "LiveService"
+        private const val ACTION_START = "app.livecaster.action.START"
+        private const val ACTION_TOGGLE_MUTE = "app.livecaster.action.TOGGLE_MUTE"
+        private const val LIVE_CHANNEL = "live"
+        private const val ALERT_CHANNEL = "alert"
+        private const val LIVE_ID = 1
+        private const val INTERRUPTED_ID = 2
+        private const val WAKE_LOCK_MS = 10 * 60_000L
+
+        private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        private fun createChannels(context: Context) {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannels(
+                listOf(
+                    // 音と振動は配信に入ってしまうので鳴らさない。
+                    NotificationChannel(LIVE_CHANNEL, "配信中の表示", NotificationManager.IMPORTANCE_LOW),
+                    NotificationChannel(ALERT_CHANNEL, "配信が止まったとき", NotificationManager.IMPORTANCE_HIGH),
+                ),
+            )
+        }
+
+        // どちらも主スレッドだけで読み書きする。
+        private var inForeground = false
+        private var leaveRequested = false
+
+        internal fun start(context: Context) {
+            leaveRequested = false
+            context.startForegroundService(Intent(context, LiveService::class.java).setAction(ACTION_START))
+        }
+
+        /** 起動を頼んだ直後に止めると、OS は「前面に出なかった」とみなしてアプリを落とす。前面に出るのを待って止める。 */
+        internal fun stop(context: Context) {
+            leaveRequested = true
+            if (inForeground) context.stopService(Intent(context, LiveService::class.java))
+        }
+    }
+}
+
+class ServiceForegroundHost(private val context: Context) : ForegroundHost {
+    override suspend fun enter(): Boolean = withContext(Dispatchers.Main.immediate) {
+        try {
+            LiveService.start(context)
+            true
+        } catch (_: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException（Android 12 から）もこの仲間。
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    override suspend fun leave() = withContext(Dispatchers.Main.immediate) { LiveService.stop(context) }
+}

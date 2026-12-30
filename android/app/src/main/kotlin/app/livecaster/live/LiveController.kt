@@ -1,0 +1,834 @@
+package app.livecaster.live
+
+import android.os.Build
+import androidx.core.net.toUri
+import androidx.datastore.core.DataStore
+import app.livecaster.BuildConfig
+import app.livecaster.core.chat.ChatConnection
+import app.livecaster.core.control.ControlInput
+import app.livecaster.core.control.NetworkInput
+import app.livecaster.core.control.QualityConfig
+import app.livecaster.core.control.QualityController
+import app.livecaster.core.control.QualityState
+import app.livecaster.core.control.ThermalInput
+import app.livecaster.core.metrics.MarkKind
+import app.livecaster.core.metrics.MetricSample
+import app.livecaster.core.metrics.SessionHeader
+import app.livecaster.core.profile.NetworkKind
+import app.livecaster.core.profile.StartContext
+import app.livecaster.core.profile.StartSuggestion
+import app.livecaster.core.profile.SuggestionReason
+import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.OverlayContent
+import app.livecaster.core.scene.Scene
+import app.livecaster.core.youtube.Broadcast
+import app.livecaster.core.youtube.BroadcastStatus
+import app.livecaster.core.youtube.IngestStatus
+import app.livecaster.core.youtube.LiveApi
+import app.livecaster.core.youtube.LiveApiError
+import app.livecaster.core.youtube.LiveApiException
+import app.livecaster.core.youtube.NewBroadcast
+import app.livecaster.core.youtube.Privacy
+import app.livecaster.device.DeviceMonitor
+import app.livecaster.media.BgmSettings
+import app.livecaster.media.CameraCapabilities
+import app.livecaster.media.CameraControls
+import app.livecaster.media.EngineConfig
+import app.livecaster.media.EngineFailure
+import app.livecaster.media.EngineState
+import app.livecaster.media.RecordingConfig
+import app.livecaster.media.RecordingState
+import app.livecaster.remote.Feature
+import app.livecaster.remote.RemoteConfig
+import app.livecaster.scene.SceneRepository
+import app.livecaster.scene.activeFor
+import app.livecaster.scene.camera
+import app.livecaster.scene.flippedCamera
+import app.livecaster.scene.withScene
+import app.livecaster.store.AppSettings
+import app.livecaster.store.Destination
+import app.livecaster.store.OpenSession
+import app.livecaster.store.OpenSessionStore
+import app.livecaster.store.Recap
+import app.livecaster.store.RecapStore
+import app.livecaster.store.StreamKeyStore
+import app.livecaster.stream.PublishFailure
+import app.livecaster.stream.PublishState
+import app.livecaster.stream.PublishTarget
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.UUID
+
+/** 前面サービスの出し入れ。 */
+interface ForegroundHost {
+    /** 画面が前にあるときだけ呼ぶ。OS に断られたら false。 */
+    suspend fun enter(): Boolean
+
+    suspend fun leave()
+}
+
+/**
+ * 配信の組み立てと進行。部品（映像・送信・コメント・自動制御・記録）をつなぎ、画面と通知に [status] を見せる。
+ *
+ * プロセスに1つ。画面が消えても・回転しても続き、配信中は [ForegroundHost] がプロセスを前面に保つ。
+ * [scope] は1つのスレッドで順に動くものを渡す（中の値を鍵なしで持つため）。
+ */
+class LiveController(
+    private val parts: LiveParts,
+    private val device: DeviceMonitor,
+    private val settingsStore: DataStore<AppSettings>,
+    private val scenes: SceneRepository,
+    private val keys: StreamKeyStore,
+    private val openSessions: OpenSessionStore,
+    private val recaps: RecapStore,
+    private val remote: StateFlow<RemoteConfig>,
+    private val foreground: ForegroundHost,
+    private val recordingDirectory: File,
+    private val scope: CoroutineScope,
+) {
+    private val engine = parts.engine
+    private val settings: Flow<AppSettings> = settingsStore.data
+    private val current = MutableStateFlow(LiveStatus())
+    val status: StateFlow<LiveStatus> = current.asStateFlow()
+
+    private val suggested = MutableStateFlow<StartSuggestion?>(null)
+
+    /** 次の配信の初期値。画面は、利用者の設定から変えた理由だけを短く知らせる。 */
+    val suggestion: StateFlow<StartSuggestion?> = suggested.asStateFlow()
+
+    /** 準備・開始・終了を1つずつ行う。 */
+    private val transition = Mutex()
+    private var startJob: Job? = null
+    private var session: Session? = null
+    private var preparedFor: EngineConfig? = null
+    private var ignoreSuggestion = false
+    private var usageApplied = false
+    private var previewWanted = false
+    private val alerts = AlertQueue { scenes.collection.value.active.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
+
+    init {
+        scope.launch { engine.state.collect { s -> current.update { it.copy(engine = s) } } }
+        scope.launch { engine.problems.collect { p -> current.update { it.copy(problems = p.active) } } }
+        scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak) } } }
+        scope.launch { engine.recording.collect(::onRecording) }
+        scope.launch {
+            combine(scenes.collection.map { it.active }, remote, ::allowed).distinctUntilChanged().collect(engine::setScene)
+        }
+        scope.launch {
+            combine(settings.map { it.effects }, remote) { effects, config ->
+                if (config.isOn(Feature.BEAUTY)) effects else EffectSettings()
+            }.distinctUntilChanged().collect(engine::setEffects)
+        }
+        scope.launch {
+            settings.map { it.stabilization }.distinctUntilChanged().collect { on -> changeCamera { it.copy(stabilization = on) } }
+        }
+        scope.launch {
+            combine(settings, remote, device.state.map { it.inCall }.distinctUntilChanged()) { s, config, inCall ->
+                (s.muteDuringCalls && inCall) to s.bgm?.takeIf { config.isOn(Feature.BGM) }?.let {
+                    BgmSettings(it.uri.toUri(), it.volume, it.loop, it.duckWhileSpeaking)
+                }
+            }.distinctUntilChanged().collect { (mutedByCall, bgm) ->
+                current.update { it.copy(mutedByCall = mutedByCall, audio = it.audio.copy(bgm = bgm)) }
+                pushAudio()
+            }
+        }
+        parts.chat?.let { chat ->
+            scope.launch {
+                combine(chat.pinned, alerts.current) { pinned, alert -> OverlayContent(pinned, alert) }.collect(engine::setOverlay)
+            }
+        }
+    }
+
+    // ---- 準備
+
+    /** 画面が前に出た・許可が下りた・向きや画質を変えたときに呼ぶ。配信中は何もしない。 */
+    fun openPreview() {
+        scope.launch {
+            previewWanted = true
+            transition.withLock { if (!current.value.isOnAir) prepareEngine() }
+        }
+    }
+
+    /** 画面が後ろに回ったときに呼ぶ。配信中でなければ、カメラとマイクを放す。 */
+    fun closePreview() {
+        scope.launch {
+            previewWanted = false
+            transition.withLock { if (!current.value.isOnAir) releaseEngine() }
+        }
+    }
+
+    /** 自動の提案を使わず、設定した画質で始める。次の配信からはまた提案する。 */
+    fun useOwnSettings() {
+        ignoreSuggestion = true
+        openPreview()
+    }
+
+    private suspend fun prepareEngine(): Boolean {
+        if (!device.hasCameraAndMicrophone()) return false
+        val setting = settings.first()
+        scenes.update { it.activeFor(setting.orientation) }
+        val suggestion = suggest(setting)
+        val config = EngineConfig(
+            orientation = setting.orientation,
+            quality = parts.newQualityController(suggestion.config).state,
+        )
+        if (config == preparedFor && engine.state.value == EngineState.Ready) return true
+        releaseEngine()
+        engine.prepare(config)
+        preparedFor = config
+        current.update { it.copy(quality = config.quality) }
+        return engine.state.value == EngineState.Ready
+    }
+
+    private suspend fun releaseEngine() {
+        if (engine.state.value != EngineState.Idle) engine.release()
+        preparedFor = null
+        // ライトは、次に開いたときに点いたままにしない。
+        if (current.value.camera.torch) changeCamera { it.copy(torch = false) }
+    }
+
+    private suspend fun suggest(setting: AppSettings): StartSuggestion {
+        val own = StartSuggestion(QualityConfig(target = setting.quality, minBitrateKbps = minOf(MIN_KBPS, setting.quality.videoBitrateKbps)))
+        val result = if (ignoreSuggestion || !remote.value.isOn(Feature.PERSONALIZE)) {
+            own
+        } else {
+            val now = device.state.value
+            parts.personalizer.suggest(
+                parts.profileStore.load(),
+                StartContext(
+                    network = now.network ?: NetworkKind.OTHER,
+                    batteryC = now.batteryC,
+                    charging = now.charging == true,
+                    userTarget = setting.quality,
+                ),
+            )
+        }
+        suggested.value = result
+        applyUsage(result)
+        return result
+    }
+
+    /** よく使う場面と効果を、アプリを開いて最初の準備のときだけ初期値にする。そのあとに選んだものは上書きしない。 */
+    private suspend fun applyUsage(suggestion: StartSuggestion) {
+        if (usageApplied) return
+        usageApplied = true
+        if (SuggestionReason.USAGE !in suggestion.reasons) return
+        suggestion.sceneId?.let { id ->
+            scenes.update { all ->
+                val scene = all.scenes.firstOrNull { it.id == id }
+                if (scene?.orientation == all.active.orientation) all.copy(activeSceneId = id) else all
+            }
+        }
+        suggestion.effects?.let { effects -> settingsStore.updateData { it.copy(effects = effects) } }
+    }
+
+    // ---- 開始と終了
+
+    /** 配信を始める。画面が前にあるときだけ呼ぶ（OS が、裏からのカメラの開始を断るため）。 */
+    fun start(request: StartRequest) {
+        if (current.value.isOnAir || startJob?.isActive == true) return
+        current.update { it.copy(stage = Stage.STARTING, startFailure = null, apiProblem = false) }
+        startJob = scope.launch { transition.withLock { startLocked(request) } }
+    }
+
+    /** 始まる前にやめる。 */
+    fun cancelStart() {
+        if (current.value.stage == Stage.STARTING) startJob?.cancel()
+    }
+
+    /** 前面サービスを OS に断られた。 */
+    fun onForegroundRefused() {
+        scope.launch {
+            if (current.value.stage != Stage.STARTING) return@launch
+            startJob?.cancelAndJoin()
+            current.update { it.copy(startFailure = StartFailure.BACKGROUND) }
+        }
+    }
+
+    fun dismissStartFailure() = current.update { it.copy(startFailure = null) }
+
+    fun recapShown() = current.update { it.copy(finishedRecapId = null) }
+
+    /**
+     * 配信を終える。[completeBroadcast] が false なら、この端末だけ止めて配信枠を残す（別の端末で続けるため）。
+     */
+    fun end(completeBroadcast: Boolean) {
+        scope.launch {
+            transition.withLock {
+                val live = session ?: return@withLock
+                endLocked(live, completeBroadcast)
+            }
+        }
+    }
+
+    private suspend fun startLocked(request: StartRequest) {
+        try {
+            val failure = try {
+                begin(request)
+            } catch (e: LiveApiException) {
+                e.toStartFailure()
+            }
+            if (failure == null) return
+            abandonStart()
+            current.update { it.copy(stage = Stage.PREPARING, startFailure = failure) }
+            afterStop()
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                abandonStart()
+                current.update { it.copy(stage = Stage.PREPARING) }
+                afterStop()
+            }
+            throw e
+        }
+    }
+
+    private suspend fun afterStop() {
+        if (previewWanted) prepareEngine() else releaseEngine()
+    }
+
+    /** 始められたら null。 */
+    private suspend fun begin(request: StartRequest): StartFailure? {
+        if (!device.hasCameraAndMicrophone()) return StartFailure.PERMISSION
+        if (!foreground.enter()) return StartFailure.BACKGROUND
+        if (!prepareEngine()) return engine.state.value.toStartFailure()
+
+        val setting = settings.first()
+        val (target, broadcast) = resolve(request) ?: return StartFailure.NO_STREAM_KEY
+        val id = UUID.randomUUID().toString()
+        val nowDevice = device.state.value
+        val config = checkNotNull(suggested.value).config
+        val live = Session(
+            target = target,
+            api = parts.liveApi.takeIf { broadcast != null },
+            publisher = parts.newPublisher(),
+            quality = parts.newQualityController(config),
+            log = parts.sessionLogs.create(
+                SessionHeader(
+                    sessionId = id,
+                    startedAtEpochMs = parts.clock.epochMs(),
+                    deviceModel = Build.MODEL,
+                    osVersion = "Android ${Build.VERSION.RELEASE}",
+                    appVersion = BuildConfig.VERSION_NAME,
+                ),
+            ),
+            tracker = OutcomeTracker(parts.clock.epochMs(), parts.clock.monotonicMs(), config.target, nowDevice),
+            startedAtMs = parts.clock.monotonicMs(),
+            title = broadcast?.title.orEmpty(),
+            clock = parts.clock,
+            parent = scope,
+        )
+        session = live
+        current.update {
+            it.copy(broadcast = broadcast, viewers = null, publish = PublishState.Connecting, quality = live.quality.state)
+        }
+        live.jobs.launch { live.publisher.keyFrameRequests.collect { engine.requestKeyFrame() } }
+        engine.addSink(live.publisher)
+        engine.start()
+        live.publisher.start(target)
+        live.jobs.launch { live.publisher.state.collect { state -> current.update { it.copy(publish = state) } } }
+
+        val reached = live.publisher.state.first { it is PublishState.Live || it is PublishState.Failed }
+        if (reached is PublishState.Failed) return reached.cause.toStartFailure()
+
+        openSessions.write(
+            OpenSession(
+                sessionId = id,
+                startedAtEpochMs = live.log.header.startedAtEpochMs,
+                destination = if (broadcast == null) Destination.STREAM_KEY else Destination.ACCOUNT,
+                orientation = setting.orientation,
+                broadcastId = broadcast?.id,
+                title = live.title,
+            ),
+        )
+        current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
+        live.mark(MarkKind.STREAM_STARTED)
+        run(live, broadcast)
+        if (setting.autoRecord) startRecording()
+        return null
+    }
+
+    /** 送り先を決める。配信キーが無ければ null。 */
+    private suspend fun resolve(request: StartRequest): Pair<PublishTarget, Broadcast?>? {
+        if (request is StartRequest.StreamKey) return keys.load()?.let { PublishTarget(streamKey = it) to null }
+        val api = parts.liveApi ?: throw LiveApiException(LiveApiError.UNAUTHORIZED)
+        val broadcast = when (request) {
+            is StartRequest.NewBroadcast ->
+                api.createBroadcast(NewBroadcast(request.title, request.privacy, request.madeForKids))
+            is StartRequest.Continue -> api.broadcast(request.broadcastId)
+        }
+        if (broadcast.status == BroadcastStatus.COMPLETE || broadcast.status == BroadcastStatus.REVOKED) {
+            throw LiveApiException(LiveApiError.INVALID_TRANSITION, "complete")
+        }
+        val bound = broadcast.boundStreamId
+        // 続きからのときは、枠に結ばれている入口をそのまま使う。結び替えると、見ている人の再生が切れる。
+        val stream = if (bound != null) api.stream(bound) else api.reusableStream()
+        val ready = if (bound != null) broadcast else api.bind(broadcast.id, stream.id)
+        return PublishTarget(stream.rtmpsUrl, stream.streamKey) to ready
+    }
+
+    private fun run(live: Session, broadcast: Broadcast?) {
+        live.jobs.launch { watchPublisher(live) }
+        live.jobs.launch { watchEngine(live) }
+        live.jobs.launch { everySecond(live) }
+        live.jobs.launch { device.networkChanges.collect { live.publisher.onNetworkChanged() } }
+        live.jobs.launch {
+            device.state.map { it.thermal }.distinctUntilChanged().drop(1).collect { measureHeat(live) }
+        }
+        live.jobs.launch {
+            scenes.collection.map { it.activeSceneId }.distinctUntilChanged().drop(1).collect { live.mark(MarkKind.SCENE_CHANGED) }
+        }
+        val api = live.api
+        if (api == null || broadcast == null) return
+        live.jobs.launch { keepBroadcastLive(live, api, broadcast.id) }
+        live.jobs.launch { watchViewers(api, broadcast.id) }
+        val chat = parts.chat ?: return
+        live.jobs.launch { alerts.run() }
+        live.jobs.launch { chat.batches("alert").collect { alerts.offer(it.events) } }
+        live.jobs.launch {
+            combine(current.map { it.broadcast?.liveChatId }.distinctUntilChanged(), remote.map { it.isOn(Feature.CHAT) }) { id, on ->
+                id.takeIf { on }
+            }.distinctUntilChanged().collect { id -> if (id != null) chat.start(id) else chat.stop() }
+        }
+        live.jobs.launch {
+            chat.state.map { it.connection }.distinctUntilChanged().collect {
+                if (it == ChatConnection.QUOTA_EXHAUSTED || it == ChatConnection.AUTH_REQUIRED) {
+                    live.mark(MarkKind.CHAT_STOPPED, it.name)
+                }
+            }
+        }
+    }
+
+    private suspend fun abandonStart() {
+        val live = session
+        session = null
+        if (live != null) {
+            live.stopJobs()
+            engine.removeSink(live.publisher)
+            live.publisher.stop()
+            live.publisher.close()
+            engine.stop()
+            live.log.finish()
+            parts.sessionLogs.delete(live.id)
+        }
+        foreground.leave()
+        current.update { it.copy(publish = PublishState.Idle, broadcast = null, startedAtMs = null) }
+    }
+
+    private suspend fun endLocked(live: Session, completeBroadcast: Boolean) {
+        current.update { it.copy(stage = Stage.ENDING) }
+        live.stopJobs()
+        parts.chat?.stop()
+        val recording = finishRecording()
+        live.mark(MarkKind.STREAM_STOPPED)
+        engine.removeSink(live.publisher)
+        live.publisher.stop()
+        live.publisher.close()
+        engine.stop()
+        // 映像を止めてから枠を閉じる。先に閉じると、切られたと見てつなぎ直しに行く。
+        val broadcastId = current.value.broadcast?.id
+        val leftOpen = completeBroadcast && live.api != null && broadcastId != null && !complete(live.api, broadcastId)
+        val summary = live.log.finish()
+        openSessions.clear()
+        val recap = Recap(
+            summary = summary,
+            title = current.value.broadcast?.title ?: live.title,
+            watchUrl = current.value.broadcast?.watchUrl,
+            recordings = (live.recordings + recording?.files.orEmpty()).map(File::getPath).distinct(),
+            recordingInterrupted = live.recordingInterrupted || recording?.failure != null,
+            leftOpenBroadcastId = broadcastId.takeIf { leftOpen },
+        )
+        recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
+        if (remote.value.isOn(Feature.PERSONALIZE)) learn(live)
+        session = null
+        ignoreSuggestion = false
+        foreground.leave()
+        current.update {
+            it.copy(
+                stage = Stage.PREPARING,
+                publish = PublishState.Idle,
+                startedAtMs = null,
+                broadcast = null,
+                viewers = null,
+                sentKbps = 0,
+                micMuted = false,
+                finishedRecapId = recap.id,
+                apiProblem = false,
+            )
+        }
+        pushAudio()
+        releaseEngine()
+    }
+
+    /** 終えるときに閉じられなかった配信枠を、もう一度閉じに行く。閉じられたら true。 */
+    suspend fun completeLeftOpen(recap: Recap): Boolean {
+        val api = parts.liveApi ?: return false
+        val id = recap.leftOpenBroadcastId ?: return true
+        if (!complete(api, id)) return false
+        recaps.add(recap.copy(leftOpenBroadcastId = null))
+        return true
+    }
+
+    // ---- 途中で落ちたあと
+
+    /** 途中で落ちた配信があれば返す。 */
+    suspend fun interrupted(): OpenSession? = if (current.value.isOnAir) null else openSessions.read()
+
+    /** 落ちた配信のまとめを、残っている記録から作って残す。続けるとき・やめるときの両方で、先に呼ぶ。 */
+    suspend fun keepInterrupted(interrupted: OpenSession) {
+        openSessions.clear()
+        val log = parts.sessionLogs.open(interrupted.sessionId) ?: return
+        val files = recordingDirectory.listFiles().orEmpty()
+            .filter { it.isFile && it.lastModified() >= interrupted.startedAtEpochMs }
+            .sortedBy(File::lastModified)
+        recaps.add(
+            Recap(
+                summary = log.finish(),
+                title = interrupted.title,
+                watchUrl = interrupted.broadcastId?.let { "https://www.youtube.com/watch?v=$it" },
+                recordings = files.map(File::getPath),
+                recordingInterrupted = files.isNotEmpty(),
+            ),
+        ).forEach { parts.sessionLogs.delete(it.id) }
+    }
+
+    private suspend fun complete(api: LiveApi, id: String): Boolean {
+        repeat(COMPLETE_ATTEMPTS) { attempt ->
+            try {
+                withTimeoutOrNull(API_TIMEOUT_MS) { api.complete(id) }?.let { return true }
+            } catch (e: LiveApiException) {
+                if (e.error != LiveApiError.TRANSIENT && e.error != LiveApiError.RATE_LIMITED) return false
+            }
+            if (attempt < COMPLETE_ATTEMPTS - 1) delay(2_000)
+        }
+        return false
+    }
+
+    private suspend fun learn(live: Session) {
+        val profile = parts.profileStore.load()
+        val outcome = live.tracker.outcome(parts.clock.monotonicMs(), scenes.collection.value.activeSceneId, settings.first().effects)
+        val next = parts.personalizer.learn(profile, outcome)
+        if (next != profile) parts.profileStore.save(next)
+    }
+
+    // ---- 配信中の見張り
+
+    private suspend fun watchPublisher(live: Session) {
+        var lost = false
+        live.publisher.state.collect { state ->
+            when (state) {
+                is PublishState.Reconnecting -> if (!lost) {
+                    lost = true
+                    live.mark(MarkKind.DISCONNECTED, state.cause.name)
+                }
+                is PublishState.Live -> if (lost) {
+                    lost = false
+                    live.mark(MarkKind.RECONNECTED)
+                }
+                is PublishState.Failed -> {
+                    if (!lost) live.mark(MarkKind.DISCONNECTED, state.cause.name)
+                    lost = true
+                    // 利用者が終えるまで配信をやめない（F-01）。前の接続が相手側に残っていて断られることもある。
+                    delay(RESTART_DELAY_MS)
+                    live.publisher.start(live.target)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /** カメラや符号化器が続けられなくなったら、同じ送り先のまま作り直す。 */
+    private suspend fun watchEngine(live: Session) {
+        var wait = RESTART_DELAY_MS
+        engine.state.collect { state ->
+            if (state !is EngineState.Failed) return@collect
+            live.mark(MarkKind.ERROR, state.cause.name)
+            while (true) {
+                engine.release()
+                engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
+                if (engine.state.value == EngineState.Ready) break
+                delay(wait)
+                wait = (wait * 2).coerceAtMost(MAX_RESTART_DELAY_MS)
+            }
+            wait = RESTART_DELAY_MS
+            // 映像の時刻が 0 に戻るので、送信も始め直す。
+            live.publisher.stop()
+            engine.start()
+            live.publisher.start(live.target)
+        }
+    }
+
+    private suspend fun everySecond(live: Session) {
+        var count = 0L
+        while (true) {
+            if (count % HEAT_EVERY_SEC == 0L) measureHeat(live)
+            if (count % LOAD_EVERY_SEC == 0L) live.load = device.processLoad()
+            val now = parts.clock.monotonicMs()
+            val publish = live.publisher.stats.value
+            val network = publish.network.copy(atMs = now, connected = publish.network.connected && current.value.publish is PublishState.Live)
+            control(live, network)
+            val state = device.state.value
+            live.tracker.add(network, live.quality.state, state)
+            live.log.append(sample(live, now, network))
+            current.update { it.copy(sentKbps = network.sentKbps) }
+            count++
+            delay(1_000)
+        }
+    }
+
+    private fun measureHeat(live: Session) {
+        val state = device.state.value
+        live.headroom = device.headroom()
+        control(live, ThermalInput(parts.clock.monotonicMs(), state.thermal, live.headroom, state.batteryC))
+    }
+
+    private fun control(live: Session, input: ControlInput) {
+        val before = live.quality.state
+        val after = live.quality.accept(input)
+        if (after == before) return
+        engine.applyQuality(after)
+        live.mark(MarkKind.QUALITY_CHANGED, describe(after))
+        current.update { it.copy(quality = after) }
+    }
+
+    private fun describe(quality: QualityState) =
+        "${quality.thermalLevel} ${quality.resolution.shortSide}p${quality.fps} ${quality.videoBitrateKbps}kbps"
+
+    private fun sample(live: Session, now: Long, network: NetworkInput): MetricSample {
+        val state = device.state.value
+        val stats = engine.stats.value
+        val publish = live.publisher.stats.value
+        return MetricSample(
+            atMs = now - live.startedAtMs,
+            quality = live.quality.state,
+            encodedFps = stats.encodedFps,
+            sentKbps = network.sentKbps,
+            queuedMs = network.queuedMs,
+            droppedByEncoder = stats.droppedFrames,
+            droppedByNetwork = publish.droppedVideoFrames,
+            connected = network.connected,
+            network = state.network,
+            thermalStatus = state.thermal,
+            headroom = live.headroom,
+            batteryC = state.batteryC,
+            batteryPercent = state.batteryPercent,
+            batteryCurrentMa = state.batteryCurrentMa,
+            charging = state.charging,
+            cpuPercent = live.load?.cpuPercent,
+            memoryMb = live.load?.memoryMb,
+            chatReceived = if (live.api == null) 0 else parts.chat?.state?.value?.received ?: 0,
+            viewers = current.value.viewers,
+        )
+    }
+
+    /**
+     * 映像が届けば自動で始まる設定で作るが、始まらないことがあるので、始まるまで見届ける。
+     * 始まったあとは、YouTube の側で終えられていないかをゆっくり見る。
+     */
+    private suspend fun keepBroadcastLive(live: Session, api: LiveApi, id: String) {
+        while (true) {
+            try {
+                val now = api.broadcast(id)
+                current.update { it.copy(broadcast = now) }
+                if (now.status == BroadcastStatus.COMPLETE || now.status == BroadcastStatus.REVOKED) return
+                live.reachedLive = live.reachedLive || now.status == BroadcastStatus.LIVE
+                val streamId = now.boundStreamId
+                if (!live.reachedLive && now.status != BroadcastStatus.LIVE_STARTING && streamId != null && api.stream(streamId).status == IngestStatus.ACTIVE) {
+                    val started = api.goLive(id)
+                    current.update { it.copy(broadcast = started) }
+                    live.reachedLive = started.status == BroadcastStatus.LIVE
+                }
+            } catch (e: LiveApiException) {
+                live.mark(MarkKind.ERROR, e.error.name)
+                if (e.error == LiveApiError.QUOTA_EXCEEDED || e.error == LiveApiError.UNAUTHORIZED) {
+                    current.update { it.copy(apiProblem = true) }
+                    return
+                }
+            }
+            delay(if (live.reachedLive) BROADCAST_CHECK_MS else GO_LIVE_POLL_MS)
+        }
+    }
+
+    private suspend fun watchViewers(api: LiveApi, id: String) {
+        while (true) {
+            delay(VIEWERS_EVERY_MS)
+            try {
+                val viewers = api.concurrentViewers(id)
+                current.update { it.copy(viewers = viewers) }
+            } catch (e: LiveApiException) {
+                if (e.error == LiveApiError.QUOTA_EXCEEDED) return
+            }
+        }
+    }
+
+    // ---- 配信中の操作
+
+    /** 保存せずに見せるだけ。つまみを動かしている途中に使う。 */
+    fun showEffects(effects: EffectSettings) = engine.setEffects(effects)
+
+    fun toggleMute() {
+        current.update { it.copy(micMuted = !it.micMuted) }
+        pushAudio()
+    }
+
+    fun flipCamera() {
+        // ライトは背面だけなので、切り替えるときに消す。倍率と明るさは、カメラごとに範囲が違う。
+        changeCamera { it.copy(zoom = 1f, exposureEv = 0f, torch = false) }
+        scope.launch {
+            scenes.update { it.withScene(it.active.flippedCamera()) }
+            session?.mark(MarkKind.CAMERA_SWITCHED)
+        }
+    }
+
+    /** いま映しているカメラでできること。 */
+    fun activeCamera(): CameraCapabilities? {
+        val facing = scenes.collection.value.active.camera?.facing ?: return null
+        return engine.capabilities.cameras.firstOrNull { it.facing == facing }
+    }
+
+    fun setZoom(zoom: Float) = changeCamera { it.copy(zoom = zoom) }
+
+    /** 指で広げた・狭めた分。 */
+    fun zoomBy(factor: Float) {
+        val camera = activeCamera() ?: return
+        changeCamera { it.copy(zoom = (it.zoom * factor).coerceIn(camera.minZoom, camera.maxZoom)) }
+    }
+
+    fun setExposure(ev: Float) = changeCamera { it.copy(exposureEv = ev) }
+
+    fun setTorch(on: Boolean) = changeCamera { it.copy(torch = on) }
+
+    /** 題・公開範囲を変える（F-02）。 */
+    fun updateBroadcast(title: String, privacy: Privacy) {
+        val live = session ?: return
+        val api = live.api ?: return
+        val id = current.value.broadcast?.id ?: return
+        scope.launch {
+            try {
+                val updated = api.updateBroadcast(id, title, privacy)
+                current.update { it.copy(broadcast = updated, apiProblem = false) }
+            } catch (_: LiveApiException) {
+                current.update { it.copy(apiProblem = true) }
+            }
+        }
+    }
+
+    fun dismissApiProblem() = current.update { it.copy(apiProblem = false) }
+
+    fun toggleRecording() {
+        scope.launch {
+            if (engine.recording.value is RecordingState.On) finishRecording() else startRecording()
+        }
+    }
+
+    private suspend fun startRecording() {
+        if (current.value.stage != Stage.LIVE || !remote.value.isOn(Feature.RECORDING)) return
+        val setting = settings.first()
+        engine.startRecording(RecordingConfig(recordingDirectory, splitEveryMs = setting.recordSplitMinutes * 60_000L))
+    }
+
+    private suspend fun finishRecording(): RecordingState.Finished? {
+        if (engine.recording.value is RecordingState.On) engine.stopRecording()
+        return engine.recording.value as? RecordingState.Finished
+    }
+
+    private fun onRecording(state: RecordingState) {
+        val before = current.value.recording
+        current.update { it.copy(recording = state) }
+        val live = session ?: return
+        when (state) {
+            is RecordingState.On -> if (before !is RecordingState.On) live.mark(MarkKind.RECORDING_STARTED)
+            is RecordingState.Finished -> {
+                live.recordings += state.files
+                val failure = state.failure
+                if (failure == null) {
+                    live.mark(MarkKind.RECORDING_STOPPED)
+                } else {
+                    live.recordingInterrupted = true
+                    live.mark(MarkKind.RECORDING_FAILED, failure.name)
+                }
+            }
+            RecordingState.Off -> Unit
+        }
+    }
+
+    private fun changeCamera(change: (CameraControls) -> CameraControls) {
+        current.update { it.copy(camera = change(it.camera)) }
+        engine.setCameraControls(current.value.camera)
+    }
+
+    private fun pushAudio() {
+        current.update { it.copy(audio = it.audio.copy(micMuted = it.micMuted || it.mutedByCall)) }
+        engine.setAudioControls(current.value.audio)
+    }
+
+    /** 端末・遠隔設定で使えないものを、映像からも外す。保存した場面は変えない。 */
+    private fun allowed(scene: Scene, config: RemoteConfig): Scene = scene.copy(
+        layers = scene.layers.filter {
+            when (it) {
+                is Layer.Widget -> config.isOn(Feature.WIDGET)
+                is Layer.CameraPip -> config.isOn(Feature.DUAL_CAMERA) && engine.capabilities.frontAndBackTogether
+                else -> true
+            }
+        },
+    )
+
+    private fun EngineState.toStartFailure(): StartFailure = when ((this as? EngineState.Failed)?.cause) {
+        EngineFailure.PERMISSION -> StartFailure.PERMISSION
+        EngineFailure.CAMERA_BUSY, EngineFailure.CAMERA -> StartFailure.CAMERA
+        EngineFailure.MICROPHONE -> StartFailure.MICROPHONE
+        EngineFailure.ENCODER, EngineFailure.GPU -> StartFailure.ENCODER
+        null -> StartFailure.OTHER
+    }
+
+    private fun PublishFailure.toStartFailure(): StartFailure = when (this) {
+        PublishFailure.REJECTED -> StartFailure.REJECTED
+        PublishFailure.NETWORK, PublishFailure.TLS, PublishFailure.GAVE_UP -> StartFailure.NETWORK
+    }
+
+    private fun LiveApiException.toStartFailure(): StartFailure = when (error) {
+        LiveApiError.TRANSIENT -> StartFailure.NETWORK
+        LiveApiError.UNAUTHORIZED -> StartFailure.SIGN_IN
+        LiveApiError.LIVE_NOT_ENABLED -> StartFailure.LIVE_NOT_ENABLED
+        LiveApiError.QUOTA_EXCEEDED, LiveApiError.RATE_LIMITED -> StartFailure.QUOTA
+        LiveApiError.INVALID_TRANSITION, LiveApiError.NOT_FOUND -> StartFailure.BROADCAST_ENDED
+        LiveApiError.FORBIDDEN, LiveApiError.INVALID_REQUEST -> StartFailure.OTHER
+    }
+
+    private companion object {
+        const val MIN_KBPS = 1_000
+        const val RESTART_DELAY_MS = 3_000L
+        const val MAX_RESTART_DELAY_MS = 30_000L
+        const val HEAT_EVERY_SEC = 10L
+
+        /** メモリの測定は重いので、毎秒は測らない。 */
+        const val LOAD_EVERY_SEC = 10L
+        const val GO_LIVE_POLL_MS = 5_000L
+        const val BROADCAST_CHECK_MS = 5 * 60_000L
+
+        /** 1日の割り当てを使いすぎない間隔（24時間で1,440単位）。 */
+        const val VIEWERS_EVERY_MS = 60_000L
+        const val COMPLETE_ATTEMPTS = 3
+        const val API_TIMEOUT_MS = 15_000L
+    }
+}

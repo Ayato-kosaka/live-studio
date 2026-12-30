@@ -1,0 +1,171 @@
+package app.livecaster.fake
+
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.view.Surface
+import app.livecaster.core.control.QualityState
+import app.livecaster.core.encoded.EncodedFrameSink
+import app.livecaster.core.scene.CameraFacing
+import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.OverlayContent
+import app.livecaster.core.scene.Scene
+import app.livecaster.media.AudioControls
+import app.livecaster.media.CameraCapabilities
+import app.livecaster.media.CameraControls
+import app.livecaster.media.EngineCapabilities
+import app.livecaster.media.EngineConfig
+import app.livecaster.media.EngineFailure
+import app.livecaster.media.EngineProblems
+import app.livecaster.media.EngineState
+import app.livecaster.media.EngineStats
+import app.livecaster.media.LiveEngine
+import app.livecaster.media.RecordingConfig
+import app.livecaster.media.RecordingState
+import app.livecaster.core.Clock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.io.File
+import kotlin.math.sin
+
+/** 画面を作る・試すための、カメラを使わない仮の実装（debug だけ）。 */
+class FakeEngine(
+    private val clock: Clock,
+    private val scope: CoroutineScope,
+    override val capabilities: EngineCapabilities = DEFAULT_CAPABILITIES,
+) : LiveEngine {
+    override val state = MutableStateFlow<EngineState>(EngineState.Idle)
+    override val problems = MutableStateFlow(EngineProblems())
+    override val stats = MutableStateFlow(EngineStats())
+    override val recording = MutableStateFlow<RecordingState>(RecordingState.Off)
+
+    /** 試験で、次の準備を失敗させる。 */
+    var nextPrepareFailure: EngineFailure? = null
+    var config: EngineConfig? = null
+        private set
+    var scene: Scene? = null
+        private set
+    var overlay = OverlayContent()
+        private set
+    var effects = EffectSettings()
+        private set
+    var camera = CameraControls()
+        private set
+    var audio = AudioControls()
+        private set
+    var quality: QualityState? = null
+        private set
+    val sinks = mutableListOf<EncodedFrameSink>()
+    private var preview: Job? = null
+
+    override suspend fun prepare(config: EngineConfig) {
+        state.value = EngineState.Preparing
+        this.config = config
+        quality = config.quality
+        val failure = nextPrepareFailure
+        nextPrepareFailure = null
+        state.value = if (failure == null) EngineState.Ready else EngineState.Failed(failure)
+    }
+
+    override suspend fun release() {
+        stop()
+        state.value = EngineState.Idle
+    }
+
+    override fun attachPreview(surface: Surface, width: Int, height: Int) {
+        preview?.cancel()
+        preview = scope.launch {
+            val paint = Paint()
+            while (isActive && surface.isValid) {
+                val shift = sin(clock.monotonicMs() / 2_000.0).toFloat() * height / 4
+                paint.shader = LinearGradient(
+                    0f, shift, width.toFloat(), height + shift,
+                    intArrayOf(Color.rgb(38, 70, 83), Color.rgb(42, 157, 143), Color.rgb(233, 196, 106)),
+                    null, Shader.TileMode.MIRROR,
+                )
+                val canvas = surface.lockCanvas(null)
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+                surface.unlockCanvasAndPost(canvas)
+                delay(100)
+            }
+        }
+    }
+
+    override fun detachPreview() {
+        preview?.cancel()
+        preview = null
+    }
+
+    override fun addSink(sink: EncodedFrameSink) {
+        sinks += sink
+    }
+
+    override fun removeSink(sink: EncodedFrameSink) {
+        sinks -= sink
+    }
+
+    override suspend fun start() {
+        check(state.value == EngineState.Ready)
+        state.value = EngineState.Running(clock.monotonicMs())
+    }
+
+    override suspend fun stop() {
+        if (state.value !is EngineState.Running) return
+        stopRecording()
+        state.value = EngineState.Ready
+    }
+
+    override fun setScene(scene: Scene) {
+        this.scene = scene
+    }
+
+    override fun setOverlay(content: OverlayContent) {
+        overlay = content
+    }
+
+    override fun setEffects(effects: EffectSettings) {
+        this.effects = effects
+    }
+
+    override fun setCameraControls(controls: CameraControls) {
+        camera = controls
+    }
+
+    override fun setAudioControls(controls: AudioControls) {
+        audio = controls
+    }
+
+    override fun applyQuality(quality: QualityState) {
+        this.quality = quality
+    }
+
+    override fun requestKeyFrame() = Unit
+
+    override fun startRecording(config: RecordingConfig) {
+        recording.value = RecordingState.On(clock.monotonicMs(), bytes = 0, part = 1, remainingSec = 3 * 3600)
+        recordingFile = File(config.directory, "recording-1.mp4")
+    }
+
+    private var recordingFile: File? = null
+
+    override suspend fun stopRecording() {
+        if (recording.value is RecordingState.On) recording.value = RecordingState.Finished(listOfNotNull(recordingFile))
+    }
+
+    override fun close() = detachPreview()
+
+    companion object {
+        val DEFAULT_CAPABILITIES = EngineCapabilities(
+            cameras = listOf(
+                CameraCapabilities(CameraFacing.BACK, 0.5f, 8f, -2f, 2f, hasTorch = true, hasStabilization = true),
+                CameraCapabilities(CameraFacing.FRONT, 1f, 4f, -2f, 2f, hasTorch = false, hasStabilization = false),
+            ),
+            frontAndBackTogether = true,
+        )
+    }
+}

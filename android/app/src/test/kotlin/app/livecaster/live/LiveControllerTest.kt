@@ -1,0 +1,395 @@
+package app.livecaster.live
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.livecaster.TestApp
+import app.livecaster.core.Clock
+import app.livecaster.core.chat.ChatAmount
+import app.livecaster.core.chat.ChatAuthor
+import app.livecaster.core.chat.ChatConnection
+import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.control.QualityConfig
+import app.livecaster.core.control.QualityTarget
+import app.livecaster.core.control.Resolution
+import app.livecaster.core.metrics.MarkKind
+import app.livecaster.core.profile.StartSuggestion
+import app.livecaster.core.profile.SuggestionReason
+import app.livecaster.core.scene.CameraFacing
+import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.Orientation
+import app.livecaster.core.youtube.Broadcast
+import app.livecaster.core.youtube.BroadcastStatus
+import app.livecaster.core.youtube.LiveApiError
+import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.Secret
+import app.livecaster.media.EngineFailure
+import app.livecaster.media.EngineState
+import app.livecaster.media.RecordingFailure
+import app.livecaster.media.RecordingState
+import app.livecaster.scene.camera
+import app.livecaster.scene.withPip
+import app.livecaster.scene.withScene
+import app.livecaster.stream.PublishFailure
+import app.livecaster.stream.PublishState
+import app.livecaster.ui.NewLayers
+import app.livecaster.scene.plus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** 配信の進行。部品は仮のもので、つなぎ方と順番だけを見る。 */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(AndroidJUnit4::class)
+class LiveControllerTest {
+    private fun TestScope.app(signIn: Boolean = false, remoteJson: String? = null): TestApp {
+        val clock = object : Clock {
+            override fun monotonicMs() = 1_000_000 + testScheduler.currentTime
+
+            override fun epochMs() = 1_798_000_000_000 + testScheduler.currentTime
+        }
+        return TestApp(backgroundScope, StandardTestDispatcher(testScheduler), signIn, remoteJson, clock).also {
+            it.graph.start()
+            runCurrent()
+        }
+    }
+
+    private val TestApp.controller get() = graph.controller
+    private val TestApp.status get() = graph.controller.status.value
+
+    private suspend fun TestScope.liveWithKey(app: TestApp) {
+        app.graph.keys.save(Secret("abcd-efgh-1234"))
+        app.controller.openPreview()
+        runCurrent()
+        app.controller.start(StartRequest.StreamKey)
+        runCurrent()
+    }
+
+    private fun TestScope.liveWithAccount(app: TestApp) {
+        app.controller.openPreview()
+        runCurrent()
+        app.controller.start(StartRequest.NewBroadcast("朝の散歩", Privacy.UNLISTED, madeForKids = false))
+        runCurrent()
+    }
+
+    @Test
+    fun startsAndEndsWithOnlyAStreamKey() = runTest {
+        val app = app()
+        liveWithKey(app)
+        assertEquals(Stage.LIVE, app.status.stage)
+        assertEquals("abcd-efgh-1234", app.parts.publisher?.target?.streamKey?.value)
+        assertTrue(app.foreground.running)
+        assertEquals(1, app.parts.engine.sinks.size)
+        assertIs<EngineState.Running>(app.parts.engine.state.value)
+
+        advanceTimeBy(10_500)
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertEquals(Stage.PREPARING, app.status.stage)
+        assertFalse(app.foreground.running)
+        assertEquals(EngineState.Idle, app.parts.engine.state.value)
+        val recap = app.graph.recaps.recaps.value.single()
+        assertEquals(recap.id, app.status.finishedRecapId)
+        assertEquals(6_100, recap.summary.averageKbps)
+        assertNull(app.controller.interrupted())
+        assertEquals(1, app.parts.profileStore.profile.outcomes.size)
+    }
+
+    @Test
+    fun missingKeyReturnsToPreparing() = runTest {
+        val app = app()
+        app.controller.openPreview()
+        app.controller.start(StartRequest.StreamKey)
+        runCurrent()
+        assertEquals(Stage.PREPARING, app.status.stage)
+        assertEquals(StartFailure.NO_STREAM_KEY, app.status.startFailure)
+        assertFalse(app.foreground.running)
+        assertEquals(EngineState.Ready, app.parts.engine.state.value)
+    }
+
+    @Test
+    fun rejectedKeyIsReportedAndEverythingIsReleased() = runTest {
+        val app = app()
+        app.parts.nextPublishFailure = PublishFailure.REJECTED
+        liveWithKey(app)
+        assertEquals(StartFailure.REJECTED, app.status.startFailure)
+        assertTrue(app.parts.engine.sinks.isEmpty())
+        assertTrue(app.graph.recaps.recaps.value.isEmpty())
+        assertTrue(app.parts.sessionLogs.logs.isEmpty())
+        assertNull(app.controller.interrupted())
+    }
+
+    @Test
+    fun refusedForegroundServiceDoesNotStart() = runTest {
+        val app = app()
+        app.foreground.allowed = false
+        liveWithKey(app)
+        assertEquals(StartFailure.BACKGROUND, app.status.startFailure)
+        assertNull(app.parts.publisher)
+    }
+
+    @Test
+    fun keepsTheSameBroadcastAcrossALostConnection() = runTest {
+        val app = app(signIn = true)
+        liveWithAccount(app)
+        val api = assertNotNull(app.api)
+        val publisher = assertNotNull(app.parts.publisher)
+        assertEquals(BroadcastStatus.LIVE, api.broadcasts.values.single().status)
+
+        publisher.lose()
+        advanceTimeBy(15 * 60_000)
+        assertEquals(Stage.LIVE, app.status.stage)
+        assertEquals(BroadcastStatus.LIVE, api.broadcasts.values.single().status)
+        publisher.connected(reconnects = 1)
+        runCurrent()
+        val marks = app.parts.sessionLogs.logs.values.single().marks.map { it.kind }
+        assertEquals(1, marks.count { it == MarkKind.DISCONNECTED })
+        assertEquals(1, marks.count { it == MarkKind.RECONNECTED })
+        assertTrue(publisher === app.parts.publisher)
+    }
+
+    @Test
+    fun networkChangeWakesThePublisher() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.device.networkChanges.tryEmit(Unit)
+        runCurrent()
+        assertEquals(1, app.parts.publisher?.networkChanges)
+    }
+
+    @Test
+    fun restartsSendingAfterThePublisherGivesUp() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.publisher!!.state.value = PublishState.Failed(PublishFailure.REJECTED)
+        advanceTimeBy(5_000)
+        assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
+        assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun rebuildsTheEngineWhenItFailsWhileLive() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.engine.nextPrepareFailure = EngineFailure.CAMERA
+        app.parts.engine.state.value = EngineState.Failed(EngineFailure.CAMERA)
+        advanceTimeBy(10_000)
+        assertIs<EngineState.Running>(app.parts.engine.state.value)
+        assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
+        assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun cancellingTheStartLeavesNothingRunning() = runTest {
+        val app = app()
+        app.graph.keys.save(Secret("abcd-efgh-1234"))
+        app.controller.openPreview()
+        runCurrent()
+        app.parts.neverConnect = true
+        app.controller.start(StartRequest.StreamKey)
+        runCurrent()
+        assertEquals(Stage.STARTING, app.status.stage)
+        app.controller.cancelStart()
+        runCurrent()
+        assertEquals(Stage.PREPARING, app.status.stage)
+        assertNull(app.status.startFailure)
+        assertFalse(app.foreground.running)
+        assertEquals(EngineState.Ready, app.parts.engine.state.value)
+    }
+
+    @Test
+    fun stoppingOnThisPhoneKeepsTheBroadcastForAnother() = runTest {
+        val app = app(signIn = true)
+        liveWithAccount(app)
+        app.controller.end(completeBroadcast = false)
+        runCurrent()
+        assertEquals(BroadcastStatus.LIVE, app.api!!.broadcasts.values.single().status)
+        assertNull(app.graph.recaps.recaps.value.single().leftOpenBroadcastId)
+    }
+
+    @Test
+    fun continuesABroadcastWithItsOwnStream() = runTest {
+        val app = app(signIn = true)
+        app.api!!.put(Broadcast("other", "旅の続き", Privacy.PUBLIC, BroadcastStatus.LIVE, boundStreamId = "stream-9", liveChatId = "chat-9"))
+        app.controller.openPreview()
+        app.controller.start(StartRequest.Continue("other"))
+        runCurrent()
+        assertEquals(Stage.LIVE, app.status.stage)
+        assertEquals("stream-9", app.api.broadcasts.getValue("other").boundStreamId)
+        assertEquals(ChatConnection.LIVE, app.parts.chat!!.state.value.connection)
+    }
+
+    @Test
+    fun refusesToContinueAFinishedBroadcast() = runTest {
+        val app = app(signIn = true)
+        app.api!!.put(Broadcast("done", "終わった配信", Privacy.PUBLIC, BroadcastStatus.COMPLETE))
+        app.controller.openPreview()
+        app.controller.start(StartRequest.Continue("done"))
+        runCurrent()
+        assertEquals(StartFailure.BROADCAST_ENDED, app.status.startFailure)
+    }
+
+    @Test
+    fun remembersABroadcastItCouldNotClose() = runTest {
+        val app = app(signIn = true)
+        liveWithAccount(app)
+        app.api!!.nextError = LiveApiError.FORBIDDEN
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        val recap = app.graph.recaps.recaps.value.single()
+        assertEquals("broadcast-1", recap.leftOpenBroadcastId)
+        assertTrue(app.controller.completeLeftOpen(recap))
+        assertEquals(BroadcastStatus.COMPLETE, app.api.broadcasts.values.single().status)
+        assertNull(app.graph.recaps.recaps.value.single().leftOpenBroadcastId)
+    }
+
+    @Test
+    fun mutesDuringACallAndRestoresAfterwards() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.device.state.value = app.device.state.value.copy(inCall = true)
+        runCurrent()
+        assertTrue(app.parts.engine.audio.micMuted)
+        assertFalse(app.status.micMuted)
+        app.device.state.value = app.device.state.value.copy(inCall = false)
+        runCurrent()
+        assertFalse(app.parts.engine.audio.micMuted)
+    }
+
+    @Test
+    fun ownMuteSurvivesACall() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.controller.toggleMute()
+        app.device.state.value = app.device.state.value.copy(inCall = true)
+        runCurrent()
+        app.device.state.value = app.device.state.value.copy(inCall = false)
+        runCurrent()
+        assertTrue(app.parts.engine.audio.micMuted)
+    }
+
+    @Test
+    fun flippingTheCameraChangesTheSceneAndResetsZoom() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.controller.setZoom(4f)
+        app.controller.setTorch(true)
+        app.controller.flipCamera()
+        runCurrent()
+        assertEquals(CameraFacing.FRONT, app.parts.engine.scene?.camera?.facing)
+        assertEquals(1f, app.parts.engine.camera.zoom)
+        assertFalse(app.parts.engine.camera.torch)
+    }
+
+    @Test
+    fun recordingFailureDoesNotStopTheStream() = runTest {
+        val app = app()
+        app.change { it.copy(autoRecord = true) }
+        liveWithKey(app)
+        assertIs<RecordingState.On>(app.status.recording)
+        app.parts.engine.recording.value = RecordingState.Finished(emptyList(), RecordingFailure.NO_SPACE)
+        runCurrent()
+        assertEquals(Stage.LIVE, app.status.stage)
+        assertIs<PublishState.Live>(app.status.publish)
+        app.controller.end(true)
+        runCurrent()
+        assertTrue(app.graph.recaps.recaps.value.single().recordingInterrupted)
+    }
+
+    @Test
+    fun switchedOffFeaturesDisappearFromTheVideo() = runTest {
+        val app = app(remoteJson = """{"version":1,"disabled":["WIDGET","DUAL_CAMERA","SOMETHING_NEW"]}""")
+        app.graph.scenes.update {
+            it.withScene(it.active.withPip(true).plus(NewLayers.widget("https://example.com/w", Orientation.PORTRAIT)))
+        }
+        runCurrent()
+        assertEquals(listOf("camera"), app.parts.engine.scene?.layers?.map { it.id })
+        // 保存した場面には残っている。
+        assertEquals(3, app.graph.scenes.collection.value.active.layers.size)
+    }
+
+    @Test
+    fun usesTheSuggestedQualityUntilTheUserDeclines() = runTest {
+        val app = app()
+        val lower = QualityTarget(Resolution.P720, 30, 4_000)
+        app.parts.personalizer.suggestion = StartSuggestion(QualityConfig(lower), reasons = setOf(SuggestionReason.HEAT_HISTORY))
+        app.controller.openPreview()
+        runCurrent()
+        assertEquals(Resolution.P720, app.parts.engine.quality?.resolution)
+        app.controller.useOwnSettings()
+        runCurrent()
+        assertEquals(Resolution.P1080, app.parts.engine.quality?.resolution)
+    }
+
+    @Test
+    fun releasesTheCameraInTheBackgroundOnlyWhenNotLive() = runTest {
+        val app = app()
+        app.controller.openPreview()
+        runCurrent()
+        app.controller.closePreview()
+        runCurrent()
+        assertEquals(EngineState.Idle, app.parts.engine.state.value)
+        liveWithKey(app)
+        app.controller.closePreview()
+        runCurrent()
+        assertIs<EngineState.Running>(app.parts.engine.state.value)
+    }
+
+    @Test
+    fun offersToContinueAfterACrash() = runTest {
+        val first = app(signIn = true)
+        liveWithAccount(first)
+        advanceTimeBy(3_500)
+        // 終える処理を通らずにプロセスが消えた。同じ置き場所で、もう一度立ち上げる。
+        val second = TestApp(
+            backgroundScope, StandardTestDispatcher(testScheduler), signIn = true, clock = first.clock,
+            directory = first.directory.copyRecursivelyTo(createTempDir()),
+        )
+        second.parts.sessionLogs.logs.putAll(first.parts.sessionLogs.logs)
+        val interrupted = assertNotNull(second.controller.interrupted())
+        assertEquals("broadcast-1", interrupted.broadcastId)
+        assertEquals("朝の散歩", interrupted.title)
+        second.controller.keepInterrupted(interrupted)
+        assertNull(second.controller.interrupted())
+        assertEquals("朝の散歩", second.graph.recaps.recaps.value.single().title)
+    }
+
+    @Test
+    fun showsSupportOneByOneOnTheVideo() = runTest {
+        val app = app(signIn = true)
+        app.graph.scenes.update { it.withScene(it.active.plus(NewLayers.alert(Orientation.PORTRAIT))) }
+        liveWithAccount(app)
+        app.parts.chat!!.receive(superChat("1"), superChat("2"))
+        runCurrent()
+        assertEquals("1", app.parts.engine.overlay.alert?.id)
+        advanceTimeBy(8_500)
+        assertEquals("2", app.parts.engine.overlay.alert?.id)
+        advanceTimeBy(8_500)
+        assertNull(app.parts.engine.overlay.alert)
+    }
+
+    @Test
+    fun alertLayerIsRequiredToShowSupport() = runTest {
+        val app = app(signIn = true)
+        liveWithAccount(app)
+        app.parts.chat!!.receive(superChat("1"))
+        runCurrent()
+        assertNull(app.parts.engine.overlay.alert)
+        assertTrue(app.graph.scenes.collection.value.active.layers.none { it is Layer.Alert })
+    }
+
+    private fun superChat(id: String) = ChatEvent.SuperChat(id, 0, ChatAuthor("c$id", "視聴者$id"), ChatAmount(500_000_000, "JPY", "￥500"), tier = 2)
+
+    private fun createTempDir() = java.nio.file.Files.createTempDirectory("again").toFile()
+
+    private fun java.io.File.copyRecursivelyTo(target: java.io.File) = target.also { copyRecursively(it, overwrite = true) }
+}

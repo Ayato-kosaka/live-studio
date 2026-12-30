@@ -1,0 +1,297 @@
+package app.livecaster.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.livecaster.BuildConfig
+import app.livecaster.core.control.QualityTarget
+import app.livecaster.core.control.Resolution
+import app.livecaster.core.youtube.AuthState
+import app.livecaster.feedback.Feedback
+import app.livecaster.feedback.FeedbackKind
+import app.livecaster.live.LiveStatus
+import app.livecaster.live.Stage
+import app.livecaster.remote.Feature
+import app.livecaster.store.AppSettings
+import app.livecaster.ui.icons.AppIcons
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
+    val loaded by model.settings.collectAsStateWithLifecycle()
+    val settings = loaded ?: return
+    val hasKey by model.graph.keys.hasKey.collectAsStateWithLifecycle()
+    val auth by model.authState.collectAsStateWithLifecycle()
+    val account by model.account.collectAsStateWithLifecycle()
+    val remote by model.remote.collectAsStateWithLifecycle()
+    val profile by model.profile.collectAsStateWithLifecycle()
+    var dialog by rememberSaveable { mutableStateOf<SettingDialog?>(null) }
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
+    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { model.loadProfile() }
+
+    Page("設定", model::back) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            SectionTitle("配信先")
+            if (model.canSignIn) {
+                SettingRow(
+                    if (auth == AuthState.SIGNED_IN) "YouTube からログアウト" else "YouTube にログインしていません",
+                    icon = AppIcons.Person,
+                    description = account.channel?.title,
+                    onClick = if (auth == AuthState.SIGNED_IN) ({ confirmSignOut = true }) else null,
+                )
+            }
+            SettingRow("配信キー", icon = AppIcons.Key, value = if (hasKey) "保存してあります" else "まだありません", onClick = { dialog = SettingDialog.STREAM_KEY })
+
+            SectionTitle("画質")
+            SettingRow("解像度とコマ数", icon = AppIcons.Videocam, value = qualityText(settings.quality), onClick = { dialog = SettingDialog.QUALITY })
+            SettingRow("映像の量", icon = AppIcons.SignalCellularAlt, value = speedText(settings.quality.videoBitrateKbps), onClick = { dialog = SettingDialog.BITRATE })
+            if (model.isOn(Feature.PERSONALIZE)) {
+                SwitchRow(
+                    "いつもの配信に合わせる",
+                    checked = profile?.enabled == true,
+                    onChange = model::setPersonalize,
+                    enabled = profile != null,
+                    description = "熱や回線の実績から、始めるときの画質を決めます。この端末の中だけで行います",
+                )
+                val count = profile?.outcomes?.size ?: 0
+                if (count > 0) SettingRow("学んだ内容を消す", value = "${count}回ぶん", onClick = { confirmReset = true })
+            }
+
+            if (model.isOn(Feature.RECORDING)) {
+                SectionTitle("録画")
+                SwitchRow("配信と同時に録画する", settings.autoRecord, { on -> model.change { it.copy(autoRecord = on) } }, description = "この端末に保存します")
+                SettingRow("ファイルを分ける長さ", value = "${settings.recordSplitMinutes}分", onClick = { dialog = SettingDialog.SPLIT })
+            }
+
+            SectionTitle("配信中")
+            SwitchRow("通話中はマイクを切る", settings.muteDuringCalls, { on -> model.change { it.copy(muteDuringCalls = on) } }, description = "話した内容が配信に入らないようにします")
+            SettingRow("自動で省電力表示にする", value = dimText(settings.dimAfterMinutes), onClick = { dialog = SettingDialog.DIM })
+            if (model.canSignIn) SettingRow("コメントの字の大きさ", value = scaleText(settings.commentScale), onClick = { dialog = SettingDialog.COMMENT_SCALE })
+
+            SectionTitle("このアプリ")
+            SettingRow("過去の配信", icon = AppIcons.History, onClick = { model.open(Screen.Recaps) })
+            SettingRow("お知らせ", icon = AppIcons.Campaign, badge = remote.notices.any { it.id !in settings.readNotices }, onClick = { model.open(Screen.Notices) })
+            SettingRow("要望を送る", icon = AppIcons.Feedback, onClick = { model.open(Screen.SendFeedback) })
+            SettingRow("使っている部品", icon = AppIcons.Info, onClick = { model.open(Screen.Licenses) })
+            SettingRow("版", value = BuildConfig.VERSION_NAME)
+        }
+    }
+
+    val close = { dialog = null }
+    if (dialog in setOf(SettingDialog.QUALITY, SettingDialog.BITRATE, SettingDialog.SPLIT) && status.stage != Stage.PREPARING) {
+        ConfirmDialog("配信中は変えられません", confirm = "閉じる", dismiss = null, danger = false, body = "配信を終えてから変えてください。", onConfirm = { }, onDismiss = close)
+        return
+    }
+    when (dialog) {
+        SettingDialog.STREAM_KEY -> StreamKeyPanel(model, close)
+        SettingDialog.QUALITY -> QualityPanel(model, settings, close)
+        SettingDialog.BITRATE -> PickPanel(
+            "映像の量",
+            // 解像度に見合わない組は、縮めた画質よりも荒れるので出さない。
+            AppSettings.BITRATES_KBPS.filter { it <= maxKbps(settings.quality) },
+            settings.quality.videoBitrateKbps,
+            { speedText(it) + if (it == AppSettings.defaultBitrateKbps(settings.quality.resolution, settings.quality.fps)) "（おすすめ）" else "" },
+            { kbps -> model.change { it.copy(quality = it.quality.copy(videoBitrateKbps = kbps)) } },
+            close,
+        )
+        SettingDialog.SPLIT -> PickPanel("ファイルを分ける長さ", AppSettings.SPLIT_MINUTES, settings.recordSplitMinutes, { "${it}分" }, { v -> model.change { it.copy(recordSplitMinutes = v) } }, close)
+        SettingDialog.DIM -> PickPanel("自動で省電力表示にする", AppSettings.DIM_MINUTES, settings.dimAfterMinutes, ::dimText, { v -> model.change { it.copy(dimAfterMinutes = v) } }, close)
+        SettingDialog.COMMENT_SCALE -> PickPanel("コメントの字の大きさ", AppSettings.COMMENT_SCALES, settings.commentScale, ::scaleText, { v -> model.change { it.copy(commentScale = v) } }, close)
+        null -> Unit
+    }
+    if (confirmReset) {
+        ConfirmDialog("学んだ内容を消しますか", confirm = "消す", body = "次の配信から、設定したとおりの画質で始めます。", onConfirm = model::resetProfile, onDismiss = { confirmReset = false })
+    }
+    if (confirmSignOut) {
+        ConfirmDialog("ログアウトしますか", confirm = "ログアウト", body = "このアプリへの許可も取り消します。", onConfirm = model::signOut, onDismiss = { confirmSignOut = false })
+    }
+}
+
+private enum class SettingDialog { STREAM_KEY, QUALITY, BITRATE, SPLIT, DIM, COMMENT_SCALE }
+
+private fun dimText(minutes: Int) = if (minutes == 0) "しない" else "操作しないまま${minutes}分"
+
+private fun scaleText(scale: Float) = when {
+    scale < 1f -> "小さめ"
+    scale == 1f -> "ふつう"
+    scale < 1.5f -> "大きめ"
+    else -> "とても大きい"
+}
+
+private fun maxKbps(target: QualityTarget) = when (target.resolution) {
+    Resolution.P1080 -> 12_000
+    Resolution.P720 -> 9_000
+    Resolution.P480 -> 4_000
+}
+
+@Composable
+private fun QualityPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit) {
+    fun set(resolution: Resolution, fps: Int) = model.change {
+        it.copy(quality = QualityTarget(resolution, fps, AppSettings.defaultBitrateKbps(resolution, fps)))
+    }
+    BottomPanel("解像度とコマ数", onClose) {
+        Choice(Resolution.entries.reversed(), settings.quality.resolution, { set(it, settings.quality.fps) }, label = ::resolutionText)
+        Choice(listOf(30, 60), settings.quality.fps, { set(settings.quality.resolution, it) }) { "${it}コマ" }
+        Text(
+            "熱くなったときや回線が細いときは、この画質から自動で下げて配信を続けます。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Palette.TextMuted,
+        )
+        PrimaryButton("決める", onClick = onClose, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun <T> PickPanel(title: String, options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit, onClose: () -> Unit) {
+    BottomPanel(title, onClose) {
+        options.forEach { option ->
+            ChoiceChip(label(option), selected = option == selected, modifier = Modifier.fillMaxWidth(), onClick = {
+                onPick(option)
+                onClose()
+            })
+        }
+    }
+}
+
+/** お知らせ（F-15）。 */
+@Composable
+fun NoticesScreen(model: AppViewModel) {
+    val remote by model.remote.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    LaunchedEffect(remote.notices) { if (remote.notices.isNotEmpty()) model.markNoticesRead() }
+    Page("お知らせ", model::back) {
+        if (remote.notices.isEmpty() && remote.recommendedVersionCode <= BuildConfig.VERSION_CODE) EmptyState(AppIcons.Campaign, "お知らせはありません")
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (remote.recommendedVersionCode > BuildConfig.VERSION_CODE) {
+                item { NoticeBar("新しい版があります。ストアから更新してください。", Modifier.padding(20.dp), tone = NoticeTone.INFO) }
+            }
+            items(remote.notices, key = { it.id }) { notice ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(notice.date.replace('-', '/'), style = MaterialTheme.typography.labelMedium, color = Palette.TextMuted)
+                    Text(notice.title, style = MaterialTheme.typography.titleMedium)
+                    if (notice.body.isNotBlank()) Text(notice.body, style = MaterialTheme.typography.bodyMedium)
+                    notice.url?.takeIf { it.startsWith("https://") }?.let { url ->
+                        SecondaryButton("くわしく見る", icon = AppIcons.OpenInNew, onClick = { if (!context.openLink(url)) model.say("開けるアプリがありません") })
+                    }
+                }
+                HorizontalDivider(color = Palette.SurfaceHigh)
+            }
+        }
+    }
+}
+
+/** 要望を送る（F-15）。付ける中身を、送る前に全部見せる。 */
+@Composable
+fun FeedbackScreen(model: AppViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var kind by rememberSaveable { mutableStateOf(FeedbackKind.REQUEST) }
+    var text by rememberSaveable { mutableStateOf("") }
+    var withDevice by rememberSaveable { mutableStateOf(true) }
+    var sending by remember { mutableStateOf(false) }
+    val device = remember { Feedback.deviceDescription() }
+    Page(
+        "要望を送る",
+        model::back,
+        bottom = {
+            PrimaryButton(
+                when {
+                    !model.graph.feedback.sendsDirectly -> "送り先を選ぶ"
+                    sending -> "送っています"
+                    else -> "送る"
+                },
+                icon = AppIcons.Send,
+                enabled = text.isNotBlank() && !sending,
+                onClick = {
+                    val feedback = Feedback(kind, text.trim(), device = device.takeIf { withDevice })
+                    if (model.graph.feedback.sendsDirectly) {
+                        sending = true
+                        scope.launch {
+                            val sent = model.sendFeedback(feedback)
+                            sending = false
+                            if (sent) {
+                                model.say("送りました")
+                                model.back()
+                            } else {
+                                model.say("送れませんでした。回線を確かめてください")
+                            }
+                        }
+                    } else {
+                        model.graph.feedback.share(context, feedback)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+    ) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Choice(FeedbackKind.entries, kind, { kind = it }) {
+                when (it) {
+                    FeedbackKind.REQUEST -> "要望"
+                    FeedbackKind.PROBLEM -> "不具合"
+                    FeedbackKind.OTHER -> "そのほか"
+                }
+            }
+            OutlinedTextField(
+                text,
+                { text = it.take(Feedback.MAX_LENGTH) },
+                placeholder = { Text(if (kind == FeedbackKind.PROBLEM) "何をしたときに、どうなったか" else "ほしい機能や、変えてほしいところ") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
+            )
+            SwitchRow("端末の名前を付ける", withDevice, { withDevice = it }, description = "$device / 版 ${BuildConfig.VERSION_NAME}", horizontalPadding = 0.dp)
+        }
+    }
+}
+
+@Composable
+fun LicensesScreen(model: AppViewModel) {
+    val context = LocalContext.current
+    Page("使っている部品", model::back) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(OpenSource.PARTS) { part ->
+                SettingRow(part.name, description = part.license, onClick = { if (!context.openLink(part.url)) model.say("開けるアプリがありません") })
+            }
+        }
+    }
+}
+
+/** アプリに入っている部品。正本は `NOTICE.md`。 */
+object OpenSource {
+    data class Part(val name: String, val license: String, val url: String)
+
+    private const val APACHE = "Apache License 2.0"
+    val PARTS = listOf(
+        Part("Kotlin", APACHE, "https://github.com/JetBrains/kotlin"),
+        Part("kotlinx.coroutines", APACHE, "https://github.com/Kotlin/kotlinx.coroutines"),
+        Part("kotlinx.serialization", APACHE, "https://github.com/Kotlin/kotlinx.serialization"),
+        Part("AndroidX・Jetpack Compose", APACHE, "https://github.com/androidx/androidx"),
+        Part("Material Icons", APACHE, "https://github.com/google/material-design-icons"),
+        Part("Google Play 開発者サービス（ログイン）", "Android ソフトウェア開発キット ライセンス", "https://developer.android.com/studio/terms"),
+    )
+}

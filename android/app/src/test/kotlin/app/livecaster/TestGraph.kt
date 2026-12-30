@@ -1,0 +1,155 @@
+package app.livecaster
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.datastore.core.DataStoreFactory
+import androidx.test.core.app.ApplicationProvider
+import app.livecaster.auth.SignInSession
+import app.livecaster.core.Clock
+import app.livecaster.auth.SignInStep
+import app.livecaster.core.profile.NetworkKind
+import app.livecaster.core.youtube.AuthState
+import app.livecaster.core.youtube.LiveApiError
+import app.livecaster.core.youtube.LiveApiException
+import app.livecaster.core.youtube.Secret
+import app.livecaster.device.DeviceMonitor
+import app.livecaster.device.DeviceState
+import app.livecaster.device.ProcessLoad
+import app.livecaster.fake.FakeClock
+import app.livecaster.fake.FakeLiveApi
+import app.livecaster.fake.FakeLiveParts
+import app.livecaster.feedback.FeedbackSender
+import app.livecaster.live.ForegroundHost
+import app.livecaster.remote.Downloader
+import app.livecaster.remote.Fetched
+import app.livecaster.remote.RemoteConfigRepository
+import app.livecaster.store.AppSettings
+import app.livecaster.store.AppSettingsSerializer
+import app.livecaster.store.AssetStore
+import app.livecaster.store.StreamKeyStore
+import app.livecaster.ui.AppRoot
+import app.livecaster.ui.AppViewModel
+import app.livecaster.ui.LiveCasterTheme
+import app.livecaster.ui.LocalPreview
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import javax.crypto.KeyGenerator
+
+class FakeDevice : DeviceMonitor {
+    override val state = MutableStateFlow(
+        DeviceState(online = true, network = NetworkKind.WIFI, batteryC = 34f, batteryPercent = 82, charging = false),
+    )
+    override val networkChanges = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    var allowed = true
+
+    override fun hasCameraAndMicrophone() = allowed
+
+    override fun headroom(): Float? = null
+
+    override fun processLoad() = ProcessLoad(40f, 180)
+
+    override fun freeBytes(directory: File) = 20_000_000_000
+}
+
+class FakeForeground : ForegroundHost {
+    var allowed = true
+    var running = false
+
+    override suspend fun enter(): Boolean {
+        running = allowed
+        return allowed
+    }
+
+    override suspend fun leave() {
+        running = false
+    }
+}
+
+class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN) : SignInSession {
+    override val state = MutableStateFlow(initial)
+
+    override suspend fun beginSignIn(): SignInStep {
+        state.value = AuthState.SIGNED_IN
+        return SignInStep.Done
+    }
+
+    override fun finishSignIn(resultCode: Int, data: Intent?) = true
+
+    override suspend fun accessToken(): Secret =
+        if (state.value == AuthState.SIGNED_IN) Secret("fake") else throw LiveApiException(LiveApiError.UNAUTHORIZED)
+
+    override fun invalidate(token: Secret) = Unit
+
+    override suspend fun signOut() {
+        state.value = AuthState.SIGNED_OUT
+    }
+}
+
+/** 仮の部品で組んだアプリ。通信・カメラ・Keystore を使わない。 */
+class TestApp(
+    scope: CoroutineScope,
+    io: CoroutineDispatcher,
+    signIn: Boolean = false,
+    remoteJson: String? = null,
+    val clock: Clock = FakeClock(),
+    val directory: File = Files.createTempDirectory("app").toFile(),
+) {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val api = if (signIn) FakeLiveApi() else null
+    val parts = FakeLiveParts(clock, scope, api)
+    val device = FakeDevice()
+    val foreground = FakeForeground()
+    val auth = if (signIn) FakeSignIn() else null
+    val graph = AppGraph(
+        context = context,
+        parts = parts,
+        device = device,
+        auth = auth,
+        settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { File(directory, "settings.json") },
+        keys = StreamKeyStore(File(directory, "stream-key"), KEY, io),
+        assets = AssetStore(context, File(directory, "assets"), io),
+        remote = RemoteConfigRepository(
+            url = if (remoteJson == null) "" else "https://example.invalid/config.json",
+            directory = directory,
+            downloader = Downloader { _, _, _ -> Fetched.Fresh(remoteJson?.encodeToByteArray() ?: throw IOException(), null) },
+            io = io,
+        ),
+        feedback = FeedbackSender(""),
+        foreground = foreground,
+        scope = scope,
+        directory = directory,
+        recordingDirectory = File(directory, "recordings"),
+        io = io,
+    )
+
+    suspend fun change(transform: (AppSettings) -> AppSettings) {
+        graph.settings.updateData(transform)
+    }
+
+    companion object {
+        private val secret = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val KEY = app.livecaster.store.SecretKeySource { secret }
+    }
+}
+
+/** カメラの代わりの、屋外の景色に見立てた絵。 */
+fun ComposeContentTestRule.showApp(model: AppViewModel) = setContent {
+    LiveCasterTheme {
+        CompositionLocalProvider(
+            LocalPreview provides { _, modifier ->
+                Box(modifier.background(Brush.verticalGradient(0f to Color(0xFF8FC3E8), 0.45f to Color(0xFFE9DFC8), 0.5f to Color(0xFF7C8B62), 1f to Color(0xFF3F4A35))))
+            },
+        ) { AppRoot(model) }
+    }
+}
