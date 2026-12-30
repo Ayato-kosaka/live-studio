@@ -34,6 +34,8 @@ data class FakeOptions(
     val keepMessages: Int = 50_000,
     /** 映像の入口としてアプリに教える先。受けるのは別の RTMP 受信サーバー。 */
     val ingestUrl: String = "rtmps://127.0.0.1:443/live2",
+    /** 広告で収益化しているチャンネルか。false なら、本物と同じく収益化の欄を返さず、変えようとすると断る。 */
+    val monetized: Boolean = false,
 )
 
 /**

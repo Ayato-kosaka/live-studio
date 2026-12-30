@@ -3,6 +3,7 @@ package app.livecaster.core
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.control.QualityState
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.remote.RemoteDecision
@@ -11,6 +12,7 @@ import app.livecaster.core.testdata.ChatHubCase
 import app.livecaster.core.testdata.ControlCase
 import app.livecaster.core.testdata.ControlTrace
 import app.livecaster.core.testdata.Expect
+import app.livecaster.core.testdata.InsightsCase
 import app.livecaster.core.testdata.MetricsCase
 import app.livecaster.core.testdata.ProfileCase
 import app.livecaster.core.testdata.RemoteCase
@@ -46,6 +48,7 @@ class TestDataShapeTest {
     @Test
     fun まとめと遠隔の設定の見本は期待の欄が型にある() {
         MetricsCase.all().forEach { assertFieldsExist(SessionSummary.serializer().descriptor, it.expect, it.name) }
+        InsightsCase.all().forEach { assertFieldsExist(SessionInsights.serializer().descriptor, it.expect, it.name) }
         RemoteCase.all().forEach { assertFieldsExist(RemoteDecision.serializer().descriptor, it.expect, it.name) }
     }
 

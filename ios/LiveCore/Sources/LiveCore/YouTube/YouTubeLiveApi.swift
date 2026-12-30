@@ -1,12 +1,10 @@
 /// YouTube Data API v3 による `LiveApi`。
 /// 欄と条件の出所: https://developers.google.com/youtube/v3/live/docs （2026-12-30 確認）
 public final class YouTubeLiveApi: LiveApi {
-    private static let broadcastParts = "id,snippet,status,contentDetails"
     private static let streamParts = "id,snippet,cdn,status,contentDetails"
     private static let startMarginMs: Int64 = 30_000
     private static let testingPollMs: Int64 = 2_000
     private static let testingLimitMs: Int64 = 60_000
-    private static let maxPages = 5
     private static let started: Set<BroadcastStatus> = [.live, .liveStarting]
 
     private let http: YouTubeHTTP
@@ -44,17 +42,11 @@ public final class YouTubeLiveApi: LiveApi {
     public func upcomingBroadcasts() async throws -> [Broadcast] { try await broadcasts("upcoming") }
 
     private func broadcasts(_ status: String) async throws -> [Broadcast] {
-        try await pages(.broadcastsList, "liveBroadcasts", [("part", Self.broadcastParts), ("broadcastStatus", status)])
+        try await http.pages(.broadcastsList, "liveBroadcasts", [("part", YouTubeHTTP.broadcastParts), ("broadcastStatus", status)])
             .map { try Broadcast($0) }
     }
 
-    public func broadcast(id: String) async throws -> Broadcast { try Broadcast(await rawBroadcast(id)) }
-
-    private func rawBroadcast(_ id: String) async throws -> JSONValue {
-        let reply = try await http.get(.broadcastsList, "liveBroadcasts", [("part", Self.broadcastParts), ("id", id)])
-        guard let item = reply.items.first else { throw LiveApiError(.notFound, reason: "liveBroadcastNotFound") }
-        return item
-    }
+    public func broadcast(id: String) async throws -> Broadcast { try Broadcast(await http.broadcast(id)) }
 
     public func createBroadcast(_ request: NewBroadcast) async throws -> Broadcast {
         // 予定時刻は未来でないと断られる。端末の時計の少しの遅れも見込む。映像が届けば、この時刻を待たずに始まる。
@@ -77,7 +69,7 @@ public final class YouTubeLiveApi: LiveApi {
             ],
         ]
         do {
-            let made = try await http.write(.broadcastsInsert, .post, "liveBroadcasts", [("part", Self.broadcastParts)], body: body)
+            let made = try await http.write(.broadcastsInsert, .post, "liveBroadcasts", [("part", YouTubeHTTP.broadcastParts)], body: body)
             return try Broadcast(made)
         } catch let error as LiveApiError where error.kind == .transient {
             // 応答だけが失われて、枠はできていることがある。題と予定時刻が同じ枠があれば、それを使う。
@@ -91,44 +83,20 @@ public final class YouTubeLiveApi: LiveApi {
 
     public func updateBroadcast(id: String, title: String?, privacy: Privacy?) async throws -> Broadcast {
         if let title { try NewBroadcast.validate(title: title) }
-        let current = try await rawBroadcast(id)
+        let current = try await http.broadcast(id)
         if title == nil && privacy == nil { return try Broadcast(current) }
         var changes: [String: JSONValue] = [:]
         if let title {
-            changes["snippet"] = .object(
-                current["snippet"].picking("description", "categoryId", "scheduledStartTime", "scheduledEndTime")
-                    .merging(["title": .string(title)]) { $1 }
-            )
+            changes["snippet"] = current.snippet(with: ["title": .string(title)])
         }
         if let privacy { changes["status"] = ["privacyStatus": .string(privacy.apiName)] }
-        return try await update(current, changes)
+        return try Broadcast(await http.updateBroadcast(current, changes))
     }
 
     public func disableAutoStop(id: String) async throws -> Broadcast {
-        let current = try await rawBroadcast(id)
-        let details = current["contentDetails"]
-        guard details["enableAutoStop"].isTrue else { return try Broadcast(current) }
-
-        let monitored = details["monitorStream"]["enableMonitorStream"].isTrue
-        var monitor: [String: JSONValue] = ["enableMonitorStream": .bool(monitored)]
-        if monitored { monitor["broadcastStreamDelayMs"] = .int(details["monitorStream"]["broadcastStreamDelayMs"].int64 ?? 0) }
-        // 書かないと、字幕を使っている枠では断られ、360度の枠では設定が外れる。
-        let captions = details["closedCaptionsType"] == .null ? "enableClosedCaptions" : "closedCaptionsType"
-        var changed = details.picking(captions)
-        if details["projection"].text == "360" { changed["projection"] = details["projection"] }
-        changed["enableAutoStop"] = false
-        changed["monitorStream"] = .object(monitor)
-        return try await update(current, ["contentDetails": .object(changed)])
-    }
-
-    /// 書いた部分だけを送る。応答には送った部分しか入らないので、残りは直前に読んだ値で補う。
-    private func update(_ current: JSONValue, _ changes: [String: JSONValue]) async throws -> Broadcast {
-        let reply = try await http.write(
-            .broadcastsUpdate, .put, "liveBroadcasts",
-            [("part", (["id"] + changes.keys.sorted()).joined(separator: ","))],
-            body: .object(changes.merging(["id": current["id"]]) { $1 })
-        )
-        return try Broadcast(.object((current.object ?? [:]).merging(reply.object ?? [:]) { $1 }))
+        let current = try await http.broadcast(id)
+        guard current["contentDetails"]["enableAutoStop"].isTrue else { return try Broadcast(current) }
+        return try Broadcast(await http.updateBroadcast(current, ["contentDetails": current.details(with: ["enableAutoStop": false])]))
     }
 
     public func reusableStream() async throws -> IngestStream {
@@ -153,7 +121,7 @@ public final class YouTubeLiveApi: LiveApi {
 
     /// 同じ名前が2つあっても、どの端末でも同じものを選ぶように、いちばん古いものにする。
     private func findStream() async throws -> IngestStream? {
-        try await pages(.streamsList, "liveStreams", [("part", Self.streamParts), ("mine", "true")])
+        try await http.pages(.streamsList, "liveStreams", [("part", Self.streamParts), ("mine", "true")])
             .filter {
                 $0["snippet"]["title"].text == streamTitle
                     && $0["cdn"]["ingestionType"].text == "rtmp" && $0["cdn"]["resolution"].text == "variable"
@@ -174,12 +142,12 @@ public final class YouTubeLiveApi: LiveApi {
     public func bind(broadcastId: String, streamId: String) async throws -> Broadcast {
         try Broadcast(await http.write(
             .broadcastsBind, .post, "liveBroadcasts/bind",
-            [("id", broadcastId), ("streamId", streamId), ("part", Self.broadcastParts)]
+            [("id", broadcastId), ("streamId", streamId), ("part", YouTubeHTTP.broadcastParts)]
         ))
     }
 
     public func goLive(broadcastId: String) async throws -> Broadcast {
-        let raw = try await rawBroadcast(broadcastId)
+        let raw = try await http.broadcast(broadcastId)
         let now = try Broadcast(raw)
         if Self.started.contains(now.status) { return now }
         // Studio で作った枠は、先に「テスト中」を通らないと始められないことがある。
@@ -215,7 +183,7 @@ public final class YouTubeLiveApi: LiveApi {
         do {
             return try Broadcast(await http.write(
                 .broadcastsTransition, .post, "liveBroadcasts/transition",
-                [("id", id), ("broadcastStatus", status), ("part", Self.broadcastParts)]
+                [("id", id), ("broadcastStatus", status), ("part", YouTubeHTTP.broadcastParts)]
             ))
         } catch let error as LiveApiError where error.kind == .transient || error.kind == .invalidTransition {
             guard let now = try await ignoringApiErrors({ try await self.broadcast(id: id) }), done.contains(now.status) else {
@@ -265,31 +233,11 @@ public final class YouTubeLiveApi: LiveApi {
         _ = try await http.write(.chatBanDelete, .delete, "liveChat/bans", [("id", banId)])
     }
 
-    /// 全ページを読む。取り消し忘れの予約が大量にあっても割り当てを食いつぶさないように、上限を置く。
-    private func pages(_ method: ApiMethod, _ path: String, _ query: Query) async throws -> [JSONValue] {
-        var all: [JSONValue] = []
-        var token: String?
-        for _ in 0..<Self.maxPages {
-            let page = try await http.get(method, path, query + [("maxResults", "50"), ("pageToken", token)])
-            all += page.items
-            token = page["nextPageToken"].text
-            if token == nil { break }
-        }
-        return all
-    }
-
     private func ignoringApiErrors<Result: Sendable>(_ body: () async throws -> Result) async throws -> Result? {
         do {
             return try await body()
         } catch is LiveApiError {
             return nil
         }
-    }
-}
-
-extension JSONValue {
-    /// 在る欄だけを抜き出す。
-    fileprivate func picking(_ names: String...) -> [String: JSONValue] {
-        (object ?? [:]).filter { names.contains($0.key) }
     }
 }

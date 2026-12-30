@@ -109,6 +109,41 @@ package struct MetricsCase: Codable {
     }
 }
 
+/// `testdata/insights/` の1ファイル。
+package struct InsightsCase: Codable {
+    /// 開始から `atMs` に起きたこと。`times` があれば、`everyMs` ずつ進めてくり返す。
+    package struct Step: Codable {
+        package let atMs: Int64
+        package let events: [ChatEvent]?
+        /// この時刻に投稿された、普通のコメントの件数。
+        package let texts: Int?
+        package let viewers: Int64?
+        package let likes: Int64?
+        package let times: Int?
+        package let everyMs: Int64?
+    }
+
+    package let name: String
+    package let startedAtEpochMs: Int64
+    package let steps: [Step]
+    package let expect: JSONValue
+
+    package static func all() throws -> [InsightsCase] { try TestData.cases("insights") }
+
+    package func run() throws -> [String] {
+        var recorder = InsightsRecorder(startedAtEpochMs: startedAtEpochMs)
+        for step in steps {
+            for i in 0..<(step.times ?? 1) {
+                let now = startedAtEpochMs + step.atMs + Int64(i) * (step.everyMs ?? 0)
+                let text = ChatEvent.text(.init(id: "t", publishedAtMs: now, author: ChatAuthor(channelId: "UC-a", displayName: "見本"), text: "見本"))
+                recorder.accept((step.events ?? []) + Array(repeating: text, count: step.texts ?? 0), nowEpochMs: now)
+                recorder.statistics(atEpochMs: now, viewers: step.viewers, likes: step.likes)
+            }
+        }
+        return Expect.mismatches(expect, try TestData.json(recorder.snapshot()), name)
+    }
+}
+
 /// `testdata/remote/` の1ファイル。`remote` が届いた設定そのもの。書いていなければ、届かなかったとする。
 package struct RemoteCase: Codable {
     package let name: String

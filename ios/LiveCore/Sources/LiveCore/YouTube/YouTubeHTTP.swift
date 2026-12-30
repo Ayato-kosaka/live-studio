@@ -8,10 +8,10 @@ public enum YouTubeOrigin {
 typealias Query = [(name: String, value: String?)]
 
 /// 値が nil の項目は書かない。
-func apiURL(origin: String, path: String, query: Query) -> String {
+func apiURL(origin: String, path: String, query: Query, upload: Bool = false) -> String {
     let items = query.compactMap { item in item.value.map { "\(item.name)=\(formEncoded($0))" } }
     let base = origin.hasSuffix("/") ? String(origin.dropLast()) : origin
-    return "\(base)/youtube/v3/\(path)?\(items.joined(separator: "&"))"
+    return "\(base)\(upload ? "/upload" : "")/youtube/v3/\(path)?\(items.joined(separator: "&"))"
 }
 
 /// `&`・`=`・`+`・日本語なども含めて、値として安全な文字だけにする。
@@ -32,6 +32,9 @@ func formEncoded(_ value: String) -> String {
 /// 配信枠などの、1回で終わる要求。割り当ての記録・401 のやり直し・失敗の言い換えを、ここにまとめる。
 struct YouTubeHTTP: Sendable {
     private static let readRetryMs: [Int64] = [500, 1_500]
+
+    /// 細い回線でも絵を送り切れるだけの上限。
+    private static let uploadTimeoutMs: Int64 = 90_000
 
     /// 200 なのに読めない応答。書く要求なら、書けたかどうかが分からない。
     static let malformed = LiveApiError(.transient, reason: "malformedResponse")
@@ -59,9 +62,26 @@ struct YouTubeHTTP: Sendable {
         try await send(method, http, path, query, body)
     }
 
+    /// 絵などをそのまま送る。送り直さないのは `write` と同じ。
+    func upload(_ method: ApiMethod, _ path: String, _ query: Query, data: Data, contentType: String) async throws {
+        _ = try await send(method, url: apiURL(origin: origin, path: path, query: query, upload: true)) { url, headers in
+            HTTPRequest(
+                method: .post, url: url, headers: headers, body: data, contentType: contentType,
+                readTimeoutMs: Self.uploadTimeoutMs, totalTimeoutMs: Self.uploadTimeoutMs
+            )
+        }
+    }
+
     private func send(_ method: ApiMethod, _ http: HTTPMethod, _ path: String, _ query: Query, _ body: JSONValue?) async throws -> JSONValue {
-        let url = apiURL(origin: origin, path: path, query: query)
         let payload = try body?.data()
+        return try await send(method, url: apiURL(origin: origin, path: path, query: query)) { url, headers in
+            HTTPRequest(method: http, url: url, headers: headers, body: payload)
+        }
+    }
+
+    private func send(
+        _ method: ApiMethod, url: String, _ request: (String, [String: String]) -> HTTPRequest
+    ) async throws -> JSONValue {
         var renewed = false
         while true {
             let authorization = try await credential.authorize()
@@ -69,9 +89,7 @@ struct YouTubeHTTP: Sendable {
             let response: HTTPResponse
             let data: Data
             do {
-                response = try await transport.open(
-                    HTTPRequest(method: http, url: url, headers: authorization.headers, body: payload)
-                )
+                response = try await transport.open(request(url, authorization.headers))
                 data = try await response.data()
             } catch is HTTPFailure {
                 throw LiveApiError(.transient, reason: "network")

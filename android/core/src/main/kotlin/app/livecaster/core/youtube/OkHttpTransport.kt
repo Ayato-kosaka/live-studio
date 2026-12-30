@@ -44,7 +44,7 @@ class OkHttpTransport(io: CoroutineDispatcher = Dispatchers.IO) : HttpTransport 
 
     private fun HttpRequest.toOkHttp(): Request {
         val payload = when (method) {
-            HttpMethod.POST, HttpMethod.PUT -> OneShotBody(body.orEmpty().toByteArray(), contentType.toMediaType())
+            HttpMethod.POST, HttpMethod.PUT -> OneShotBody(bytes ?: body.orEmpty().toByteArray(), contentType.toMediaType())
             HttpMethod.GET, HttpMethod.DELETE -> null
         }
         return Request.Builder()

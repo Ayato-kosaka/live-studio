@@ -30,6 +30,10 @@ struct SharedDataTests {
         for sample in try MetricsCase.all() { #expect(try sample.run() == []) }
     }
 
+    @Test func 配信の移り変わり() throws {
+        for sample in try InsightsCase.all() { #expect(try sample.run() == []) }
+    }
+
     @Test func 遠隔の設定() throws {
         for sample in try RemoteCase.all() { #expect(try sample.run() == []) }
     }

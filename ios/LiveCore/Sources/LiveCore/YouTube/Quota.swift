@@ -16,14 +16,23 @@ public enum ApiMethod: String, Sendable, CaseIterable {
     case chatDelete = "CHAT_DELETE"
     case chatBanInsert = "CHAT_BAN_INSERT"
     case chatBanDelete = "CHAT_BAN_DELETE"
+    case broadcastsDelete = "BROADCASTS_DELETE"
+    case broadcastsInsertCuepoint = "BROADCASTS_INSERT_CUEPOINT"
+    case chatModeratorsList = "CHAT_MODERATORS_LIST"
+    case chatModeratorsInsert = "CHAT_MODERATORS_INSERT"
+    case chatModeratorsDelete = "CHAT_MODERATORS_DELETE"
+    case videoCategoriesList = "VIDEO_CATEGORIES_LIST"
+    case thumbnailsSet = "THUMBNAILS_SET"
 
     public var units: Int {
         switch self {
         case .channelsList, .videosList, .broadcastsList, .broadcastsInsert, .broadcastsUpdate, .broadcastsBind,
-             .broadcastsTransition, .streamsList, .streamsInsert: 1
+             .broadcastsTransition, .streamsList, .streamsInsert, .broadcastsDelete, .broadcastsInsertCuepoint,
+             .videoCategoriesList: 1
         case .chatStreamList, .chatList: 5
         case .chatInsert, .chatDelete: 20
-        case .chatBanInsert, .chatBanDelete: 200
+        case .chatModeratorsList, .thumbnailsSet: 50
+        case .chatBanInsert, .chatBanDelete, .chatModeratorsInsert, .chatModeratorsDelete: 200
         }
     }
 }

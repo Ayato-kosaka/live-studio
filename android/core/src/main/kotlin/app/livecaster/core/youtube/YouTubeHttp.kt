@@ -9,8 +9,8 @@ import java.net.URLEncoder
 /** 本番の接続先。試験では擬似 YouTube の URL に替える。 */
 const val YOUTUBE_API_ORIGIN: String = "https://youtube.googleapis.com"
 
-internal fun apiUrl(origin: String, path: String, query: List<Pair<String, String?>>): String =
-    query.filter { it.second != null }.joinToString("&", prefix = "${origin.trimEnd('/')}/youtube/v3/$path?") { (name, value) ->
+internal fun apiUrl(origin: String, path: String, query: List<Pair<String, String?>>, upload: Boolean = false): String =
+    query.filter { it.second != null }.joinToString("&", prefix = "${origin.trimEnd('/')}${if (upload) "/upload" else ""}/youtube/v3/$path?") { (name, value) ->
         "$name=${URLEncoder.encode(value, Charsets.UTF_8.name())}"
     }
 
@@ -25,13 +25,13 @@ internal class YouTubeHttp(
     suspend fun get(method: ApiMethod, path: String, vararg query: Pair<String, String?>): JsonObject {
         for (waitMs in READ_RETRY_MS) {
             try {
-                return send(method, HttpMethod.GET, path, query.toList(), null)
+                return send(method, HttpMethod.GET, apiUrl(origin, path, query.toList()))
             } catch (e: LiveApiException) {
                 if (e.error != LiveApiError.TRANSIENT) throw e
             }
             delay(waitMs)
         }
-        return send(method, HttpMethod.GET, path, query.toList(), null)
+        return send(method, HttpMethod.GET, apiUrl(origin, path, query.toList()))
     }
 
     /** 書く要求。結果が分からない失敗でも送り直さない。応答の本文が無ければ空のオブジェクト。 */
@@ -41,22 +41,34 @@ internal class YouTubeHttp(
         path: String,
         body: JsonObject?,
         vararg query: Pair<String, String?>,
-    ): JsonObject = send(method, http, path, query.toList(), body)
+    ): JsonObject = send(method, http, apiUrl(origin, path, query.toList()), body)
+
+    /** 絵を送る。細い回線でも送り切れるように、長く待つ。 */
+    suspend fun upload(
+        method: ApiMethod,
+        path: String,
+        bytes: ByteArray,
+        contentType: String,
+        vararg query: Pair<String, String?>,
+    ): JsonObject = send(
+        method, HttpMethod.POST, apiUrl(origin, path, query.toList() + ("uploadType" to "media"), upload = true),
+        bytes = bytes, contentType = contentType,
+    )
 
     private suspend fun send(
         method: ApiMethod,
         http: HttpMethod,
-        path: String,
-        query: List<Pair<String, String?>>,
-        body: JsonObject?,
+        url: String,
+        body: JsonObject? = null,
+        bytes: ByteArray? = null,
+        contentType: String? = null,
     ): JsonObject {
-        val url = apiUrl(origin, path, query)
         var renewed = false
         while (true) {
             val authorization = credential.authorize()
             quota.record(method)
             val reply = try {
-                transport.execute(HttpRequest(http, url, authorization.headers, body?.toString())) { response ->
+                transport.execute(request(http, url, authorization.headers, body, bytes, contentType)) { response ->
                     Triple(response.status, response.header("Retry-After"), response.bodyText())
                 }
             } catch (e: CancellationException) {
@@ -84,10 +96,28 @@ internal class YouTubeHttp(
         }
     }
 
+    private fun request(
+        http: HttpMethod,
+        url: String,
+        headers: Map<String, String>,
+        body: JsonObject?,
+        bytes: ByteArray?,
+        contentType: String?,
+    ): HttpRequest =
+        if (bytes == null || contentType == null) {
+            HttpRequest(http, url, headers, body?.toString())
+        } else {
+            HttpRequest(
+                http, url, headers, bytes = bytes, contentType = contentType,
+                readTimeoutMs = UPLOAD_TIMEOUT_MS, totalTimeoutMs = UPLOAD_TIMEOUT_MS,
+            )
+        }
+
     private fun parse(text: String): JsonObject =
         if (text.isBlank()) JsonObject(emptyMap()) else parseJsonObject(text) ?: throw malformed()
 
     companion object {
+        private const val UPLOAD_TIMEOUT_MS = 90_000L
         private val READ_RETRY_MS = longArrayOf(500, 1_500)
 
         /** 200 なのに読めない応答。書く要求なら、書けたかどうかが分からない。 */

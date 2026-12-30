@@ -30,6 +30,12 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
     private val streams = LinkedHashMap<String, JsonObject>()
     private val rooms = ConcurrentHashMap<String, ChatRoom>()
     private val bans = HashMap<String, String>()
+
+    /** 管理者の ID とチャンネル。本物と同じく、そのチャンネルの全部の配信に効く。 */
+    private val moderators = LinkedHashMap<String, String>()
+    private val statistics = HashMap<String, Pair<Long?, Long?>>()
+    private val images = HashMap<String, ByteArray>()
+    private val cuepoints = ArrayList<String>()
     private val rules = ArrayList<Rule>()
     private val lastListAtMs = ConcurrentHashMap<String, Long>()
     private val streaming = ConcurrentHashMap.newKeySet<Exchange>()
@@ -116,6 +122,23 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
         validAccessToken = "expired-${serial.incrementAndGet()}"
     }
 
+    /** 同時視聴者数と高評価。null なら、本物と同じく欄ごと返さない（隠している・分からない）。 */
+    fun setStatistics(broadcastId: String, viewers: Long?, likes: Long?): Unit = synchronized(lock) {
+        statistics[broadcastId] = viewers to likes
+    }
+
+    /** 枠の中身そのまま。無ければ null。 */
+    fun broadcastJson(id: String): JsonObject? = synchronized(lock) { broadcasts[id] }
+
+    /** 届いたサムネイル。 */
+    fun thumbnailOf(broadcastId: String): ByteArray? = synchronized(lock) { images[broadcastId] }
+
+    /** 広告を入れられた枠の ID。入れた順。 */
+    fun adsInserted(): List<String> = synchronized(lock) { cuepoints.toList() }
+
+    /** 管理者のチャンネル。任命した順。 */
+    fun moderatorChannels(): List<String> = synchronized(lock) { moderators.values.toList() }
+
     // ---- 要求の受け付け ----
 
     private fun handle(exchange: Exchange) {
@@ -123,7 +146,7 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
             rules.firstOrNull { it.pathContains == null || it.pathContains in exchange.path }
                 ?.also { if (--it.left == 0) rules -= it }
         }
-        val path = exchange.path.removePrefix("/youtube/v3/")
+        val path = exchange.path.removePrefix("/upload").removePrefix("/youtube/v3/")
         val route = "${exchange.method} $path"
         METHODS[route]?.let { units.addAndGet(it.units) }
         if (rule != null && rule.delayMs > 0) Thread.sleep(rule.delayMs)
@@ -189,6 +212,7 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
     /** 応答の本文。本文の無い 204 なら null。 */
     private fun reply(exchange: Exchange, route: String): JsonObject? {
         val query = exchange.query
+        if (route == THUMBNAIL) return setThumbnail(exchange)
         val body = if (exchange.body.isEmpty()) JsonObject(emptyMap()) else Json.parseToJsonElement(exchange.body) as JsonObject
         if (route == "GET liveChat/messages") return list(query)
         return synchronized(lock) {
@@ -197,6 +221,15 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
                 "GET videos" -> items(query.ids().mapNotNull { broadcasts[it]?.let(::video) }, query)
                 "GET liveBroadcasts" -> items(findBroadcasts(query), query)
                 "POST liveBroadcasts" -> insertBroadcast(body).parts(query)
+                "DELETE liveBroadcasts" -> deleteBroadcast(query)
+                "POST liveBroadcasts/cuepoint" -> insertCuepoint(query, body)
+                "GET liveChat/moderators" -> listModerators(query)
+                "POST liveChat/moderators" -> insertModerator(body)
+                "DELETE liveChat/moderators" -> {
+                    moderators.remove(query["id"])
+                    null
+                }
+                "GET videoCategories" -> categories(query)
                 "PUT liveBroadcasts" -> updateBroadcast(body, query).parts(query)
                 "POST liveBroadcasts/bind" -> bind(query).parts(query)
                 "POST liveBroadcasts/transition" -> transition(query).parts(query)
@@ -244,9 +277,124 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
             details = buildJsonObject {
                 put("enableAutoStart", false)
                 put("enableAutoStop", false)
+                put("enableDvr", true)
+                put("latencyPreference", "normal")
                 putJsonObject("monitorStream") { put("enableMonitorStream", true) }
             } + body.child("contentDetails"),
         )
+    }
+
+    private fun deleteBroadcast(query: Map<String, String>): JsonObject? {
+        val id = query["id"] ?: throw Refusal(400, "idRequired")
+        if (broadcast(id).child("status").text("lifeCycleStatus") !in setOf("created", "ready", "complete")) {
+            throw Refusal(403, "liveBroadcastDeletionNotAllowed")
+        }
+        broadcasts -= id
+        return null
+    }
+
+    private fun setThumbnail(exchange: Exchange): JsonObject {
+        val id = exchange.query["videoId"] ?: throw Refusal(400, "required")
+        if (exchange.headers["content-type"] !in setOf("image/jpeg", "image/png")) throw Refusal(400, "mediaBodyRequired")
+        if (exchange.bytes.size < 4) throw Refusal(400, "invalidImage")
+        synchronized(lock) {
+            if (id !in broadcasts) throw Refusal(404, "videoNotFound")
+            images[id] = exchange.bytes
+        }
+        return buildJsonObject {
+            put("kind", "youtube#thumbnailSetResponse")
+            put("items", JsonArray(emptyList()))
+        }
+    }
+
+    // ---- 広告 ----
+
+    private fun monetization(id: String): JsonObject =
+        broadcasts[id]?.get("monetizationDetails") as? JsonObject ?: buildJsonObject {
+            put("adsMonetizationStatus", "on")
+            put("eligibleForAdsMonetization", true)
+            putJsonObject("cuepointSchedule") { put("enabled", false) }
+        }
+
+    private fun insertCuepoint(query: Map<String, String>, body: JsonObject): JsonObject {
+        val broadcast = broadcast(query["id"] ?: throw Refusal(400, "idRequired"))
+        if (body.text("cueType") != "cueTypeAd") throw Refusal(400, "cueTypeRequired")
+        if (!options.monetized) throw Refusal(403, "modificationNotAllowed")
+        if (broadcast.child("status").text("lifeCycleStatus") != "live") throw Refusal(400, "broadcastNotStreaming")
+        cuepoints += broadcast.id()
+        return body + ("id" to JsonPrimitive(newId("cue")))
+    }
+
+    /** 本物と同じ決まりで断る（必ず要る欄・同時に書けない欄・間隔の範囲・6分きざみの切り下げ）。 */
+    private fun changedMonetization(id: String, change: JsonObject): JsonObject {
+        if (!options.monetized) throw Refusal(403, "monetizationDetailsModificationNotAllowed")
+        if ("eligibleForAdsMonetization" in change) throw Refusal(400, "invalidEligibleForAdsMonetization")
+        val on = when (change.text("adsMonetizationStatus")) {
+            "on" -> true
+            "off" -> false
+            else -> throw Refusal(400, "AdsMonetizationStatusRequired")
+        }
+        val schedule = change["cuepointSchedule"] as? JsonObject
+        if (!on && schedule != null) throw Refusal(400, "invalidAdsMonetizationOffWithCuepointSchedule")
+        if (on && schedule == null) throw Refusal(400, "invalidAdsMonetizationOnWithNoCuepointSchedule")
+        if (on && "enabled" !in schedule!!) throw Refusal(400, "CuepointScheduleEnabledRequired")
+        val creator = schedule?.get("creatorCuepointConfig") as? JsonObject
+        if (schedule?.flag("enabled") == true && (creator == null) == ("ytOptimizedCuepointConfig" !in schedule)) throw Refusal(400, "invalidEnabledTrueWithNotOneAaOption")
+        if (schedule?.flag("enabled") == false && creator != null) throw Refusal(400, "invalidEnabledFalseWithOtherFields")
+        val stored = creator?.let {
+            val seconds = it.text("repeatIntervalSecs")?.toInt()
+            if (seconds == null || "scheduleStrategy" !in it) throw Refusal(400, "invalidCreatorCuepointConfigMissingFields")
+            if (seconds !in 360..3_600) throw Refusal(400, "invalidCreatorCuepointConfigRepeatIntervalSecs")
+            schedule + ("creatorCuepointConfig" to it + ("repeatIntervalSecs" to JsonPrimitive(seconds / 360 * 360)))
+        } ?: schedule
+        return monetization(id) + change + (if (stored == null) emptyMap() else mapOf("cuepointSchedule" to stored))
+    }
+
+    // ---- 管理者と分類 ----
+
+    private fun listModerators(query: Map<String, String>): JsonObject {
+        room(query["liveChatId"])
+        return items(moderators.map { (id, channel) -> moderator(id, channel) }, query)
+    }
+
+    private fun insertModerator(body: JsonObject): JsonObject {
+        val snippet = body.child("snippet")
+        room(snippet.text("liveChatId"))
+        val channel = snippet.child("moderatorDetails").text("channelId") ?: throw Refusal(400, "MISSING_REQUIRED_FIELD")
+        if (channel == OWNER || channel in bans.values) throw Refusal(400, "INSERTION_NOT_ALLOWED")
+        val id = moderators.entries.firstOrNull { it.value == channel }?.key ?: newId("moderator").also { moderators[it] = channel }
+        return moderator(id, channel)
+    }
+
+    private fun moderator(id: String, channel: String): JsonObject = buildJsonObject {
+        put("kind", "youtube#liveChatModerator")
+        put("id", id)
+        putJsonObject("snippet") {
+            putJsonObject("moderatorDetails") {
+                put("channelId", channel)
+                put("displayName", "見本 $channel")
+            }
+        }
+    }
+
+    private fun categories(query: Map<String, String>): JsonObject {
+        if (query["regionCode"].isNullOrEmpty()) throw Refusal(400, "missingRequiredParameter")
+        return buildJsonObject {
+            put(
+                "items",
+                JsonArray(
+                    CATEGORIES.map { (id, title, assignable) ->
+                        buildJsonObject {
+                            put("id", id)
+                            putJsonObject("snippet") {
+                                put("title", title)
+                                put("assignable", assignable)
+                            }
+                        }
+                    },
+                ),
+            )
+        }
     }
 
     /** 本物と同じく、[query] の `part` に書いた部分だけを直す。必ず要る欄が無ければ断る。 */
@@ -267,8 +415,15 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
             val details = body.child("contentDetails")
             val monitor = details.child("monitorStream")
             if ("enableMonitorStream" !in monitor) throw Refusal(400, "enableMonitorStreamRequired")
+            val waiting = broadcast.child("status").text("lifeCycleStatus") in setOf("created", "ready")
+            if (!waiting && "latencyPreference" in details && details.text("latencyPreference") != broadcast.child("contentDetails").text("latencyPreference")) {
+                throw Refusal(400, "MODIFICATION_NOT_ALLOWED")
+            }
             if (monitor.flag("enableMonitorStream") && "broadcastStreamDelayMs" !in monitor) throw Refusal(400, "broadcastStreamDelayMsRequired")
             broadcast += "contentDetails" to broadcast.child("contentDetails") + details
+        }
+        if ("monetizationDetails" in parts) {
+            broadcast += "monetizationDetails" to changedMonetization(id, body.child("monetizationDetails"))
         }
         broadcasts[id] = broadcast
         return broadcast
@@ -276,7 +431,10 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
 
     private fun findBroadcasts(query: Map<String, String>): List<JsonObject> {
         if (listOf("broadcastStatus", "id", "mine").count { it in query } != 1) throw Refusal(400, "incompatibleParameters")
-        if ("id" in query) return query.ids().mapNotNull { broadcasts[it] }
+        if ("id" in query) {
+            return query.ids().mapNotNull { broadcasts[it] }
+                .map { if (options.monetized) it + ("monetizationDetails" to monetization(it.id())) else it }
+        }
         val wanted = when (query["broadcastStatus"]) {
             "active" -> setOf("live")
             "upcoming" -> setOf("created", "ready", "testing", "testStarting")
@@ -339,6 +497,7 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
 
     private fun video(broadcast: JsonObject): JsonObject {
         val live = broadcast.child("status").text("lifeCycleStatus") == "live"
+        val (viewers, likes) = statistics[broadcast.id()] ?: (10_000L to 0L)
         return buildJsonObject {
             put("kind", "youtube#video")
             put("id", broadcast.id())
@@ -346,8 +505,12 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
             putJsonObject("liveStreamingDetails") {
                 if (live) {
                     put("activeLiveChatId", chatId(broadcast.id()))
-                    put("concurrentViewers", "10000")
+                    if (viewers != null) put("concurrentViewers", viewers.toString())
                 }
+            }
+            putJsonObject("statistics") {
+                put("viewCount", "12345")
+                if (likes != null) put("likeCount", likes.toString())
             }
         }
     }
@@ -495,6 +658,15 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
         const val OWNER = "UC-fake-owner"
         const val KEY_PREFIX = "fake-key-"
         const val MAX_MESSAGE = 200
+        const val THUMBNAIL = "POST thumbnails/set"
+
+        /** 番号・名前・動画に付けられるか。 */
+        val CATEGORIES = listOf(
+            Triple("20", "ゲーム", true),
+            Triple("22", "ブログ", true),
+            Triple("24", "エンターテイメント", true),
+            Triple("30", "映画", false),
+        )
 
         val CHANNEL = buildJsonObject {
             put("kind", "youtube#channel")
@@ -512,6 +684,13 @@ class LocalFakeYouTube(private val options: FakeOptions = FakeOptions()) : FakeY
             "POST liveBroadcasts" to ApiMethod.BROADCASTS_INSERT,
             "PUT liveBroadcasts" to ApiMethod.BROADCASTS_UPDATE,
             "POST liveBroadcasts/bind" to ApiMethod.BROADCASTS_BIND,
+            "DELETE liveBroadcasts" to ApiMethod.BROADCASTS_DELETE,
+            "POST liveBroadcasts/cuepoint" to ApiMethod.BROADCASTS_INSERT_CUEPOINT,
+            "GET liveChat/moderators" to ApiMethod.CHAT_MODERATORS_LIST,
+            "POST liveChat/moderators" to ApiMethod.CHAT_MODERATORS_INSERT,
+            "DELETE liveChat/moderators" to ApiMethod.CHAT_MODERATORS_DELETE,
+            "GET videoCategories" to ApiMethod.VIDEO_CATEGORIES_LIST,
+            THUMBNAIL to ApiMethod.THUMBNAILS_SET,
             "POST liveBroadcasts/transition" to ApiMethod.BROADCASTS_TRANSITION,
             "GET liveStreams" to ApiMethod.STREAMS_LIST,
             "POST liveStreams" to ApiMethod.STREAMS_INSERT,

@@ -1,0 +1,30 @@
+{
+ "name": "26時間では2分きざみにまとめ、グラフは240点までに間引く。件数の合計と最大は変わらない",
+ "startedAtEpochMs": 1798452000000,
+ "steps": [
+  {
+   "atMs": 0,
+   "texts": 1,
+   "viewers": 100,
+   "times": 1560,
+   "everyMs": 60000
+  },
+  {
+   "atMs": 90000000,
+   "viewers": 500
+  },
+  {
+   "atMs": 90000000,
+   "texts": 99
+  }
+ ],
+ "expect": {
+  "stepMs": 480000,
+  "chatPeaks": [
+   {
+    "atMs": 90000000,
+    "value": 101
+   }
+  ]
+ }
+}

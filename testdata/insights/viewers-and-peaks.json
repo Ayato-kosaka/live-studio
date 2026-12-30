@@ -1,0 +1,83 @@
+{
+ "name": "視聴者数は区切りごとの最大で、分からなかった回は前の値を消さない。盛り上がりは、近いものを1つにまとめて多い順に3つまで",
+ "startedAtEpochMs": 1798452000000,
+ "steps": [
+  {
+   "atMs": 0,
+   "viewers": 10,
+   "likes": 1
+  },
+  {
+   "atMs": 30000,
+   "viewers": 12
+  },
+  {
+   "atMs": 60000,
+   "viewers": null,
+   "likes": null
+  },
+  {
+   "atMs": 120000,
+   "viewers": 8,
+   "likes": 3
+  },
+  {
+   "atMs": 180000,
+   "likes": null
+  },
+  {
+   "atMs": 0,
+   "texts": 2,
+   "times": 60,
+   "everyMs": 60000
+  },
+  {
+   "atMs": 600000,
+   "texts": 50
+  },
+  {
+   "atMs": 660000,
+   "texts": 60
+  },
+  {
+   "atMs": 1800000,
+   "texts": 40
+  },
+  {
+   "atMs": 2700000,
+   "texts": 30
+  },
+  {
+   "atMs": 3300000,
+   "texts": 20
+  }
+ ],
+ "expect": {
+  "stepMs": 60000,
+  "viewers": [
+   {
+    "atMs": 0,
+    "value": 12
+   },
+   {
+    "atMs": 120000,
+    "value": 8
+   }
+  ],
+  "likes": 3,
+  "chatPeaks": [
+   {
+    "atMs": 660000,
+    "value": 62
+   },
+   {
+    "atMs": 1800000,
+    "value": 42
+   },
+   {
+    "atMs": 2700000,
+    "value": 32
+   }
+  ]
+ }
+}

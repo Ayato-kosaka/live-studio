@@ -1,0 +1,34 @@
+{
+ "name": "端末より先の時刻のコメントは、いまの区切りに入れる。何も無ければ空のまま",
+ "startedAtEpochMs": 1798452000000,
+ "steps": [
+  {
+   "atMs": 30000,
+   "events": [
+    {
+     "type": "text",
+     "id": "f1",
+     "publishedAtMs": 1798542000000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "text": "先"
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "stepMs": 60000,
+  "chat": [
+   {
+    "atMs": 0,
+    "value": 1
+   }
+  ],
+  "viewers": [],
+  "money": [],
+  "newMembers": 0,
+  "jewels": 0
+ }
+}

@@ -38,7 +38,8 @@ struct ApiFailure: Equatable, Sendable {
         case "API_KEY_INVALID":
             return .unauthorized
         case "errorStreamInactive", "invalidTransition", "redundantTransition", "modificationNotAllowed",
-             "liveBroadcastBindingNotAllowed", "MODIFICATION_NOT_ALLOWED",
+             "liveBroadcastBindingNotAllowed", "MODIFICATION_NOT_ALLOWED", "broadcastNotStreaming",
+             "liveBroadcastDeletionNotAllowed",
              // 理由の分類は「回数の上限」だが、待っても変わらない。ほかの配信を終えないと始められない。
              "concurrentBroadcastsExceedLimit", "sharedIngestionBroadcastsExceedLimit":
             return .invalidTransition

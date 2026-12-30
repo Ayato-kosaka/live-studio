@@ -11,6 +11,8 @@ class HttpRequest(
     val headers: Map<String, String> = emptyMap(),
     /** [HttpMethod.POST]・[HttpMethod.PUT] の本文。null なら空の本文を送る。 */
     val body: String? = null,
+    /** 文字でない本文（絵など）。あれば [body] の代わりに送る。 */
+    val bytes: ByteArray? = null,
     val contentType: String = "application/json; charset=utf-8",
     /** 応答の次の1片が届くまで待つ上限。 */
     val readTimeoutMs: Long = 15_000,

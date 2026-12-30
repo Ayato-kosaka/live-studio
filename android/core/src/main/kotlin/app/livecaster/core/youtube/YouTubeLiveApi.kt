@@ -2,8 +2,6 @@ package app.livecaster.core.youtube
 
 import app.livecaster.core.Clock
 import kotlinx.coroutines.delay
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -42,14 +40,10 @@ class YouTubeLiveApi(
     override suspend fun upcomingBroadcasts(): List<Broadcast> = broadcasts("upcoming")
 
     private suspend fun broadcasts(status: String): List<Broadcast> =
-        pages(ApiMethod.BROADCASTS_LIST, "liveBroadcasts", "part" to BROADCAST_PARTS, "broadcastStatus" to status)
+        http.pages(ApiMethod.BROADCASTS_LIST, "liveBroadcasts", "part" to BROADCAST_PARTS, "broadcastStatus" to status)
             .map { it.toBroadcast() }
 
-    override suspend fun broadcast(id: String): Broadcast = rawBroadcast(id).toBroadcast()
-
-    private suspend fun rawBroadcast(id: String): JsonObject =
-        http.get(ApiMethod.BROADCASTS_LIST, "liveBroadcasts", "part" to BROADCAST_PARTS, "id" to id)
-            .items().firstOrNull() ?: throw LiveApiException(LiveApiError.NOT_FOUND, "liveBroadcastNotFound")
+    override suspend fun broadcast(id: String): Broadcast = http.broadcast(id).toBroadcast()
 
     override suspend fun createBroadcast(request: NewBroadcast): Broadcast {
         // 予定時刻は未来でないと断られる。端末の時計の少しの遅れも見込む。映像が届けば、この時刻を待たずに始まる。
@@ -85,54 +79,18 @@ class YouTubeLiveApi(
 
     override suspend fun updateBroadcast(id: String, title: String?, privacy: Privacy?): Broadcast {
         require(title == null || (title.isNotBlank() && title.length <= 100)) { "題は1〜100字" }
-        val current = rawBroadcast(id)
-        if (title == null && privacy == null) return current.toBroadcast()
-        val snippet = current.child("snippet")
-        return update(
-            current,
-            if (title == null) null else buildJsonObject {
-                put("title", title)
-                copy(snippet, "description", "categoryId", "scheduledStartTime", "scheduledEndTime")
-            },
-            if (privacy == null) null else buildJsonObject { put("privacyStatus", privacy.apiName) },
-            null,
-        )
+        val current = http.broadcast(id)
+        val changes = buildMap {
+            if (title != null) put("snippet", current.snippetWith { put("title", title) })
+            if (privacy != null) put("status", buildJsonObject { put("privacyStatus", privacy.apiName) })
+        }
+        return (if (changes.isEmpty()) current else http.updateBroadcast(current, changes)).toBroadcast()
     }
 
     override suspend fun disableAutoStop(id: String): Broadcast {
-        val current = rawBroadcast(id)
-        val details = current.child("contentDetails")
-        if (!details.flag("enableAutoStop")) return current.toBroadcast()
-        val monitor = details.child("monitorStream")
-        return update(
-            current, null, null,
-            buildJsonObject {
-                put("enableAutoStop", false)
-                putJsonObject("monitorStream") {
-                    put("enableMonitorStream", monitor.flag("enableMonitorStream"))
-                    if (monitor.flag("enableMonitorStream")) {
-                        put("broadcastStreamDelayMs", monitor.text("broadcastStreamDelayMs")?.toLongOrNull() ?: 0L)
-                    }
-                }
-                // 書かないと、字幕を使っている枠では断られ、360度の枠では設定が外れる。
-                if ("closedCaptionsType" in details) copy(details, "closedCaptionsType") else copy(details, "enableClosedCaptions")
-                if (details.text("projection") == "360") copy(details, "projection")
-            },
-        )
-    }
-
-    /** null の部分は送らない。応答には送った部分しか入らないので、残りは直前に読んだ値で補う。 */
-    private suspend fun update(current: JsonObject, snippet: JsonObject?, status: JsonObject?, details: JsonObject?): Broadcast {
-        val changes = listOf("snippet" to snippet, "status" to status, "contentDetails" to details)
-            .mapNotNull { (name, value) -> value?.let { name to it } }.toMap()
-        val reply = http.write(
-            ApiMethod.BROADCASTS_UPDATE,
-            HttpMethod.PUT,
-            "liveBroadcasts",
-            JsonObject(mapOf("id" to current.getValue("id")) + changes),
-            "part" to (listOf("id") + changes.keys).joinToString(","),
-        )
-        return JsonObject(current + reply).toBroadcast()
+        val current = http.broadcast(id)
+        if (!current.child("contentDetails").flag("enableAutoStop")) return current.toBroadcast()
+        return http.updateBroadcast(current, mapOf("contentDetails" to current.detailsWith { put("enableAutoStop", false) })).toBroadcast()
     }
 
     override suspend fun reusableStream(): IngestStream {
@@ -158,7 +116,7 @@ class YouTubeLiveApi(
 
     /** 同じ名前が2つあっても、どの端末でも同じものを選ぶように、いちばん古いものにする。 */
     private suspend fun findStream(): IngestStream? =
-        pages(ApiMethod.STREAMS_LIST, "liveStreams", "part" to STREAM_PARTS, "mine" to "true")
+        http.pages(ApiMethod.STREAMS_LIST, "liveStreams", "part" to STREAM_PARTS, "mine" to "true")
             .filter {
                 val cdn = it.child("cdn")
                 it.child("snippet").text("title") == streamTitle &&
@@ -177,7 +135,7 @@ class YouTubeLiveApi(
     ).toBroadcast()
 
     override suspend fun goLive(broadcastId: String): Broadcast {
-        val raw = rawBroadcast(broadcastId)
+        val raw = http.broadcast(broadcastId)
         val now = raw.toBroadcast()
         if (now.status in STARTED) return now
         // Studio で作った枠は、先に「テスト中」を通らないと始められないことがある。
@@ -259,35 +217,17 @@ class YouTubeLiveApi(
         http.write(ApiMethod.CHAT_BAN_DELETE, HttpMethod.DELETE, "liveChat/bans", null, "id" to banId)
     }
 
-    /** 全ページを読む。取り消し忘れの予約が大量にあっても割り当てを食いつぶさないように、上限を置く。 */
-    private suspend fun pages(method: ApiMethod, path: String, vararg query: Pair<String, String?>): List<JsonObject> {
-        val all = ArrayList<JsonObject>()
-        var token: String? = null
-        repeat(MAX_PAGES) {
-            val page = http.get(method, path, *query, "maxResults" to "50", "pageToken" to token)
-            all += page.items()
-            token = page.text("nextPageToken") ?: return all
-        }
-        return all
-    }
-
     private suspend fun <T> runCatchingApi(block: suspend () -> T): T? = try {
         block()
     } catch (_: LiveApiException) {
         null
     }
 
-    private fun JsonObjectBuilder.copy(from: JsonObject, vararg names: String) {
-        for (name in names) from[name]?.let { put(name, it) }
-    }
-
     private companion object {
-        const val BROADCAST_PARTS = "id,snippet,status,contentDetails"
         const val STREAM_PARTS = "id,snippet,cdn,status,contentDetails"
         const val START_MARGIN_MS = 30_000L
         const val TESTING_POLL_MS = 2_000L
         const val TESTING_LIMIT_MS = 60_000L
-        const val MAX_PAGES = 5
         val STARTED = setOf(BroadcastStatus.LIVE, BroadcastStatus.LIVE_STARTING)
     }
 }

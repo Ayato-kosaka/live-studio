@@ -79,7 +79,7 @@ class MiniHttpServer(private val handler: (Exchange) -> Unit) : AutoCloseable {
         }
         val query = target.substringAfter('?', "").split('&').filter { '=' in it }
             .associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8.name()) }
-        return Exchange(method, target.substringBefore('?'), query, headers, body.toString(Charsets.UTF_8), output, client)
+        return Exchange(method, target.substringBefore('?'), query, headers, body, output, client)
     }
 
     private fun readLine(input: InputStream): String? {
@@ -105,10 +105,13 @@ class Exchange(
     val path: String,
     val query: Map<String, String>,
     val headers: Map<String, String>,
-    val body: String,
+    /** 本文そのまま（絵を受け取るとき）。 */
+    val bytes: ByteArray,
     private val output: OutputStream,
     private val client: Socket,
 ) {
+    val body: String get() = bytes.toString(Charsets.UTF_8)
+
     @Volatile var aborted = false
         private set
 

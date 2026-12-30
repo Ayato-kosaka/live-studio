@@ -1,0 +1,170 @@
+{
+ "name": "投げ銭は通貨ごとに合計し、またいで足さない。段の引き上げは加入に数えず、ギフトの連打は増えた分だけ足す",
+ "startedAtEpochMs": 1798452000000,
+ "steps": [
+  {
+   "atMs": 120000,
+   "events": [
+    {
+     "type": "superChat",
+     "id": "s1",
+     "publishedAtMs": 1798452030000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 500000000,
+      "currency": "JPY",
+      "display": "￥500"
+     },
+     "tier": 2
+    },
+    {
+     "type": "superSticker",
+     "id": "s2",
+     "publishedAtMs": 1798452031000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1200000000,
+      "currency": "JPY",
+      "display": "￥1,200"
+     },
+     "tier": 3,
+     "stickerId": "x"
+    },
+    {
+     "type": "superChat",
+     "id": "s3",
+     "publishedAtMs": 1798452032000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 4990000,
+      "currency": "USD",
+      "display": "$4.99"
+     },
+     "tier": 2
+    },
+    {
+     "type": "newMember",
+     "id": "m1",
+     "publishedAtMs": 1798452040000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "level": "A"
+    },
+    {
+     "type": "newMember",
+     "id": "m2",
+     "publishedAtMs": 1798452041000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "level": "B",
+     "isUpgrade": true
+    },
+    {
+     "type": "membershipGift",
+     "id": "g1",
+     "publishedAtMs": 1798452042000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "level": "A",
+     "count": 5
+    },
+    {
+     "type": "membershipGiftReceived",
+     "id": "r1",
+     "publishedAtMs": 1798452042500,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "level": "A",
+     "giftEventId": "g1"
+    },
+    {
+     "type": "gift",
+     "id": "j1",
+     "publishedAtMs": 1798452060000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "name": "花",
+     "jewels": 10,
+     "comboCount": 1
+    },
+    {
+     "type": "gift",
+     "id": "j1",
+     "publishedAtMs": 1798452060000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "name": "花",
+     "jewels": 10,
+     "comboCount": 4
+    },
+    {
+     "type": "superChat",
+     "id": "old",
+     "publishedAtMs": 1798451940000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 9000000000,
+      "currency": "JPY",
+      "display": "￥9,000"
+     },
+     "tier": 5
+    }
+   ]
+  }
+ ],
+ "expect": {
+  "stepMs": 60000,
+  "money": [
+   {
+    "currency": "JPY",
+    "micros": 1700000000,
+    "count": 2
+   },
+   {
+    "currency": "USD",
+    "micros": 4990000,
+    "count": 1
+   }
+  ],
+  "newMembers": 1,
+  "giftedMembers": 5,
+  "jewels": 40,
+  "likes": null,
+  "viewers": [],
+  "chat": [
+   {
+    "atMs": 0,
+    "value": 7
+   },
+   {
+    "atMs": 60000,
+    "value": 2
+   }
+  ],
+  "chatPeaks": []
+ }
+}

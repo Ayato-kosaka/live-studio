@@ -47,7 +47,7 @@ internal fun ApiFailure.toLiveApiError(): LiveApiError = when (reason) {
     "liveStreamingNotEnabled", "livePermissionBlocked" -> LiveApiError.LIVE_NOT_ENABLED
     "API_KEY_INVALID" -> LiveApiError.UNAUTHORIZED
     "errorStreamInactive", "invalidTransition", "redundantTransition", "modificationNotAllowed",
-    "liveBroadcastBindingNotAllowed", "MODIFICATION_NOT_ALLOWED",
+    "liveBroadcastBindingNotAllowed", "MODIFICATION_NOT_ALLOWED", "broadcastNotStreaming", "liveBroadcastDeletionNotAllowed",
     // 理由の分類は「回数の上限」だが、待っても変わらない。ほかの配信を終えないと始められない。
     "concurrentBroadcastsExceedLimit", "sharedIngestionBroadcastsExceedLimit",
     -> LiveApiError.INVALID_TRANSITION
