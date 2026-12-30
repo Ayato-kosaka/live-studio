@@ -28,6 +28,7 @@ class LiveCase: XCTestCase {
         // カメラとマイクの許可。2度目からは出ない。
         let ask = app.buttons["許可する"]
         if ask.waitForExistence(timeout: 10) {
+            shoot("最初-カメラとマイクの許可")
             ask.tap()
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let yes = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["許可", "OK", "Allow"])).firstMatch

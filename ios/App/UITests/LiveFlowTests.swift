@@ -37,6 +37,7 @@ final class LiveFlowTests: LiveCase {
         press(app.buttons["ほか"])
         press(app.buttons["コメントの一覧"])
         see(text(app, "応援しています"))
+        shoot("画面-コメントの一覧")
         press(text(app, comment))
         shoot("流れ-コメントの操作")
         press(app.buttons["配信に固定する"])
@@ -82,6 +83,7 @@ final class LiveFlowTests: LiveCase {
         XCTAssertFalse(app.buttons["YouTube にログイン"].exists)
         key.tap()
         key.typeText("abcd-efgh-1234-5678")
+        shoot("最初-配信キー")
         press(app.buttons["保存する"])
         see(app.buttons["配信を始める"])
         // 開き直しても残っている。
