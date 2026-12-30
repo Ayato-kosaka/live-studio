@@ -164,7 +164,8 @@ class DefaultChatHub(
     }
 
     override fun removeAuthorLocally(channelId: String) {
-        synchronized(lock) { blockAuthor(channelId, Long.MAX_VALUE) }
+        // 期限を付けずに隠すと、YouTube からの知らせの方が先に届いていたとき、解除した後もずっと隠れる。
+        synchronized(lock) { blockAuthor(channelId, clock.epochMs()) }
         dirty.trySend(Unit)
     }
 

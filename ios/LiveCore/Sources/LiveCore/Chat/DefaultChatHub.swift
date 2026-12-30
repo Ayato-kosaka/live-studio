@@ -242,7 +242,9 @@ public final class DefaultChatHub: ChatHub {
     }
 
     public func removeAuthorLocally(channelId: String) {
-        hub.withLock { blockAuthor(channelId, untilMs: .max, &$0) }
+        // 期限を付けずに隠すと、YouTube からの知らせの方が先に届いていたとき、解除した後もずっと隠れる。
+        let now = clock.epochMs()
+        hub.withLock { blockAuthor(channelId, untilMs: now, &$0) }
         dirty.yield()
     }
 

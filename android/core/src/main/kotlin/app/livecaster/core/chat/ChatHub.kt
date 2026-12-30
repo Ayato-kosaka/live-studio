@@ -119,6 +119,6 @@ interface ChatHub {
     /** 非表示にした直後に、YouTube からの知らせを待たずに手元から消す。 */
     fun removeLocally(eventId: String)
 
-    /** 追放した直後に、その人のコメントを手元から消す。以後に届いた分も画面に出さない。 */
+    /** 追放した直後に、その人のコメントを手元から消す。いままでに投稿した分は、後から届いても画面に出さない。 */
     fun removeAuthorLocally(channelId: String)
 }

@@ -212,6 +212,23 @@ class DefaultChatHubTest {
     }
 
     @Test
+    fun 追放の知らせが手元の削除より先に届いても_解除の後の投稿は見せる() = runTest {
+        val banned = ChatEvent.UserBanned("b", START_EPOCH_MS + 100, "UC-x", 60)
+        val rig = Rig(
+            this,
+            listOf(
+                Script.Pages(listOf(page(text("1", "x", START_EPOCH_MS), banned)), 10_000),
+                Script.Pages(listOf(page(text("back", "x", START_EPOCH_MS + 70_000))), 10_000),
+            ),
+        )
+        rig.hub.start("chat")
+        advance(500)
+        rig.hub.removeAuthorLocally("UC-x")
+        advance(20_000)
+        assertEquals(listOf("back"), rig.hub.display.value.events.map { it.id })
+    }
+
+    @Test
     fun 回線断は間隔を延ばしながら続け_3回失敗したらlistに替え_しばらくしてstreamに戻る() = runTest {
         val fail = Script.Fail(ChatSourceError.TRANSIENT)
         val rig = Rig(
