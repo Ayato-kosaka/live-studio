@@ -1,23 +1,18 @@
-import LiveCore
 import Foundation
+import LiveCore
+import LiveStore
 
-/// 秘密の置き場（仕様8章）。アプリではキーチェーン、試験ではメモリ。
-///
-/// 実装が守ること: この端末の外（控え・機種変更・iCloud）へ出さない。中身をログに書かない。
-public protocol SecretVault: Sendable {
-    /// 無い・読めないなら nil。
-    func read(_ name: String) -> Data?
-
-    /// 書けたら true。
-    func write(_ data: Data, name: String) -> Bool
-
-    func delete(_ name: String)
+extension SecretVault {
+    /// このアプリが置いた秘密を、全部消す。
+    func deleteAll() {
+        for name in [StreamKeyStore.name, StreamKeyStore.externalCameraName, VaultGrantStore.name, Studio.secretName] { delete(name) }
+    }
 }
 
 /// 配信キーの置き場。画面は `hasKey` だけを見て、中身は出さない。
 public final class StreamKeyStore: Sendable {
-    private static let name = "stream-key"
-    private static let externalCameraName = "external-camera-key"
+    static let name = "stream-key"
+    static let externalCameraName = "external-camera-key"
 
     private let vault: any SecretVault
     private let saved: StateSource<Bool>
@@ -77,7 +72,7 @@ public final class StreamKeyStore: Sendable {
 
 /// Google の許可を `SecretVault` に置く。
 public struct VaultGrantStore: GrantStore {
-    private static let name = "google-grant"
+    static let name = "google-grant"
 
     private struct Saved: Codable {
         var accessToken: String

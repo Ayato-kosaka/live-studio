@@ -2,6 +2,7 @@ import Foundation
 import LiveCore
 import LiveCoreTesting
 import LiveMediaCore
+import LiveStore
 import LiveStream
 import Synchronization
 @testable import LiveApp
@@ -38,7 +39,7 @@ final class FakeProfileStore: ProfileStore {
 final class FakeSceneStore: SceneStore {
     private let saved = Mutex<SceneCollection?>(nil)
 
-    func load() async -> SceneCollection { saved.withLock { $0 } ?? FileSceneStore.defaultScenes(name: "カメラだけ") }
+    func load() async -> SceneCollection { saved.withLock { $0 } ?? StudioSceneStore.initial }
     func save(_ collection: SceneCollection) async throws { saved.withLock { $0 = collection } }
 }
 
@@ -240,7 +241,11 @@ final class FakeChatHub: ChatHub {
         }
     }
 
-    func start(liveChatId: String) {
+    /// 前の回までに受け取った分として渡されたもの。
+    let earlier = Mutex(EarlierSupport())
+
+    func start(liveChatId: String, earlier: EarlierSupport) {
+        self.earlier.withLock { $0 = earlier }
         started.withLock { $0.append(liveChatId) }
         connection(.live)
     }
@@ -326,6 +331,8 @@ final class MemoryVault: SecretVault {
     private let items = Mutex<[String: Data]>([:])
     /// 書けない端末。
     let broken = Mutex(false)
+
+    var isEmpty: Bool { items.withLock { $0.isEmpty } }
 
     func read(_ name: String) -> Data? { items.withLock { $0[name] } }
 
@@ -449,7 +456,7 @@ final class TestApp {
     let scenes: SceneRepository
     let keys: StreamKeyStore
     let assets: AssetLibrary
-    let recaps: RecapStore
+    let history: HistoryStore
     let remote: StateSource<RemoteConfig>
     let controller: LiveController
 
@@ -475,15 +482,16 @@ final class TestApp {
         settings = SettingsStore(directory: self.directory, lane: lane)
         scenes = SceneRepository(store: FakeSceneStore())
         keys = StreamKeyStore(vault: vault)
-        assets = AssetLibrary(directory: self.directory.appendingPathComponent("assets"), clock: time, lane: lane)
-        recaps = RecapStore(directory: self.directory, lane: lane)
+        let files = LiveFiles(self.directory)
+        let app = AppInfo(version: "1.0.0", build: 1, deviceModel: "iPhone12,3", osVersion: "iOS 18.0")
+        let studio = Studio(directory: self.directory, assets: files.assets, vault: vault, nowMs: time.epochMs())
+        assets = AssetLibrary(directory: files.assets, studio: studio, clock: time, lane: lane)
+        history = HistoryStore(directory: self.directory, recordings: files.recordings, app: app, clock: time, lane: lane)
         let context = RemoteContext(appVersion: "1.0.0", deviceModel: "iPhone12,3", osMajor: 18)
         remote = StateSource(remoteJson.flatMap { RemoteConfig.parse($0, context: context) } ?? RemoteConfig())
         controller = LiveController(
             parts: parts, device: device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            openSessions: OpenSessionStore(directory: self.directory, lane: lane), recaps: recaps, remote: remote.state, host: host,
-            app: AppInfo(version: "1.0.0", build: 1, deviceModel: "iPhone12,3", osVersion: "iOS 18.0"),
-            recordingDirectory: self.directory.appendingPathComponent("recordings"), executor: time
+            history: history, remote: remote.state, host: host, app: app, recordingDirectory: files.recordings, executor: time
         )
         tell { await $0.start() }
     }
@@ -491,6 +499,13 @@ final class TestApp {
     deinit {
         let controller = controller
         time.launch { await controller.close() }
+        time.runCurrent()
+    }
+
+    /// 終える処理を通らずに、アプリが消えた。同じ置き場所で `TestApp` を作れば、次の起動になる。
+    func crash() {
+        let history = history
+        time.launch { await history.close() }
         time.runCurrent()
     }
 

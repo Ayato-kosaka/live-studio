@@ -74,8 +74,6 @@ extension LiveController {
         if status.value.broadcast?.id == id { update { $0.ads = next } }
         return true
     }
-
-    func count(_ events: [ChatEvent]) { notes?.insights.accept(events, nowEpochMs: parts.clock.epochMs()) }
 }
 
 /// 画面の側が、YouTube の大きさに合わせた JPEG で取り込んである。

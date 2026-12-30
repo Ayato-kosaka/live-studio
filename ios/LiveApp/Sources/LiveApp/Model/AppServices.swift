@@ -84,12 +84,11 @@ public struct AppServices: Sendable {
     public var scenes: SceneRepository
     public var keys: StreamKeyStore
     public var assets: AssetLibrary
-    public var recaps: RecapStore
+    public var history: HistoryStore
     public var remote: RemoteConfigRepository
     public var feedback: FeedbackSender
     public var app: AppInfo
-    /// 録画の置き場。
-    public var recordings: URL
+    public var storage: LocalStorage
     public var signIn: (any SignIn)?
     public var publicLives: (any PublicLiveFinder)?
     /// リモコン（F-19）。無ければ画面に出さない。
@@ -97,8 +96,8 @@ public struct AppServices: Sendable {
 
     public init(
         parts: any LiveParts, controller: LiveController, device: any DeviceMonitor, settings: SettingsStore, scenes: SceneRepository,
-        keys: StreamKeyStore, assets: AssetLibrary, recaps: RecapStore, remote: RemoteConfigRepository, feedback: FeedbackSender,
-        app: AppInfo, recordings: URL, signIn: (any SignIn)? = nil, publicLives: (any PublicLiveFinder)? = nil,
+        keys: StreamKeyStore, assets: AssetLibrary, history: HistoryStore, remote: RemoteConfigRepository, feedback: FeedbackSender,
+        app: AppInfo, storage: LocalStorage, signIn: (any SignIn)? = nil, publicLives: (any PublicLiveFinder)? = nil,
         companion: CompanionNetwork? = nil
     ) {
         self.parts = parts
@@ -108,11 +107,11 @@ public struct AppServices: Sendable {
         self.scenes = scenes
         self.keys = keys
         self.assets = assets
-        self.recaps = recaps
+        self.history = history
         self.remote = remote
         self.feedback = feedback
         self.app = app
-        self.recordings = recordings
+        self.storage = storage
         self.signIn = signIn
         self.publicLives = publicLives
         self.companion = companion

@@ -5,6 +5,7 @@ import LiveMedia
 import LiveMediaCore
 import LiveStream
 import UIKit
+import WebKit
 
 /// 起動。部品を1回だけ組み、画面が消えても動き続けるものを始める。
 @MainActor
@@ -14,10 +15,13 @@ final class Boot {
     @ObservationIgnored private var started = false
     /// アプリが終わるまで続ける。
     @ObservationIgnored private var running: [Task<Void, Never>] = []
+    /// 画面を開かずに行っている消去。
+    @ObservationIgnored private var forgetting: Task<Void, Never>?
 
     func start() async {
         guard !started else { return }
         started = true
+        await forgetting?.value
         let bundle = Bundle.main
         let bundleId = bundle.bundleIdentifier ?? "app.livecaster"
         let vault = KeychainVault(service: bundleId)
@@ -53,6 +57,33 @@ final class Boot {
             Task { await lockScreen.run(controller, clock: platform.clock) },
         ]
         model = AppModel(services)
+    }
+
+    /// この端末のデータを全部消して、初めて開いたときの形から組み直す。消せないときは false。
+    func deleteEverything() async -> Bool {
+        guard let old = model, await old.deleteEverything() else { return false }
+        model = nil
+        for task in running { task.cancel() }
+        running = []
+        // ウィジェットのページが覚えたログインなど。
+        let store = WKWebsiteDataStore.default()
+        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        started = false
+        await start()
+        return true
+    }
+
+    /// OS に起こされたとき。期限の来た、YouTube から受け取ったものを消す。
+    func forgetExpired() async {
+        if let model { return await model.services.controller.forgetExpired() }
+        // 組み立てているところなら、そこで消す。
+        if started { return }
+        let task = forgetting ?? Task {
+            await LocalStorage.forgetExpired(LiveFiles(Self.directory()), app: Self.info(.main))
+        }
+        forgetting = task
+        await task.value
+        forgetting = nil
     }
 
     /// 設定・記録・素材・録画の置き場。端末の控え（iCloud・パソコン）には入れない。

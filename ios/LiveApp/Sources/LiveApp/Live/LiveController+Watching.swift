@@ -23,22 +23,18 @@ extension LiveController {
         })
         if let chat = parts.chat {
             let alerts = alerts, spam = spam
-            job { _ in await alerts.run() }
+            job { me in await alerts.run { await me.alerted($0, rings: $1) } }
             spam.clear()
             let watched = chat.batches(subscriber: "spam")
             job { _ in for await batch in watched { spam.accept(batch) } }
-            // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
-            let since = live.log.header.startedAtEpochMs - Timing.clockSlackMs
-            let arriving = chat.batches(subscriber: "alert")
-            job { _ in for await batch in arriving { alerts.offer(batch.events.filter { $0.publishedAtMs >= since }) } }
+            let arriving = chat.batches(subscriber: "records")
+            job { me in for await batch in arriving { await me.receive(batch.events) } }
+            alertUnfinished()
             jobs.append(follow([chat.state.changes], { _ in chat.state.value.connection }) { me, connection in
                 if connection == .quotaExhausted || connection == .authRequired { me.mark(.chatStopped, connection.rawValue) }
             })
         }
-        if let chat = parts.chat {
-            let counted = chat.batches(subscriber: "insights")
-            job { me in for await batch in counted { await me.count(batch.events) } }
-        }
+        job { await $0.keepRecords() }
         guard let api = live.api, let broadcast else { return }
         job { await $0.keepBroadcastLive(api, broadcast.id) }
         job { await $0.watchViewers(api, broadcast.id) }
@@ -47,7 +43,10 @@ extension LiveController {
 
     func mark(_ kind: MarkKind, _ detail: String = "") {
         guard let live = session else { return }
-        live.log.mark(SessionMark(atMs: parts.clock.monotonicMs() - live.startedAtMs, kind: kind, detail: detail))
+        let mark = SessionMark(atMs: parts.clock.monotonicMs() - live.startedAtMs, kind: kind, detail: detail)
+        live.log.mark(mark)
+        notes?.book.mark(mark)
+        touchRecords()
     }
 
     /// 熱と電池に効く機能の入切と、新しく起きた不調を記録する。毎秒呼ぶので、1秒より短い入切は残らない。
@@ -76,16 +75,6 @@ extension LiveController {
         if preparedFor?.codec == .hevc { used.insert(.hevc) }
         if let quality = status.quality, quality.fps > 30 || quality.resolution > .p1080 { used.insert(.highQuality) }
         return used
-    }
-
-    /// 途中で落ちても移り変わりが残るように、ときどき書いておく。変わっていなければ書かない。
-    func keepInsights(_ open: OpenSession) async {
-        var open = open
-        while (try? await parts.clock.sleep(ms: Timing.insightsEveryMs)) != nil {
-            guard let now = notes?.insights.snapshot(), !now.isEmpty, now != open.insights else { continue }
-            open.insights = now
-            await openSessions.write(open)
-        }
     }
 
     private func markConnection(_ live: LiveSession) async {
@@ -175,7 +164,12 @@ extension LiveController {
             notes?.sceneSeconds[scenes.value.activeSceneId, default: 0] += 1
             notes?.effectSeconds[usedEffects(), default: 0] += 1
             markChanges()
-            if !buffering, let sample = sample(live, now, network) { live.log.append(sample) }
+            if !buffering, let sample = sample(live, now, network) {
+                live.log.append(sample)
+                notes?.book.minutes.add(sample)
+            }
+            // 締めた1分ぶんを書く。測れない分にも、動いていた印は残す。
+            if count % 60 == 0 { touchRecords() }
             update { $0.sentKbps = network.sentKbps }
             count += 1
             guard (try? await parts.clock.sleep(ms: 1_000)) != nil else { return }
@@ -251,6 +245,7 @@ extension LiveController {
                     LiveStatistics(viewers: try await api.concurrentViewers(broadcastId: id), likes: nil)
                 }
                 notes?.insights.statistics(atEpochMs: parts.clock.epochMs(), viewers: now.viewers, likes: now.likes)
+                notes?.book.statistics(atEpochMs: parts.clock.epochMs(), viewers: now.viewers, likes: now.likes)
                 update {
                     $0.viewers = now.viewers
                     $0.likes = now.likes

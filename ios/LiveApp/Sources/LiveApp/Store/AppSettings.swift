@@ -1,11 +1,6 @@
 import Foundation
 import LiveCore
 
-public enum Destination: String, Codable, Sendable {
-    case account = "ACCOUNT"
-    case streamKey = "STREAM_KEY"
-}
-
 /// 流す曲。中身は `AssetLibrary` に取り込んである。
 public struct BgmChoice: Codable, Equatable, Sendable {
     /// 前から順に流す。

@@ -181,11 +181,10 @@ public struct SupportLedger: Sendable {
     /// 一覧に出す分。消された・追放された人の分は入れない。
     public var list: [ChatEvent] { order.compactMap { rows[$0] }.filter { $0.removedAtMs == nil }.map(\.event) }
 
-    /// 名前を消したものも含めた、届いたことのある全部の `ChatEvent.dedupeKey`。連打は、1つ目からの全部。
-    public var knownKeys: [String] {
-        order.compactMap { rows[$0] }.flatMap { row in
-            row.kind == .gift ? (1...max(row.comboCount ?? 1, 1)).map { "\(row.id)#\($0)" } : [row.id]
-        }
+    /// 開き直したコメントの窓口に、もう受け取った分として渡す。
+    public var earlier: EarlierSupport {
+        let rows = order.compactMap { rows[$0] }
+        return EarlierSupport(events: rows.map(\.event), removedIds: Set(rows.filter { $0.removedAtMs != nil }.map(\.id)))
     }
 
     /// まだ鳴らしていないもののうち、`sinceMs` 以降に送られた分。

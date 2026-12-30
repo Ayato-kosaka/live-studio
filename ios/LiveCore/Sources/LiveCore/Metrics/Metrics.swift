@@ -216,6 +216,26 @@ public struct SessionMark: Codable, Equatable, Sendable {
     }
 }
 
+extension SessionMark {
+    /// 残してよい形にする。記録は人に見せるもの。例外の文などに混ざった URL（鍵が入っていることがある）を残さない。
+    public func forRecord() -> SessionMark {
+        SessionMark(atMs: atMs, kind: kind, detail: String(detail.prefix(1_000).replacing(/\S*:\/\/\S*/, with: "***").prefix(80)))
+    }
+}
+
+extension MetricSample {
+    /// 残せる形にする。JSON もデータベースも、NaN・無限大を書けない。測れなかった値として扱う。
+    public func forRecord() -> MetricSample {
+        func valid(_ value: Float?) -> Float? { value.flatMap { $0.isFinite ? $0 : nil } }
+        var sample = self
+        sample.encodedFps = valid(encodedFps) ?? 0
+        sample.headroom = valid(headroom)
+        sample.batteryC = valid(batteryC)
+        sample.cpuPercent = valid(cpuPercent)
+        return sample
+    }
+}
+
 /// 配信後のまとめ画面に出す数字。
 public struct SessionSummary: Codable, Equatable, Sendable {
     public var header: SessionHeader

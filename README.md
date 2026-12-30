@@ -60,7 +60,7 @@
 
 ### アプリ
 
-画面以外（進行・保存・ログイン・リモコン・画面の値と言葉）は `ios/LiveApp` にあり、ほかのパッケージと同じく Linux で `swift test` できます。
+画面以外（進行・保存・ログイン・リモコン・画面の値と言葉）は `ios/LiveApp`、端末の中のデータベースは `ios/LiveStore` にあり、ほかのパッケージと同じく Linux で `swift test` できます（この2つは、Linux では `libsqlite3-dev` が要ります）。
 
 画面（`ios/App`）には Mac が要ります。**まだ1度もコンパイルしていません。** 要るのは Xcode 26 以降と [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.49.1 以降です。
 

@@ -8,8 +8,8 @@ struct SceneBackup {
 
     /// 無い・読めないなら nil。読めないものは `<名前>.unreadable-1` から順に残す（利用者が作ったものなので、黙って捨てない）。
     func read() -> SceneCollection? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        if let collection = decode(data) { return collection }
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        if let data = try? Data(contentsOf: file), let collection = decode(data) { return collection }
         setAside()
         return nil
     }
@@ -28,10 +28,14 @@ struct SceneBackup {
 
     func setAside() {
         let files = FileManager.default
-        guard let data = try? Data(contentsOf: file) else { return }
         let directory = file.deletingLastPathComponent()
         let number = (1...).first { !files.fileExists(atPath: directory.appendingPathComponent("\(file.lastPathComponent).unreadable-\($0)").path) }!
         let target = directory.appendingPathComponent("\(file.lastPathComponent).unreadable-\(number)")
+        guard let data = try? Data(contentsOf: file) else {
+            // 中身を読めないだけなら、URL は次に開いたときに抜く。
+            try? files.moveItem(at: file, to: target)
+            return
+        }
         guard (try? StoreFiles.write(Self.withoutURLs(data), to: target)) != nil else { return }
         try? files.removeItem(at: file)
     }

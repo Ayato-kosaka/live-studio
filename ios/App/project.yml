@@ -62,7 +62,9 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         # 配信中にほかのアプリへ移っても、マイクの音と待機の絵で配信を続ける。
-        UIBackgroundModes: [audio]
+        # fetch は、アプリを開かない日が続いても、期限の来た記録を消すため（App/LiveCasterApp.swift の Housekeeping）。
+        UIBackgroundModes: [audio, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [$(LC_BUNDLE_ID).forget]
         NSSupportsLiveActivities: true
         NSCameraUsageDescription: 配信に映像を映すために使います。
         NSMicrophoneUsageDescription: 配信に声を入れるために使います。

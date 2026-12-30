@@ -211,43 +211,4 @@ struct SceneTests {
         let videos = try scene.addingLayer(.playlist(.init(id: "v", assetIds: ["a.mp4", "b.mp4"])))
         #expect(SceneCollection(activeSceneId: "s", scenes: [videos]).usedAssetIds.isSuperset(of: ["a.mp4", "b.mp4"]), "流す動画を、使っていない素材として消さない")
     }
-
-    // ---- 保存 ----
-
-    @Test func まだ無ければ_カメラだけの場面が1つ() async throws {
-        let folder = try TemporaryFolder()
-        let first = await FileSceneStore(file: folder.url.appendingPathComponent("scenes.json")).load()
-        #expect(first.scenes.map(\.layers) == [[.camera(.init(id: "camera"))]])
-        #expect(try folder.names().isEmpty)
-    }
-
-    @Test func 読めない保存は別名で残し_重なっても上書きしない() async throws {
-        let folder = try TemporaryFolder()
-        let file = folder.url.appendingPathComponent("scenes.json")
-        let sample = try FileSceneStore.defaultScenes().addingScene(Scene(id: "b", name: "二つ目"))
-        for (i, text) in ["こわれた", #"{"version":2,"activeSceneId":"a","scenes":[]}"#].enumerated() {
-            try Data(text.utf8).write(to: file)
-            let store = FileSceneStore(file: file)
-            #expect(await store.load() == FileSceneStore.defaultScenes())
-            try await store.save(sample)
-            let aside = folder.url.appendingPathComponent("scenes.json.unreadable-\(i + 1)")
-            #expect(try String(contentsOf: aside, encoding: .utf8) == text)
-            #expect(await store.load() == sample)
-        }
-    }
-
-    @Test func 書けないときは知らせ_前の保存が残る() async throws {
-        let folder = try TemporaryFolder()
-        let store = FileSceneStore(file: folder.url.appendingPathComponent("scenes.json"))
-        let sample = FileSceneStore.defaultScenes(name: "前の保存")
-        try await store.save(sample)
-        var broken = sample
-        broken.activeSceneId = "無い"
-        let unsaveable = broken
-        await #expect(throws: SceneFormatError.self) { try await store.save(unsaveable) }
-        // 途中のファイルと同じ名前のフォルダーがあると、書き始められない。
-        try FileManager.default.createDirectory(at: folder.url.appendingPathComponent("scenes.json.tmp/x"), withIntermediateDirectories: true)
-        await #expect(throws: (any Error).self) { try await store.save(FileSceneStore.defaultScenes()) }
-        #expect(await store.load() == sample)
-    }
 }

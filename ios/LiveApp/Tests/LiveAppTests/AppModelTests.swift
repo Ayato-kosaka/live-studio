@@ -1,6 +1,7 @@
 import Foundation
 import LiveCore
 import LiveMediaCore
+import LiveStore
 import LiveStream
 import LiveStreamTesting
 import Synchronization
@@ -26,22 +27,22 @@ final class ModelApp {
         let settings = SettingsStore(directory: place)
         let scenes = SceneRepository(store: FakeSceneStore())
         let keys = StreamKeyStore(vault: vault)
-        let assets = AssetLibrary(directory: place.appendingPathComponent("assets"), clock: parts.clock)
-        let recaps = RecapStore(directory: place)
+        let files = LiveFiles(place)
+        let studio = Studio(directory: place, assets: files.assets, vault: vault, nowMs: parts.clock.epochMs())
+        let assets = AssetLibrary(directory: files.assets, studio: studio, clock: parts.clock)
         let context = RemoteContext(appVersion: "1.0.0", deviceModel: "iPhone12,3", osMajor: 18)
         let remote = RemoteConfigRepository(url: "", directory: place, context: context, downloader: NoNetwork())
         let app = AppInfo(version: "1.0.0", build: 1, deviceModel: "iPhone12,3", osVersion: "iOS 18.0")
-        let recordings = place.appendingPathComponent("recordings")
+        let history = HistoryStore(directory: place, recordings: files.recordings, app: app, clock: parts.clock)
         let controller = LiveController(
             parts: parts, device: device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            openSessions: OpenSessionStore(directory: place), recaps: recaps, remote: remote.config, host: host, app: app,
-            recordingDirectory: recordings
+            history: history, remote: remote.config, host: host, app: app, recordingDirectory: files.recordings
         )
         await controller.start()
         model = AppModel(AppServices(
             parts: parts, controller: controller, device: device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            recaps: recaps, remote: remote, feedback: FeedbackSender(url: "", transport: URLSessionTransport(clock: parts.clock)), app: app,
-            recordings: recordings, signIn: signIn ? login : nil, publicLives: publicChat ? finder : nil,
+            history: history, remote: remote, feedback: FeedbackSender(url: "", transport: URLSessionTransport(clock: parts.clock)), app: app,
+            storage: LocalStorage(files: files, history: history, studio: studio, vault: vault), signIn: signIn ? login : nil, publicLives: publicChat ? finder : nil,
             companion: !companion ? nil : CompanionNetwork(
                 listener: { FreePortListener() }, channels: PosixChannel.Factory(), ciphers: TestCiphers(), address: { "127.0.0.1" }
             )

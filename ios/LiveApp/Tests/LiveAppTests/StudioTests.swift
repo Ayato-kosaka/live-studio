@@ -71,7 +71,7 @@ struct StudioTests {
         app.time.advance(ms: 125_000)
         #expect(app.status.viewers == 12)
         app.tell { await $0.end(completeBroadcast: true) }
-        let insights = try #require(app.recaps.recaps.value.first?.insights)
+        let insights = try #require(app.history.recaps.value.first?.insights)
         #expect(insights.likes == 3)
         #expect(insights.viewers.map(\.value) == [12, 12])
         #expect(insights.chat.map(\.value) == [1])
@@ -91,7 +91,7 @@ struct StudioTests {
         app.time.advance(ms: 10_000)
         app.tell { await $0.end(completeBroadcast: true, sendingRest: true) }
         #expect(app.publisher.told.withLock { $0.drained } == 1)
-        #expect(app.recaps.recaps.value.first?.summary.disconnectedMs == 0)
+        #expect(app.history.recaps.value.first?.summary.disconnectedMs == 0)
 
         app.change { $0.delaySec = 0 }
         app.liveWithKey()

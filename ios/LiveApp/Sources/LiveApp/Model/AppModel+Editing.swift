@@ -201,7 +201,8 @@ extension AppModel {
                 next.scenes = try all.scenes.map { try $0.withoutAsset(id) }
                 return next
             }
-            await services.assets.remove(id)
+            await services.assets.use(services.settings.value)
+            if await !services.assets.remove(id) { say(Self.notSaved) }
         }
     }
 

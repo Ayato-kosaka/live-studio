@@ -92,6 +92,19 @@ public struct ChatDisplay: Equatable, Sendable {
     }
 }
 
+/// 同じ配信の前の回までに受け取った投げ銭・加入。アプリが落ちたあとの続きで、一覧に戻し、二度知らせないために渡す。
+public struct EarlierSupport: Equatable, Sendable {
+    /// 古い順。消された分も入れる（もう一度届いたときに、受け手に渡さないため）。
+    public var events: [ChatEvent]
+    /// `events` のうち、消された分の ID。一覧に戻さない。
+    public var removedIds: Set<String>
+
+    public init(events: [ChatEvent] = [], removedIds: Set<String> = []) {
+        self.events = events
+        self.removedIds = removedIds
+    }
+}
+
 /// 受け手に渡す束。
 public struct ChatBatch: Equatable, Sendable {
     /// 届いた順。重複は除いてある。
@@ -132,7 +145,8 @@ public protocol ChatHub: AnyObject, Sendable {
     func batches(subscriber: String) -> ChatBatches
 
     /// 取得を始める。既に同じ `liveChatId` で動いていれば何もしない。別の ID なら、前のものを止めて数を 0 から始める。
-    func start(liveChatId: String)
+    /// `earlier` は、別の ID で始めるときだけ使う。一覧には出すが、受け手には渡さず、数にも入れない。
+    func start(liveChatId: String, earlier: EarlierSupport)
 
     /// 取得を止める。画面の表示と固定は残す。
     func stop()
@@ -148,4 +162,8 @@ public protocol ChatHub: AnyObject, Sendable {
 
     /// 追放した直後に、その人のコメントを手元から消す。いままでに投稿した分は、後から届いても画面に出さない。
     func removeAuthorLocally(channelId: String)
+}
+
+extension ChatHub {
+    public func start(liveChatId: String) { start(liveChatId: liveChatId, earlier: EarlierSupport()) }
 }

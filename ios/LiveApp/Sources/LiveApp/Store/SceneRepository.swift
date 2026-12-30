@@ -13,7 +13,7 @@ public enum SceneUpdate: Sendable {
 public final class SceneRepository: Sendable {
     private let store: any SceneStore
     private let lock = AsyncLock()
-    private let source = StateSource(FileSceneStore.defaultScenes(name: "カメラだけ"))
+    private let source = StateSource(StudioSceneStore.initial)
     private let loaded = StateSource(false)
 
     public var collection: StateValue<SceneCollection> { source.state }

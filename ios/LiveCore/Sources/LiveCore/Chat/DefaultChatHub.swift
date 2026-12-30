@@ -12,6 +12,9 @@ public final class DefaultChatHub: ChatHub {
     /// 投げ銭・加入は普通のコメントよりずっと少ない。普通のコメントと同じ5万件にすると、1日では埋まらず、終わりまで増え続ける。
     private static let supportMemory = 10_000
 
+    /// 前の回のギフト1つについて、覚え直す連打の数。
+    private static let comboMemory = 100
+
     private struct State {
         var liveChatId: String?
         var fetcher: ChatFetcher?
@@ -44,6 +47,19 @@ public final class DefaultChatHub: ChatHub {
         func isBlocked(_ event: ChatEvent) -> Bool {
             guard let author = event.author, let until = blockedUntilMs[author.channelId] else { return false }
             return event.publishedAtMs <= until
+        }
+
+        /// 前の回の分を「もう受け取った」にして、一覧に戻す。
+        mutating func restore(_ earlier: EarlierSupport) {
+            for event in earlier.events {
+                // 連打の途中の回数も、先頭から開き直すと届く。
+                if case .gift(let gift) = event {
+                    for count in 1...min(max(gift.comboCount, 1), DefaultChatHub.comboMemory) { _ = seenSupport.add("\(gift.id)#\(count)") }
+                }
+                _ = seenSupport.add(event.dedupeKey)
+            }
+            for id in earlier.removedIds { _ = removedIds.add(id) }
+            window.add(earlier.events.filter { !earlier.removedIds.contains($0.id) }, spreadMs: 0)
         }
     }
 
@@ -164,7 +180,7 @@ public final class DefaultChatHub: ChatHub {
         }
     }
 
-    public func start(liveChatId: String) {
+    public func start(liveChatId: String, earlier: EarlierSupport) {
         hub.withLock { hub in
             if hub.liveChatId == liveChatId {
                 if hub.run == nil { launch(&hub) }
@@ -174,6 +190,7 @@ public final class DefaultChatHub: ChatHub {
             // 受け手と、取得の番号・前の取得は引き継ぎ、ほかは初めから。
             var next = State(config)
             next.window.clear()
+            next.restore(earlier)
             next.subscribers = hub.subscribers
             next.lastSubscriber = hub.lastSubscriber
             next.lastRun = hub.lastRun

@@ -706,6 +706,11 @@ public struct SceneCollection: Codable, Hashable, Sendable {
         )
     }
 
+    /// カメラだけの場面1つ。
+    public static func cameraOnly(name: String = "カメラ", orientation: Orientation = .portrait) -> SceneCollection {
+        SceneCollection(activeSceneId: "main", scenes: [Scene(id: "main", name: name, orientation: orientation)])
+    }
+
     /// いま使う場面。`SceneCodec.validate` を通ったものなら必ずある。
     public var active: Scene? { scenes.first { $0.id == activeSceneId } }
 }

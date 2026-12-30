@@ -1,6 +1,7 @@
 import Foundation
 import LiveCore
 import LiveMediaCore
+import LiveStore
 import LiveStream
 
 /// 配信1回ぶんの、変わらない持ち物。変わる方は `LiveController.Notes`。
@@ -37,6 +38,10 @@ public actor LiveController {
         /// 一度でもつながった。遅らせて送るとき（F-30）は、溜まるまでつながらない。
         var connected = false
         var insights: InsightsRecorder
+        /// データベースに、まだ書いていない記録。
+        var book: SessionBook
+        /// `book` に投げ銭を付けている、コメントの読み先。
+        var bookChatId: String?
         /// いちばん長く使ったものが、次の初期値の材料になる（仕様5章）。
         var sceneSeconds: [String: Int] = [:]
         var effectSeconds: [EffectSettings: Int] = [:]
@@ -55,7 +60,8 @@ public actor LiveController {
         static let loadEverySec = 10
         static let goLivePollMs: Int64 = 5_000
         static let broadcastCheckMs: Int64 = 5 * 60_000
-        static let insightsEveryMs: Int64 = 60_000
+        /// 投げ銭と出来事を、まとめて書く間。
+        static let recordEveryMs: Int64 = 1_000
         static let completeAttempts = 3
         static let apiTimeoutMs: Int64 = 15_000
         static let drainSlackMs: Int64 = 15_000
@@ -72,8 +78,7 @@ public actor LiveController {
     let scenes: SceneRepository
     let keys: StreamKeyStore
     let assets: any AssetResolver
-    let openSessions: OpenSessionStore
-    let recaps: RecapStore
+    let history: HistoryStore
     let host: any LiveHost
     let app: AppInfo
     let recordingDirectory: URL
@@ -101,6 +106,11 @@ public actor LiveController {
     /// 迷惑かもしれないコメント（F-10）。選ぶだけで、消すのは配信者。
     public nonisolated var suspects: StateValue<[SpamSuspect]> { spam.suspects }
 
+    /// 記録に足したことの知らせ。
+    let recorded = StateSource(0)
+    /// 記録を書く・消すを1つずつ行う。
+    let recordLock = AsyncLock()
+
     /// 準備・開始・終了を1つずつ行う。
     private let transition = AsyncLock()
     private var startJob: Task<Void, Never>?
@@ -125,7 +135,7 @@ public actor LiveController {
     /// `executor` は、試験で時刻と実行の順を決めるため。アプリでは nil。
     public init(
         parts: any LiveParts, device: any DeviceMonitor, settings: SettingsStore, scenes: SceneRepository,
-        keys: StreamKeyStore, assets: any AssetResolver, openSessions: OpenSessionStore, recaps: RecapStore,
+        keys: StreamKeyStore, assets: any AssetResolver, history: HistoryStore,
         remote: StateValue<RemoteConfig>, host: any LiveHost, app: AppInfo, recordingDirectory: URL,
         executor: (any TaskExecutor)? = nil
     ) {
@@ -135,8 +145,7 @@ public actor LiveController {
         self.scenes = scenes
         self.keys = keys
         self.assets = assets
-        self.openSessions = openSessions
-        self.recaps = recaps
+        self.history = history
         self.host = host
         self.app = app
         self.recordingDirectory = recordingDirectory
@@ -195,10 +204,15 @@ public actor LiveController {
             }) { me, muted in me.update { $0.mutedByCall = muted } },
             follow([settings.state.changes, remote.changes, status.changes], { $0.wantedAudio() }) { engine.setAudioControls($1) },
         ]
+        followers.append(follow([status.changes], { $0.status.value.broadcast }) { me, broadcast in
+            guard let broadcast else { return }
+            me.notes?.book.update(BroadcastRecord(broadcast))
+            me.touchRecords()
+        })
         guard let chat = parts.chat else { return }
         followers += [
-            follow([status.changes, remote.changes], { $0.wantedChat() }) { _, id in
-                if let id { chat.start(liveChatId: id) } else { chat.stop() }
+            follow([status.changes, remote.changes], { $0.wantedChat() }) { me, id in
+                if let id { chat.start(liveChatId: id, earlier: me.earlierSupport(id)) } else { chat.stop() }
             },
             follow([chat.pinned.changes, chat.display.changes, alerts.current.changes], {
                 _ in chat.display.value.events.map(\.dedupeKey) + [chat.pinned.value?.dedupeKey ?? ""]
@@ -217,6 +231,12 @@ public actor LiveController {
         startJob?.cancel()
         overlayWake?.cancel()
         openingJob?.cancel()
+    }
+
+    /// 見張りをやめ、カメラとマイクを放す。このあとは使えない。
+    public func shutDown() async {
+        close()
+        await transition.withLock { if !status.value.isOnAir { await releaseEngine() } }
     }
 
     func update(_ change: (inout LiveStatus) -> Void) {
@@ -455,7 +475,10 @@ public actor LiveController {
         notes = Notes(quality: controller, outcome: OutcomeRecorder(
             startedAtMs: clock.monotonicMs(), startedAtEpochMs: clock.epochMs(), target: config.target,
             charging: device.state.value.charging == true
-        ), insights: InsightsRecorder(startedAtEpochMs: header.startedAtEpochMs))
+        ), insights: InsightsRecorder(startedAtEpochMs: header.startedAtEpochMs), book: SessionBook(SessionStart(
+            header: header, destination: broadcast == nil ? .streamKey : .account, titleInput: request.titleInput,
+            orientation: settings.value.orientation, target: config.target
+        )))
         update {
             $0.broadcast = broadcast
             $0.viewers = nil
@@ -488,11 +511,8 @@ public actor LiveController {
         }
         try Task.checkCancellation()
 
-        let open = OpenSession(
-            sessionId: live.id, startedAtEpochMs: header.startedAtEpochMs, destination: broadcast == nil ? .streamKey : .account,
-            orientation: settings.value.orientation, broadcastId: broadcast?.id, title: live.title
-        )
-        await openSessions.write(open)
+        await openBook()
+        await saveRecords()
         update {
             $0.stage = .live
             $0.startedAtMs = clock.monotonicMs()
@@ -502,7 +522,6 @@ public actor LiveController {
         if !ignored.isEmpty { mark(.error, "remote: \(ignored.joined(separator: ", "))") }
         if case .resume = request {} else { startOpening() }
         run(live, broadcast)
-        if parts.chat != nil { job { await $0.keepInsights(open) } }
         if settings.value.autoRecord { startRecording() }
         return nil
     }
@@ -623,14 +642,18 @@ public actor LiveController {
         var leftOpen: String?
         if completeBroadcast, let api = live.api, let id = broadcast?.id, await !complete(api, id) { leftOpen = id }
         let summary = await live.log.finish()
-        await openSessions.clear()
+        let files = notes?.recordings ?? []
+        notes?.book.minutes.finish()
+        await saveRecords()
         let recap = Recap(
-            summary: summary, title: broadcast?.title ?? live.title, watchUrl: broadcast?.watchUrl,
-            recordings: notes?.recordings.map(\.lastPathComponent) ?? [],
+            summary: summary, title: broadcast?.title ?? live.title, watchUrl: broadcast?.watchUrl, recordings: files.map(\.lastPathComponent),
             recordingInterrupted: notes?.recordingInterrupted ?? false, leftOpenBroadcastId: leftOpen,
             insights: notes?.insights.snapshot().nonEmpty
         )
-        for old in await recaps.add(recap) { await parts.sessionLogs.delete(old.id) }
+        await history.finish(recap, SessionEnd(
+            endedAtMs: parts.clock.epochMs(), summary: summary, recordings: files.map(RecordingRecord.init),
+            recordingInterrupted: recap.recordingInterrupted, leftOpen: leftOpen != nil
+        ))
         if remote.value.isOn(.personalization) { await learn() }
         spam.clear()
         openingJob?.cancel()
@@ -646,6 +669,8 @@ public actor LiveController {
             $0.startedAtMs = nil
             $0.broadcast = nil
             $0.publicLive = nil
+            $0.support = SupportTotals()
+            $0.notRecorded = false
             $0.viewers = nil
             $0.sentKbps = 0
             $0.micMuted = false
@@ -678,9 +703,7 @@ public actor LiveController {
         guard let api = parts.liveApi else { return false }
         guard let id = recap.leftOpenBroadcastId else { return true }
         guard await complete(api, id) else { return false }
-        var closed = recap
-        closed.leftOpenBroadcastId = nil
-        await recaps.replace(closed)
+        await history.completed(id)
         return true
     }
 
@@ -707,54 +730,6 @@ public actor LiveController {
         let next = parts.personalizer(remote.value.decision).learn(profile: profile, outcome: outcome)
         // 録画で空きが無くなったときなど、残せなくても、終える手順は続ける。
         if next != profile { try? await parts.profileStore.save(next) }
-    }
-
-    // MARK: YouTube から受け取ったものを消す（仕様8章）
-
-    /// 受け取ってから30日を過ぎた分を消す。アプリを開いたときに呼ぶ。
-    public func forgetOldYouTube() async { await forgetYouTube(startedBeforeEpochMs: parts.clock.epochMs() - RecapStore.keepYouTubeMs) }
-
-    /// 終わった回の全部から消す。ログアウトして、許可を取り消したとき。
-    public func forgetYouTube() async {
-        if session == nil, var open = await openSessions.read() {
-            open.title = ""
-            open.insights = nil
-            await openSessions.write(open)
-        }
-        await forgetYouTube(startedBeforeEpochMs: session?.log.header.startedAtEpochMs ?? .max)
-    }
-
-    private func forgetYouTube(startedBeforeEpochMs: Int64) async {
-        await recaps.forgetYouTube(startedBeforeEpochMs: startedBeforeEpochMs)
-        await parts.sessionLogs.forgetYouTube(startedBeforeEpochMs: startedBeforeEpochMs)
-    }
-
-    // MARK: 途中で落ちたあと
-
-    /// 途中で落ちた配信があれば返す。
-    public func interrupted() async -> OpenSession? { status.value.isOnAir ? nil : await openSessions.read() }
-
-    /// 落ちた配信のまとめを、残っている記録から作って残す。続けるとき・やめるときの両方で、先に呼ぶ。
-    public func keepInterrupted(_ interrupted: OpenSession) async {
-        await openSessions.clear()
-        guard let summary = await parts.sessionLogs.summary(interrupted.sessionId) else { return }
-        let startedAt = Date(timeIntervalSince1970: Double(interrupted.startedAtEpochMs) / 1_000)
-        let found = (try? FileManager.default.contentsOfDirectory(
-            at: recordingDirectory, includingPropertiesForKeys: [.contentModificationDateKey]
-        )) ?? []
-        let files = found.compactMap { file -> (String, Date)? in
-            // 書きかけ（.part）は再生できず、次の録画を始めるときに消える。
-            guard file.pathExtension == "mp4",
-                  let changed = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, changed >= startedAt
-            else { return nil }
-            return (file.lastPathComponent, changed)
-        }.sorted { $0.1 < $1.1 }.map(\.0)
-        let dropped = await recaps.add(Recap(
-            summary: summary, title: interrupted.title,
-            watchUrl: interrupted.broadcastId.map { "https://www.youtube.com/watch?v=\($0)" },
-            recordings: files, recordingInterrupted: !files.isEmpty, insights: interrupted.insights
-        ))
-        for old in dropped { await parts.sessionLogs.delete(old.id) }
     }
 
     // MARK: 配信中の操作
@@ -820,6 +795,7 @@ public actor LiveController {
         do {
             let updated = try await api.updateBroadcast(id: id, title: title, privacy: privacy)
             guard status.value.broadcast?.id == id else { return }
+            notes?.book.retitle(title)
             update {
                 $0.broadcast = updated
                 $0.apiProblem = false
@@ -830,7 +806,10 @@ public actor LiveController {
     }
 
     /// ログインなしで、公開の配信のコメントを読む（F-35）。nil でやめる。
-    public func readPublicChat(_ live: PublicLive?) { update { $0.publicLive = live } }
+    public func readPublicChat(_ live: PublicLive?) async {
+        await openBook(reading: live)
+        update { $0.publicLive = live }
+    }
 
     /// 演出を1回出す（F-25）。
     public func react(_ kind: ReactionKind) {
@@ -927,7 +906,7 @@ public actor LiveController {
     }
 
     /// 読むコメント。配信キーだけの配信でも、公開の配信の URL を入れてあれば読める。
-    private func wantedChat() -> String? {
+    func wantedChat() -> String? {
         let status = status.value
         guard remote.value.isOn(.chat) else { return nil }
         if status.stage == .live, let id = status.broadcast?.liveChatId { return id }

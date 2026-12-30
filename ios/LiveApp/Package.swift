@@ -13,11 +13,12 @@ let package = Package(
     dependencies: [
         .package(path: "../LiveCore"),
         .package(path: "../LiveMedia"),
+        .package(path: "../LiveStore"),
         .package(path: "../LiveStream"),
     ],
     targets: [
         .target(name: "LiveApp", dependencies: [
-            "LiveCore", "LiveStream", .product(name: "LiveMediaCore", package: "LiveMedia"),
+            "LiveCore", "LiveStore", "LiveStream", .product(name: "LiveMediaCore", package: "LiveMedia"),
         ]),
         .testTarget(name: "LiveAppTests", dependencies: [
             "LiveApp", .product(name: "LiveCoreTesting", package: "LiveCore"), .product(name: "LiveStreamTesting", package: "LiveStream"),

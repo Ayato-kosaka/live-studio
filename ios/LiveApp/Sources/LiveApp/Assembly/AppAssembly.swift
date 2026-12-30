@@ -1,6 +1,7 @@
 import Foundation
 import LiveCore
 import LiveMediaCore
+import LiveStore
 import LiveStream
 
 /// 版ごとに決まる接続先。どれも空なら、その機能を画面に出さない（鍵を持たない版でも、配信キーで配信できる）。
@@ -78,12 +79,12 @@ extension AppServices {
     ) async -> AppServices {
         let (clock, transport, vault) = (platform.clock, platform.transport, platform.vault)
         let settings = SettingsStore(directory: directory)
-        let assets = AssetLibrary(directory: directory.appendingPathComponent("assets"), clock: clock)
-        let scenes = SceneRepository(store: FileSceneStore(
-            file: directory.appendingPathComponent("scenes.json"), initial: FileSceneStore.defaultScenes(name: "カメラだけ")
-        ))
+        let files = LiveFiles(directory)
+        let history = HistoryStore(directory: directory, recordings: files.recordings, app: app, clock: clock)
+        let studio = Studio(directory: directory, assets: files.assets, vault: vault, nowMs: clock.epochMs())
+        let assets = AssetLibrary(directory: files.assets, studio: studio, clock: clock)
+        let scenes = SceneRepository(store: StudioSceneStore(studio: studio, clock: clock))
         let keys = StreamKeyStore(vault: vault)
-        let recaps = RecapStore(directory: directory)
         let remote = RemoteConfigRepository(
             url: configuration.remoteConfigUrl, directory: directory,
             context: RemoteContext(appVersion: app.version, deviceModel: app.deviceModel, osMajor: osMajor),
@@ -98,24 +99,26 @@ extension AppServices {
         let parts = DefaultLiveParts(
             clock: clock, engine: platform.makeEngine(assets, clock),
             profileStore: FileProfileStore(file: directory.appendingPathComponent("profile.json")),
-            sessionLogs: StoredSessionLogs(directory: directory.appendingPathComponent("sessions")),
+            sessionLogs: StoredSessionLogs(directory: files.sessions),
             liveApi: session.map { YouTubeLiveApi(transport: transport, session: $0, quota: quota, clock: clock, origin: origin) },
             studio: session.map { YouTubeStudioApi(transport: transport, session: $0, quota: quota, clock: clock, origin: origin) },
             hub: chatHub(clock, transport, quota, session, signIn, apiKey, origin), makePublisher: platform.makePublisher
         )
-        let recordings = directory.appendingPathComponent("recordings")
         let controller = LiveController(
             parts: parts, device: platform.device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            openSessions: OpenSessionStore(directory: directory), recaps: recaps, remote: remote.config, host: platform.host, app: app,
-            recordingDirectory: recordings
+            history: history, remote: remote.config, host: platform.host, app: app,
+            recordingDirectory: files.recordings
         )
+        // 画面に出す前に、持っていてはいけないものを消す。
+        if signIn?.state.value == .signedOut { await controller.forgetAccount() }
+        await controller.forgetExpired()
         await scenes.load()
+        await assets.use(settings.value)
         await controller.start()
-        await controller.forgetOldYouTube()
         return AppServices(
             parts: parts, controller: controller, device: platform.device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            recaps: recaps, remote: remote, feedback: FeedbackSender(url: configuration.feedbackUrl, transport: transport), app: app,
-            recordings: recordings, signIn: signIn,
+            history: history, remote: remote, feedback: FeedbackSender(url: configuration.feedbackUrl, transport: transport), app: app,
+            storage: LocalStorage(files: files, history: history, studio: studio, vault: vault), signIn: signIn,
             publicLives: apiKey.map { PublicLiveLookup(transport: transport, key: $0, quota: quota, clock: clock, origin: origin) },
             companion: platform.companion
         )

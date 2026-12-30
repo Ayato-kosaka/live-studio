@@ -4,7 +4,10 @@ import SwiftUI
 
 struct SettingsScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(Boot.self) private var boot
     @State private var enteringKey = false
+    @State private var forgetting = false
+    @State private var erasing = false
     @State private var resetting = false
     @State private var signingOut = false
 
@@ -24,6 +27,13 @@ struct SettingsScreen: View {
             if model.isOn(.recording) { Section("録画") { recording }.listRowBackground(Palette.surface) }
             Section("配信中") { live }.listRowBackground(Palette.surface)
             Section("このアプリ") { about }.listRowBackground(Palette.surface)
+            Section {
+                data
+            } header: { Text("この端末のデータ") } footer: {
+                Text(model.canDeleteData ? "YouTube にある動画とコメントは消えません。" : "配信中は消せません。")
+            }
+            .listRowBackground(Palette.surface)
+            .disabled(!model.canDeleteData)
         }
         .page("設定")
         .task { model.loadProfile() }
@@ -37,7 +47,30 @@ struct SettingsScreen: View {
         .alert("ログアウトしますか", isPresented: $signingOut) {
             Button("ログアウト", role: .destructive) { model.signOut() }
             Button("やめる", role: .cancel) {}
-        } message: { Text("このアプリへの許可も取り消します。") }
+        } message: { Text("このアプリへの許可も取り消し、YouTube から受け取った記録を消します。") }
+        .alert("YouTube から受け取った記録を消しますか", isPresented: $forgetting) {
+            Button("消す", role: .destructive) { model.deleteYouTubeData() }
+            Button("やめる", role: .cancel) {}
+        } message: { Text("過去の配信の投げ銭・見ている人の数・コメントの数が消えます。配信した時間と回線の記録は残ります。") }
+        .alert("この端末のデータを消しますか", isPresented: $erasing) {
+            Button("すべて消す", role: .destructive) { eraseEverything() }
+            Button("やめる", role: .cancel) {}
+        } message: { Text("設定・場面・素材・配信キー・過去の配信・このアプリに残っている録画を消し、ログアウトします。元に戻せません。") }
+    }
+
+    @ViewBuilder
+    private var data: some View {
+        if model.canUseAccount || model.canReadPublicChat {
+            row("YouTube から受け取った記録を消す", icon: "clock.badge.xmark") { forgetting = true }
+        }
+        row("この端末のデータを消す", icon: "trash") { erasing = true }
+    }
+
+    private func eraseEverything() {
+        let model = model
+        Task {
+            if await boot.deleteEverything() { boot.model?.say("この端末のデータを消しました") } else { model.say("消せませんでした") }
+        }
     }
 
     @ViewBuilder

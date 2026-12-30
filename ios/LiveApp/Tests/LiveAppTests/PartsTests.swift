@@ -2,12 +2,21 @@ import Foundation
 import LiveCore
 import LiveCoreTesting
 import LiveMediaCore
+import LiveStore
 import Synchronization
 import Testing
 @testable import LiveApp
 
 private func directory() -> URL {
     FileManager.default.temporaryDirectory.appendingPathComponent("liveapp-\(UUID().uuidString)")
+}
+
+private func library(_ place: URL, freeBytes: @escaping @Sendable (URL) -> Int64 = Recorder.availableBytes) -> AssetLibrary {
+    let assets = place.appendingPathComponent("assets")
+    let clock = SystemLiveClock()
+    return AssetLibrary(
+        directory: assets, studio: Studio(directory: place, assets: assets, vault: MemoryVault(), nowMs: clock.epochMs()), clock: clock, freeBytes: freeBytes
+    )
 }
 
 private let viewer = ChatAuthor(channelId: "c1", displayName: "視聴者")
@@ -69,23 +78,6 @@ struct StoreTests {
         #expect(store.value.readNotices.count == 40)
     }
 
-    @Test func keepsOnlyTheNewestRecaps() async {
-        let place = directory()
-        let store = RecapStore(directory: place)
-        var dropped: [String] = []
-        for n in 0...RecapStore.max { dropped += await store.add(recap("s\(n)")).map(\.id) }
-        #expect(dropped == ["s0"])
-        #expect(RecapStore(directory: place).recaps.value.first?.id == "s\(RecapStore.max)")
-    }
-
-    private func recap(_ id: String) -> Recap {
-        let json = """
-        {"header":{"sessionId":"\(id)","startedAtEpochMs":0,"deviceModel":"","osVersion":"","appVersion":""},"durationMs":1,
-        "sampleCount":0,"averageKbps":0,"averageFps":0,"disconnects":0,"disconnectedMs":0,"droppedByEncoder":0,"droppedByNetwork":0,"chatReceived":0}
-        """
-        return Recap(summary: try! LiveCasterJSON.decode(SessionSummary.self, from: Data(json.utf8)))
-    }
-
     @Test(arguments: [
         (" abcd-efgh-1234\n", "abcd-efgh-1234"), ("abcd efgh 1234", nil), ("あいうえおかきくけこ", nil), ("short", nil),
         (String(repeating: "a", count: 129), nil),
@@ -116,7 +108,7 @@ struct StoreTests {
 
     @Test func assetsAreCopiedRenamedAndRemoved() async throws {
         let place = directory()
-        let library = AssetLibrary(directory: place, clock: SystemLiveClock())
+        let library = library(place)
         let original = directory().appendingPathExtension("PNG")
         try Data("画像".utf8).write(to: original)
         let asset = try #require(await library.add(file: original, name: "ロゴ", kind: .image))
@@ -127,10 +119,10 @@ struct StoreTests {
         #expect(library.resolve("../settings.json") == nil, "置き場の外は引けない")
 
         await library.rename(asset.id, to: "新しいロゴ")
-        #expect(AssetLibrary(directory: place, clock: SystemLiveClock()).assets.value.first?.name == "新しいロゴ")
+        #expect(LiveAppTests.library(place).assets.value.first?.name == "新しいロゴ")
         await library.remove(asset.id)
         #expect(!FileManager.default.fileExists(atPath: url.path))
-        #expect(AssetLibrary(directory: place, clock: SystemLiveClock()).assets.value.isEmpty)
+        #expect(LiveAppTests.library(place).assets.value.isEmpty)
     }
 
     @Test func bigAssetsLeaveRoomForRecording() async throws {
@@ -139,7 +131,7 @@ struct StoreTests {
         let file = try FileHandle(forWritingTo: video)
         try file.truncate(atOffset: 20_000_000)
         try file.close()
-        func library(_ free: Int64) -> AssetLibrary { AssetLibrary(directory: directory(), clock: SystemLiveClock(), freeBytes: { _ in free }) }
+        func library(_ free: Int64) -> AssetLibrary { LiveAppTests.library(directory(), freeBytes: { _ in free }) }
         #expect(await library(1_520_000_000).hasRoom(for: video))
         #expect(await !library(1_519_999_999).hasRoom(for: video), "写したあとに録画が止まる")
         let small = directory().appendingPathExtension("mp3")
@@ -149,10 +141,10 @@ struct StoreTests {
 
     @Test func assetsWhoseFileIsGoneAreNotListed() async throws {
         let place = directory()
-        let library = AssetLibrary(directory: place, clock: SystemLiveClock())
+        let library = library(place)
         let asset = try #require(await library.add(data: Data([1]), name: "曲", kind: .audio, fileExtension: "m4a"))
-        try FileManager.default.removeItem(at: place.appendingPathComponent(asset.id))
-        #expect(AssetLibrary(directory: place, clock: SystemLiveClock()).assets.value.isEmpty)
+        try FileManager.default.removeItem(at: place.appendingPathComponent("assets/\(asset.id)"))
+        #expect(LiveAppTests.library(place).assets.value.isEmpty)
         #expect(await library.add(data: Data(), name: "空", kind: .audio, fileExtension: "m4a") == nil)
     }
 }
@@ -324,7 +316,7 @@ struct ChatToolsTests {
         let time = VirtualTime()
         let layer = Layer.Alert(id: "a", frame: .full, durationMs: 1_000)
         let queue = AlertQueue(clock: time) { layer }
-        let run = time.launch { await queue.run() }
+        let run = time.launch { await queue.run { _, _ in } }
         queue.offer([
             .membershipGift(ChatEvent.MembershipGift(id: "g", publishedAtMs: 0, author: viewer, level: "", count: 2)),
             .membershipGiftReceived(ChatEvent.MembershipGiftReceived(id: "r", publishedAtMs: 0, author: viewer, level: "", giftEventId: "g")),
@@ -341,7 +333,7 @@ struct ChatToolsTests {
         let time = VirtualTime()
         let layer = Layer.Alert(id: "a", frame: .full, minTier: 4)
         let queue = AlertQueue(clock: time) { layer }
-        let run = time.launch { await queue.run() }
+        let run = time.launch { await queue.run { _, _ in } }
         func paid(_ id: String, tier: Int) -> ChatEvent {
             .superChat(ChatEvent.SuperChat(
                 id: id, publishedAtMs: 0, author: viewer, amount: ChatAmount(micros: 1, currency: "JPY", display: "￥1"), tier: tier, text: ""

@@ -55,7 +55,7 @@ public final class AppModel {
     /// 配信中は変わらない。
     public private(set) var remote: RemoteConfig
     public private(set) var scenes: SceneCollection
-    public private(set) var recaps: [Recap]
+    private var savedRecaps: [Recap]
     public private(set) var assets: [Asset]
     public private(set) var suggestion: StartSuggestion?
     public private(set) var hasKey: Bool
@@ -101,7 +101,7 @@ public final class AppModel {
         settings = services.settings.value
         remote = controller.remote.value
         scenes = services.scenes.value
-        recaps = services.recaps.recaps.value
+        savedRecaps = services.history.recaps.value
         assets = services.assets.assets.value
         hasKey = services.keys.hasKey.value
         // 押した順に1つずつ渡す。別々の仕事にすると、続けて押したときに順が入れ替わる。
@@ -114,13 +114,16 @@ public final class AppModel {
             me.onStatus(before)
         }
         mirror(services.device.state) { $0.device = $1 }
-        mirror(services.settings.state) { me, saved in if me.saving == 0 { me.settings = saved } }
+        mirror(services.settings.state) { me, saved in
+            if me.saving == 0 { me.settings = saved }
+            Task { await services.assets.use(services.settings.value) }
+        }
         mirror(controller.remote) { me, remote in
             me.remote = remote
             if !remote.isOn(.companion) { me.desk?.turn(false) }
         }
         mirror(services.scenes.collection) { $0.scenes = $1 }
-        mirror(services.recaps.recaps) { $0.recaps = $1 }
+        mirror(services.history.recaps) { $0.savedRecaps = $1 }
         mirror(services.assets.assets) { $0.assets = $1 }
         mirror(controller.suggestion) { $0.suggestion = $1 }
         mirror(controller.suspects) { $0.suspects = $1 }
@@ -167,10 +170,17 @@ public final class AppModel {
             moderation?.clear()
             moderators = nil
         }
+        if status.notRecorded, !before.notRecorded { say("配信の記録を保存できません。配信は続いています。") }
         if let id = status.finishedRecapId, id != before.finishedRecapId {
             path = [.recap(id)]
             order { await $0.recapShown() }
         }
+    }
+
+    /// 終わった配信。新しい順。期限を過ぎたものは、消し終わっていなくても見せない。
+    public var recaps: [Recap] {
+        let now = services.parts.clock.epochMs()
+        return savedRecaps.map { $0.shown(atEpochMs: now) }
     }
 
     /// 配信の進行への頼み。押した順に届く。
@@ -235,6 +245,7 @@ public final class AppModel {
     public func onVisible(_ on: Bool, camera: Bool) {
         companionRemote?.setVisible(on)
         guard on else { return closePreview() }
+        order { await $0.forgetExpired() }
         // リモコンにしているあいだは、手元のカメラを開かない。
         if camera, path.last != .companionRemote { openPreview() }
     }
@@ -458,12 +469,12 @@ public final class AppModel {
 
     /// 残っている録画。
     public func recordings(_ recap: Recap) -> [URL] {
-        recap.recordings.map { services.recordings.appendingPathComponent($0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        recap.recordings.map { services.storage.files.recordings.appendingPathComponent($0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     /// 計測の記録を、渡せるファイルにする。できなければ知らせて nil。
     public func exportRecord(_ recap: Recap) async -> URL? {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("live-\(recap.summary.header.startedAtEpochMs).json")
+        let file = RecordExport.file(recap)
         do {
             try await services.parts.sessionLogs.export(recap.id, to: file)
             return file
@@ -473,13 +484,18 @@ public final class AppModel {
         }
     }
 
+    /// 開いた回の移り変わりを読む。
+    public func loadInsights(_ recap: Recap) async {
+        if recap.insights == nil, recap.youTubeExpiresAtMs != nil { await services.history.loadInsights(recap.id) }
+    }
+
     public func deleteRecap(_ recap: Recap) {
         let files = recordings(recap)
         back()
         Task {
             for file in files { try? FileManager.default.removeItem(at: file) }
             await services.parts.sessionLogs.delete(recap.id)
-            await services.recaps.remove(recap.id)
+            await services.history.remove(recap.id)
         }
     }
 

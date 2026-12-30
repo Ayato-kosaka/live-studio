@@ -18,6 +18,7 @@ android/            Gradle（AGP 9.5.3・Kotlin 2.5.0・compileSdk 37.1・target
   app/              画面（Compose）・前面サービス・組み立て
 ios/
   LiveCore/         Swift Package。core と同じ中身。Linux で試験できる
+  LiveStore/        Swift Package。端末の中のデータベース（OS の SQLite。`history.db` と `studio.db`）。Linux で試験する
   LiveStream/       Swift Package。RTMP(S) の送信と外部カメラの受信。通信（ByteChannel）だけを差し替えて Linux で試験する
   LiveMedia/        Swift Package。LiveMediaCore は撮影・合成・音・録画の判断と計算（Linux で試験）、LiveMedia は Apple の枠組みに触る薄い層
                     LiveMediaBroadcast は画面を撮る拡張の中身、LiveMediaParts は両方が使う符号化などの薄い層
@@ -42,7 +43,10 @@ tools/e2e.sh        エミュレーター・端末での E2E を全部。tools/r
 - **熱**: 止めるものは `ThermalLevel.allows(OptionalLoad)` で決める。自分でしきい値を持たない
 - **遠隔停止**: 止められる機能は `Feature`（両 OS で同じ名前）に足す。場面に貼るものは `Layer.feature` に1行足せば、配信の絵から外れ、記録にも残る。貼るもののほかは、`LiveController` がエンジンに渡す所と、画面の入口の両方で `isOn` を見る。保存した場面と設定は変えない
 - **記録**: 熱と電池に効く機能は `featuresInUse()` に足す。入切が時刻つきで残り（`FEATURE_ON`・`FEATURE_OFF`）、何を使っていて熱くなったかを後から引ける。鍵・コメント・名前は書かない
-- **YouTube から受け取った値**を保存するなら、30日とログアウトで消す道（`forgetYouTube`）に入れる
+- **YouTube から受け取った値**を保存するなら、期限とログアウトで消す道に入れる。データベースなら `youtube_broadcast` にぶら下げる（親を消せば、一緒に消える）。Android は30日（`forgetYouTube`）、iPhone は28日（`LiveStore` の `History`）
+- **データベース**の表は `testdata/db/*.sql` が正。両 OS の試験が、実際に作った表と比べる。変えるときは、版を1つ上げ、両 OS の移行を同じ変更で書く。Android 10 の SQLite（3.22）で動く書き方だけを使う
+- iPhone の配信中の記録は `SessionBook`（メモリの帳面）に足すだけにし、書くのは `LiveController+Records` の1本に任せる。投げ銭と出来事は最大1秒、計測は1分をまとめて、1つの取引で書く。書けなくても配信は止めない
+- iPhone の秘密（配信キー・ログインの許可・ウィジェットの URL）は `SecretVault`（キーチェーン）だけに置く。名前を足したら `SecretVault.deleteAll` にも足す（「この端末のデータを消す」で残らないように）
 - 外の映像と音は `LiveEngine.setFeed` に渡す。`FeedInput.createVideo` は場面に出したときだけ呼ばれ、`FeedAudio.read` は音のスレッドから呼ばれる（待たない）
 - YouTube の新しい呼び出しは `LiveApi`（始める・終える・読む）に足さず、`StudioApi` のような別の interface にする
 - iPhone の画面は `LiveMediaCore` の `LiveEngine` と `LiveStream` の `StreamPublisher` だけを見て作る。本物は `DefaultLiveEngine(assets:clock:)` と `RtmpStreamPublisher(clock:)`、プレビューは `EnginePreviewView`（`UIView`）

@@ -22,8 +22,8 @@ extension AppModel {
     public func signOut() {
         Task {
             await services.signIn?.signOut()
-            // 許可を取り消したら、受け取った数も持ち続けない。
-            await services.controller.forgetYouTube()
+            // 許可を取り消したら、受け取ったものも持ち続けない。
+            await services.controller.forgetAccount()
             await save { $0.destination = .streamKey }
         }
     }
@@ -35,6 +35,7 @@ extension AppModel {
         Task {
             do {
                 let channel = try await api.myChannel()
+                await services.history.verified(channel)
                 let active = try await api.activeBroadcasts()
                 account = AccountState(channel: channel, active: active, upcoming: account.upcoming)
                 // 予約が読めなくても、配信は始められる。

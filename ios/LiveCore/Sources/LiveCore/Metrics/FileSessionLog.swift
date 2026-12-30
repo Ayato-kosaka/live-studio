@@ -7,7 +7,6 @@ import Synchronization
 public final class FileSessionLog: SessionLog {
     /// 1秒に1行なので、保存先が10分ほど止まっても取りこぼさない。
     private static let capacity = 600
-    private static let maxDetailChars = 80
 
     public let header: SessionHeader
 
@@ -40,15 +39,10 @@ public final class FileSessionLog: SessionLog {
     public var isHealthy: Bool { state.withLock { $0.isHealthy } }
 
     public func append(_ sample: MetricSample) {
-        accept(.sample(sample.finite()))
+        accept(.sample(sample.forRecord()))
     }
 
-    /// 記録は書き出して人に見せるもの。例外の文などに混ざった URL（鍵が入っていることがある）を残さない。
-    public func mark(_ mark: SessionMark) {
-        var safe = mark
-        safe.detail = String(mark.detail.prefix(1_000).replacing(/\S*:\/\/\S*/, with: "***").prefix(Self.maxDetailChars))
-        accept(.mark(safe))
-    }
+    public func mark(_ mark: SessionMark) { accept(.mark(mark.forRecord())) }
 
     public func summary() async -> SessionSummary {
         state.withLock { $0.accumulator.summary() }
@@ -144,18 +138,5 @@ public final class FileSessionLog: SessionLog {
             try Data().write(to: file, options: .withoutOverwriting)
             return try FileHandle(forWritingTo: file)
         }
-    }
-}
-
-extension MetricSample {
-    /// JSON は NaN・無限大を書けない。測れなかった値として扱う。
-    fileprivate func finite() -> MetricSample {
-        func valid(_ value: Float?) -> Float? { value.flatMap { $0.isFinite ? $0 : nil } }
-        var sample = self
-        sample.encodedFps = valid(encodedFps) ?? 0
-        sample.headroom = valid(headroom)
-        sample.batteryC = valid(batteryC)
-        sample.cpuPercent = valid(cpuPercent)
-        return sample
     }
 }

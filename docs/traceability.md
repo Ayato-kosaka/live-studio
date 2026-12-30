@@ -153,12 +153,13 @@ PRISM の番号ごとの状態は `prism-coverage.md`。
 |---|---|---|---|
 | F-02 ログインと配信枠・配信キー | `UI/Panels` → `Model/AppModel+Account` → LiveCore `GoogleSignIn`、`Platform/GoogleConsent`・`Platform/KeychainVault` | `AppModelTests`・`PartsTests` | Mac 待ち。本物の Google のログインは、クライアントの登録後に実機で |
 | F-03 続きから配信 | `UI/PrepareScreen`・`UI/Panels` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち（2台の端末での引き継ぎ） |
-| F-06 貼り付けと場面 | `UI/ScenesScreen`・`UI/SceneEditorScreen`・`UI/LayerControls` → `Scene/` → `Store/SceneRepository` | `PartsTests` | Mac 待ち |
+| F-06 貼り付けと場面 | `UI/ScenesScreen`・`UI/SceneEditorScreen`・`UI/LayerControls` → `Scene/` → `Store/SceneRepository` → `Store/StudioSceneStore`・LiveStore `Studio`（URL はキーチェーン） | `PartsTests`、LiveStore `StudioTests` | Mac 待ち |
 | F-07 ブラウザウィジェット | `Platform/WidgetPainter`（WKWebView の画を渡す）、開く・回数は `Picture/WidgetPlan` | `PartsTests` | Mac 待ち（取り出しの重さと熱は実機） |
 | F-09 コメントの取得は1か所 | `Live/LiveController` → LiveCore `DefaultChatHub` | `LiveControllerTests`・`AppModelTests` | Mac 待ち |
 | F-10 固定・送信・非表示・追放 | `UI/CommentsScreen` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests` | Mac 待ち |
 | F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち |
-| F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Store/Records`・LiveCore `FileSessionLog` | `LiveControllerTests`・`PartsTests` | Mac 待ち |
+| F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Live/LiveController+Records` → `Store/HistoryStore`・LiveStore `SessionBook`・`History`、LiveCore `FileSessionLog` | `LiveControllerTests`・`RecordTests`（落ちたあとに一覧と合計が戻る・二度鳴らない・1秒以内に書く・空きが無くても続く）、LiveStore `SchemaTests`（作成の文と同じ表・移行・壊れたとき）・`SharedCaseTests`（`testdata/db` の両 OS の見本）・`HistoryTests` | Mac 待ち |
+| 端末のデータの期限と消去（仕様8章） | `UI/SettingsScreen`・`App/LiveCasterApp`（`Housekeeping`）・`App/Boot` → `Model/AppModel+Data` → `Store/LocalStorage`・LiveStore `History` | `RecordTests`（28日・配信中のログアウト・全部消す）、LiveStore `SharedCaseTests`（`purge/`） | Mac 待ち（OS に起こされる消去・キーチェーン・ウィジェットのページの記憶は実機） |
 | F-15 お知らせ・要望 | `UI/SettingsScreen` → `Remote/Feedback` | `PartsTests` | Mac 待ち（受け取り先が未定） |
 | F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`（1時間ごとに取りに行く）・`LiveControllerTests` | Mac 待ち |
 | F-19 リモコン | `UI/CompanionScreens` → `Companion/`、暗号は `Platform/SystemCiphers` | `CompanionTests`（Android の見本 `testdata/companion` と同じ鍵・証明・暗号文になること、外れた合言葉、切れたとき） | Mac 待ち（実機どうし・Android との相互） |
@@ -167,9 +168,9 @@ PRISM の番号ごとの状態は `prism-coverage.md`。
 | F-31 枠の設定と予約 | `UI/StudioScreens` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（本物の YouTube） |
 | F-32 広告 | `UI/Panels` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（収益化しているチャンネル） |
 | F-33 管理者・ギフト | `UI/CommentsScreen`・`UI/StudioScreens` → `Live/Moderation` | `PartsTests`・`StudioTests` | Mac 待ち |
-| F-34 高評価・まとめの移り変わり | `UI/LiveScreen`・`UI/RecapScreen` → `Live/LiveController+Watching` → `Store/Records` | `StudioTests`・`LiveControllerTests`（落ちる前までの分が残る） | Mac 待ち |
+| F-34 高評価・まとめの移り変わり | `UI/LiveScreen`・`UI/RecapScreen` → `Live/LiveController+Watching` → `Store/HistoryStore` | `StudioTests`・`LiveControllerTests`（落ちる前までの分が残る） | Mac 待ち |
 | F-35 ログインなしのコメント | `UI/Panels` → `Live/LiveController` | `AppModelTests`・`LiveControllerTests` | Mac 待ち |
-| F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` | `PartsTests` | Mac 待ち |
+| F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` → LiveStore `Studio` | `PartsTests`、LiveStore `StudioTests` | Mac 待ち |
 | ほかの担当の機能の、設定と操作（F-01・04・05・08・12・17・20〜22・25・27〜30） | `UI/LiveScreen`・`UI/Panels`・`UI/SoundPanel`・`UI/InputScreens`・`UI/SettingsScreen` → `Live/LiveController` → `LiveEngine` の口 | `LiveControllerTests`・`ScreenTextTests` | Mac 待ち |
 
 # 機能と、実装・試験の対応（iPhone の映像・音・送信）

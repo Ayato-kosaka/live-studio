@@ -376,6 +376,24 @@ struct ChatHubTests {
         #expect(rig.delivered.map(\.id) == ["1", "2", "3"])
     }
 
+    /// アプリが落ちたあとの続き。取得口は、前に届いた分を初めから渡し直す。
+    @Test func 前の回の投げ銭は一覧に戻り_届き直しても渡さず_消された分は戻さない() {
+        func gift(_ count: Int) -> ChatEvent {
+            .gift(.init(id: "g", publishedAtMs: startEpochMs, author: author("b"), name: "花", jewels: 10, comboCount: count))
+        }
+        let rig = HubRig(stream: [Self.fail(.transient), .pages(
+            [page(superChat("1"), superChat("消えた"), gift(1), gift(2), gift(3), superChat("2"), text("t"))], holdMs: 60_000
+        )])
+        rig.hub.start(liveChatId: "chat", earlier: EarlierSupport(events: [superChat("1"), superChat("消えた"), gift(2)], removedIds: ["消えた"]))
+        rig.time.advance(ms: 250)
+        #expect(rig.hub.display.value.events.map(\.id) == ["1", "g"], "つながる前から見える")
+        #expect(rig.hub.state.value.received == 0)
+        rig.time.advance(ms: 30_000)
+        #expect(rig.delivered == [gift(3), superChat("2"), text("t")], "増えた連打だけが新しい")
+        #expect(rig.hub.state.value.receivedSupport == 2)
+        #expect(!rig.hub.display.value.events.contains { $0.id == "消えた" })
+    }
+
     @Test func 止めてすぐ始めても_取得は1本だけ() {
         let rig = HubRig(streamRest: .pages([page(text("1"))], holdMs: 60_000))
         rig.hub.start(liveChatId: "chat")

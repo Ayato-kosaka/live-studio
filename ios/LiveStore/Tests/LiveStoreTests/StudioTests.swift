@@ -71,6 +71,22 @@ struct StudioTests {
         #expect(try !room.contains("mihon-no-kagi"))
     }
 
+    /// 前に退避したものに重ねない。決まりに合わない変更は、前の保存を残して断る。
+    @Test func whatWasKeptAsideIsNotOverwritten() throws {
+        for number in 1...2 {
+            try room.write("こわれた\(number)", to: "scenes.json")
+            open().close()
+            #expect(try String(contentsOf: room.file("scenes.json.unreadable-\(number)"), encoding: .utf8) == "こわれた\(number)")
+        }
+        let studio = open()
+        #expect(studio.scenes() == nil)
+        #expect(studio.save(scenes(), nowMs: start))
+        var broken = scenes()
+        broken.activeSceneId = "無い"
+        #expect(!studio.save(broken, nowMs: start))
+        #expect(studio.scenes() == scenes())
+    }
+
     /// 秘密の保管に書けなければ、平文で残すより、保存しない。
     @Test func withoutTheVaultNothingIsSaved() throws {
         let studio = open()

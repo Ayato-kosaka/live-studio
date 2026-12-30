@@ -49,6 +49,14 @@
 
 Robolectric がこのほかに連れてくるもの（Guava・Conscrypt・AutoValue・SnakeYAML・sqlite4java など）は Apache-2.0。`javax.annotation-api`（CDDL・GPL）と `icu4j`（Unicode）は、試験でも使わないように外している。
 
+## OS に入っているものを呼ぶだけのもの
+
+アプリに入れず、コードも写していない。
+
+| 部品 | ライセンス | 使うところ |
+|---|---|---|
+| SQLite（iPhone に入っているもの） | パブリックドメイン | `ios/LiveStore`。端末の中のデータベース |
+
 ## 試験のときに OS のものを使うだけのもの
 
 アプリにもリポジトリにも入れず、コードも写していない。

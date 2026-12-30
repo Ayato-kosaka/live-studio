@@ -44,6 +44,9 @@ public enum AssetSlot: String, CaseIterable, Sendable {
 
 /// 利用者が作ったもの（`studio.db`）。呼んだスレッドで読み書きするので、アプリでは1本の列から呼ぶ。
 public final class Studio: Sendable {
+    /// ウィジェットの URL を入れておく、秘密の置き場の名前。
+    public static let secretName = WidgetURLs.name
+
     public let condition: StoreCondition
     private let file: DatabaseFile
     private let database: DatabaseBox
@@ -105,9 +108,9 @@ public final class Studio: Sendable {
     /// 決まりに合わない（主のカメラが2つの）場面にする印。
     private static let unreadable = Layer.camera(Layer.Camera(id: "unreadable", frame: .full))
 
-    /// 書けなければ false で、前の保存が残っている。決まりに合うことは、呼ぶ側が確かめてある。
+    /// 決まりに合わない・書けないなら false で、前の保存が残っている。
     public func save(_ collection: SceneCollection, nowMs: Int64) -> Bool {
-        guard condition.isOpen, let sealed = urls.sealed(collection), done({ try Self.save(sealed, nowMs: nowMs, $0) }) else { return false }
+        guard condition.isOpen, (try? SceneCodec.validate(collection)) != nil, let sealed = urls.sealed(collection), done({ try Self.save(sealed, nowMs: nowMs, $0) }) else { return false }
         sceneBackup.write(sealed)
         urls.drop(except: sealed)
         return true

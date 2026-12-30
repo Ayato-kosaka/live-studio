@@ -166,12 +166,14 @@ public final class History: Sendable {
 
     // MARK: 終わったあと
 
+    /// 始めた記録を書けていなかった回では false。
     public func finish(_ id: String, _ end: SessionEnd) -> Bool {
         done { db in
-            try db.update("live_session", [
+            let found = try db.update("live_session", [
                 "state": .text(end.endedAtMs == nil ? "INTERRUPTED" : "ENDED"), "ended_at_ms": SQLValue(end.endedAtMs),
                 "recording_interrupted": SQLValue(end.recordingInterrupted),
             ], where: "session_id = ?", [.text(id)])
+            guard found == 1 else { throw DatabaseError(code: 0, message: "始めた記録が無い") }
             if let endedAtMs = end.endedAtMs {
                 try db.run("UPDATE live_session SET last_alive_at_ms = MAX(last_alive_at_ms, ?) WHERE session_id = ?", [.int(endedAtMs), .text(id)])
             }

@@ -13,6 +13,7 @@ public struct SessionBook: Sendable {
     /// 読んでいる枠の投げ銭。YouTube を読んでいなければ nil。
     public private(set) var support: SupportLedger?
     private var broadcast: BroadcastRecord?
+    private var isSignedOut = false
     private var titleInput: String?
     private var marks: [(seq: Int, mark: SessionMark)] = []
     private var nextSeq = 0
@@ -26,8 +27,12 @@ public struct SessionBook: Sendable {
         reactions = ReactionRecorder(startedAtEpochMs: start.header.startedAtEpochMs)
     }
 
+    /// ログアウトしたあとの、ログインして読んだ枠ではない。
+    public func accepts(_ broadcast: BroadcastRecord) -> Bool { !(isSignedOut && broadcast.access == .account) }
+
     /// この枠を読み始めた。`ledger` は、前に書いた分を読み戻したもの。
     public mutating func open(_ broadcast: BroadcastRecord, ledger: SupportLedger) {
+        guard accepts(broadcast) else { return }
         if support?.broadcastId != broadcast.id { reactions = ReactionRecorder(startedAtEpochMs: start.header.startedAtEpochMs) }
         self.broadcast = broadcast
         broadcastSaved = false
@@ -48,7 +53,7 @@ public struct SessionBook: Sendable {
     }
 
     public mutating func mark(_ mark: SessionMark) {
-        marks.append((nextSeq, mark))
+        marks.append((nextSeq, mark.forRecord()))
         nextSeq += 1
         if marks.count > Self.maxMarks { marks.removeFirst() }
     }
@@ -66,7 +71,13 @@ public struct SessionBook: Sendable {
 
     public mutating func alerted(_ event: ChatEvent) { support?.alerted(event) }
 
-    /// ログアウトした。この回はもう、YouTube から受け取ったものを書かない。
+    /// ログアウトした。ログインして読んだ枠なら、この回はもう、YouTube から受け取ったものを書かない。
+    public mutating func signedOut() {
+        isSignedOut = true
+        if broadcast?.access == .account { forgetYouTube() }
+    }
+
+    /// この回はもう、YouTube から受け取ったものを書かない。
     public mutating func forgetYouTube() {
         support = nil
         broadcast = nil

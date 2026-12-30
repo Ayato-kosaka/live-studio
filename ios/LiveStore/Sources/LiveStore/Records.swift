@@ -80,7 +80,10 @@ public struct Recap: Codable, Equatable, Sendable, Identifiable {
 
     /// 期限を過ぎていれば、YouTube から受け取ったものを除いた形。消すのが間に合わなくても、見せないため。
     public func shown(atEpochMs now: Int64) -> Recap {
-        guard let limit = youTubeExpiresAtMs, limit <= now else { return self }
+        youTubeExpiresAtMs.map { $0 <= now } ?? false ? withoutYouTube : self
+    }
+
+    public var withoutYouTube: Recap {
         var next = self
         next.title = ""
         next.watchUrl = nil

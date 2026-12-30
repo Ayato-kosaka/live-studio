@@ -112,6 +112,7 @@ struct RecapScreen: View {
             .page("配信のまとめ")
             .toolbar { Button { deleting = true } label: { Image(systemName: "trash") }.accessibilityLabel("このまとめを消す") }
             .task(id: recap.recordings) { files = model.recordings(recap) }
+            .task(id: recap.id) { await model.loadInsights(recap) }
             .fileMover(isPresented: $exporting, file: record) { if case .failure = $0 { model.say("書き出せませんでした") } }
             .alert("このまとめを消しますか", isPresented: $deleting) {
                 Button("消す", role: .destructive) { model.deleteRecap(recap) }

@@ -32,6 +32,8 @@ extension AppModel {
         }
         let id = next?.id
         await save { $0.thumbnailAssetId = id }
+        // 使っている印を先に外す。印のある素材は消せない。
+        await services.assets.use(services.settings.value)
         if let old, users(ofAsset: old).isEmpty { await services.assets.remove(old) }
     }
 

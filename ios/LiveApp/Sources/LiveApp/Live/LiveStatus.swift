@@ -56,6 +56,11 @@ public enum StartRequest: Equatable, Sendable {
     case new(title: String, privacy: Privacy, madeForKids: Bool)
     /// 進行中の配信枠に、この端末から続ける（F-03）。予約した枠を始めるとき（F-31）もこれ。
     case resume(broadcastId: String)
+
+    /// 利用者がこのアプリで入れた題。
+    var titleInput: String? {
+        if case .new(let title, _, _) = self { title } else { nil }
+    }
 }
 
 /// 画面が見る、配信の全部。時刻は単調時計。
@@ -73,6 +78,10 @@ public struct LiveStatus: Equatable, Sendable {
     public var viewers: Int64?
     /// 高評価の数。非公開なら nil。
     public var likes: Int64?
+    /// この枠で受け取った投げ銭の合計。落ちたあとに続けても、枠の最初からの分。
+    public var support = SupportTotals()
+    /// 端末の空きが無いなどで、配信の記録を書けなかった。
+    public var notRecorded = false
     public var sentKbps = 0
     public var camera = CameraControls()
     /// 利用者が消音にしている。通話で切れているときは `mutedByCall`。

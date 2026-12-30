@@ -34,15 +34,33 @@ final class AlertQueue: Sendable {
         arrived.send(arrived.value &+ total)
     }
 
+    /// 前の回に鳴らした、メンバーシップの贈り物。受け取った側を鳴らさないため。
+    func remember(_ events: [ChatEvent]) {
+        for case .membershipGift(let gift) in events { remember(gift.id) }
+    }
+
+    private func remember(_ giftId: String) {
+        shownGifts.withLock { shown in
+            shown.append(giftId)
+            if shown.count > Self.rememberedGifts { shown.removeFirst() }
+        }
+    }
+
     /// 取り消すまで続ける。取り消したら、待っていた分も捨てる（次の配信で鳴らさない）。
-    func run() async {
+    ///
+    /// `onTurn` は、順番が来たものを、鳴らす前に渡す。鳴らしてから残すと、その間に落ちたときに二度鳴る。
+    func run(onTurn: (ChatEvent, _ rings: Bool) async -> Void) async {
         defer {
             waiting.withLock { $0 = [] }
             now.send(nil)
         }
         for await _ in arrived.state.values() {
             while let event = waiting.withLock({ $0.isEmpty ? nil : $0.removeFirst() }) {
-                guard let target = layer(), wants(event.event, on: target) else { continue }
+                guard let target = layer(), wants(event.event, on: target) else {
+                    await onTurn(event.event, false)
+                    continue
+                }
+                await onTurn(event.event, true)
                 now.send(event)
                 guard (try? await clock.sleep(ms: target.durationMs)) != nil else { return }
                 now.send(nil)
@@ -59,10 +77,7 @@ final class AlertQueue: Sendable {
         case .gift: return true
         case .newMember, .memberMilestone: return layer.showMembers
         case .membershipGift(let e):
-            shownGifts.withLock { shown in
-                shown.append(e.id)
-                if shown.count > Self.rememberedGifts { shown.removeFirst() }
-            }
+            remember(e.id)
             return layer.showMembers
         // 贈った側の通知が出ていれば、受け取った側（人数ぶん届く）は鳴らさない。
         case .membershipGiftReceived(let e):

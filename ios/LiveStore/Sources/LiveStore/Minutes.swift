@@ -48,6 +48,7 @@ public struct MinuteRecorder: Sendable {
     public init() {}
 
     public mutating func add(_ sample: MetricSample) {
+        let sample = sample.forRecord()
         let index = max(sample.atMs, 0) / Self.minuteMs
         if let now, now.index != index { finish() }
         var minute = now ?? SessionMinute(index: index)

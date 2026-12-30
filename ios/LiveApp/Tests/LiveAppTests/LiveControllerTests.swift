@@ -23,8 +23,8 @@ struct LiveControllerTests {
         #expect(!app.host.running.value)
         #expect(app.engine.state.value == .idle)
         #expect(app.engine.told.withLock { $0.sinks.isEmpty })
-        let recap = try #require(app.recaps.recaps.value.first)
-        #expect(app.recaps.recaps.value.count == 1)
+        let recap = try #require(app.history.recaps.value.first)
+        #expect(app.history.recaps.value.count == 1)
         #expect(app.status.finishedRecapId == recap.id)
         #expect(recap.summary.averageKbps == 6_100)
         #expect(try app.ask { await $0.interrupted() } == nil)
@@ -55,7 +55,7 @@ struct LiveControllerTests {
         app.liveWithKey()
         #expect(app.status.startFailure == .rejected)
         #expect(app.engine.told.withLock { $0.sinks.isEmpty })
-        #expect(app.recaps.recaps.value.isEmpty)
+        #expect(app.history.recaps.value.isEmpty)
         #expect(app.parts.fakeLogs.all.isEmpty)
         #expect(try app.ask { await $0.interrupted() } == nil)
     }
@@ -201,7 +201,7 @@ struct LiveControllerTests {
         app.tell { await $0.end(completeBroadcast: true) }
         #expect(app.status.stage == .preparing)
         #expect(!app.host.running.value)
-        #expect(app.recaps.recaps.value.count == 1)
+        #expect(app.history.recaps.value.count == 1)
     }
 
     @Test func cancellingTheStartLeavesNothingRunning() {
@@ -262,7 +262,7 @@ struct LiveControllerTests {
         #expect(app.status.stage == .preparing)
         #expect(app.engine.state.value == .idle)
         #expect(publisher.told.withLock { $0.starts } == 1)
-        #expect(app.recaps.recaps.value.count == 1)
+        #expect(app.history.recaps.value.count == 1)
     }
 
     @Test func stoppingOnThisPhoneKeepsTheBroadcastForAnother() {
@@ -270,8 +270,8 @@ struct LiveControllerTests {
         app.liveWithAccount()
         app.tell { await $0.end(completeBroadcast: false) }
         #expect(app.api.broadcasts.map(\.status) == [.live])
-        #expect(app.recaps.recaps.value.count == 1)
-        #expect(app.recaps.recaps.value.first?.leftOpenBroadcastId == nil)
+        #expect(app.history.recaps.value.count == 1)
+        #expect(app.history.recaps.value.first?.leftOpenBroadcastId == nil)
     }
 
     @Test func continuesABroadcastWithItsOwnStream() {
@@ -300,11 +300,11 @@ struct LiveControllerTests {
         app.liveWithAccount()
         app.api.state.withLock { $0.nextError = .forbidden }
         app.tell { await $0.end(completeBroadcast: true) }
-        let recap = try #require(app.recaps.recaps.value.first)
+        let recap = try #require(app.history.recaps.value.first)
         #expect(recap.leftOpenBroadcastId == "broadcast-1")
         #expect(try app.ask { await $0.completeLeftOpen(recap) })
         #expect(app.api.broadcasts.map(\.status) == [.complete])
-        #expect(app.recaps.recaps.value.first?.leftOpenBroadcastId == nil)
+        #expect(app.history.recaps.value.first?.leftOpenBroadcastId == nil)
     }
 
     @Test func mutesDuringACallAndRestoresAfterwards() {
@@ -355,7 +355,7 @@ struct LiveControllerTests {
         #expect(app.status.stage == .live)
         #expect(app.status.publish.isLive)
         app.tell { await $0.end(completeBroadcast: true) }
-        #expect(app.recaps.recaps.value.first?.recordingInterrupted == true)
+        #expect(app.history.recaps.value.first?.recordingInterrupted == true)
     }
 
     @Test func keepsTheNamesOfTheRecordingsInTheRecap() {
@@ -364,8 +364,8 @@ struct LiveControllerTests {
         app.liveWithKey()
         app.time.advance(ms: 3_000)
         app.tell { await $0.end(completeBroadcast: true) }
-        #expect(app.recaps.recaps.value.first?.recordings == ["recording-1.mp4"])
-        #expect(app.recaps.recaps.value.first?.recordingInterrupted == false)
+        #expect(app.history.recaps.value.first?.recordings == ["recording-1.mp4"])
+        #expect(app.history.recaps.value.first?.recordingInterrupted == false)
     }
 
     @Test func switchedOffFeaturesDisappearFromTheVideo() {
@@ -402,7 +402,7 @@ struct LiveControllerTests {
         first.liveWithAccount()
         first.chat.receive(text(first, "a", "こんにちは"))
         first.time.advance(ms: 61_000)
-        // 終える処理を通らずにアプリが消えた。同じ置き場所で、もう一度立ち上げる。
+        first.crash()
         let second = TestApp(signIn: true, time: first.time, directory: first.directory, logs: first.parts.fakeLogs)
         try FileManager.default.createDirectory(at: second.recordingDirectory, withIntermediateDirectories: true)
         for name in ["recording-1.mp4", "recording-2.mp4.part"] {
@@ -415,11 +415,13 @@ struct LiveControllerTests {
         let interrupted = try #require(try second.ask { await $0.interrupted() })
         #expect(interrupted.broadcastId == "broadcast-1")
         #expect(interrupted.title == "朝の散歩")
-        #expect(interrupted.insights?.chat.map(\.value) == [1], "落ちる前までの移り変わり")
         second.tell { await $0.keepInterrupted(interrupted) }
         #expect(try second.ask { await $0.interrupted() } == nil)
-        let recap = try #require(second.recaps.recaps.value.first)
+        let recap = try #require(second.history.recaps.value.first)
         #expect(recap.title == "朝の散歩")
+        let store = second.history
+        try second.time.run { await store.loadInsights(recap.id) }
+        #expect(store.recaps.value.first?.insights?.chat.map(\.value) == [1], "落ちる前までの移り変わり")
         // 書きかけは再生できないので、見せない。
         #expect(recap.recordings == ["recording-1.mp4"])
     }
@@ -680,25 +682,6 @@ struct LiveControllerTests {
         #expect(marked(.featureOff) == ["MANUAL_CAMERA"])
         #expect(marked(.error).filter { !$0.hasPrefix("remote:") } == ["MICROPHONE"])
         #expect(marked(.error).count == 2)
-    }
-
-    @Test func whatYouTubeGaveIsForgottenWithTheAccountAndAfterAMonth() throws {
-        let app = TestApp(signIn: true)
-        app.liveWithAccount()
-        app.chat.receive(text(app, "a", "こんにちは"))
-        app.time.advance(ms: 61_000)
-        app.tell { await $0.forgetYouTube() }
-        let started = try #require(app.parts.fakeLogs.all.first).header.startedAtEpochMs
-        #expect(app.parts.fakeLogs.forgottenBefore.withLock { $0 } == started, "書いている途中の回には触らない")
-        app.tell { await $0.end(completeBroadcast: true) }
-        app.tell { await $0.forgetOldYouTube() }
-        let kept = try #require(app.recaps.recaps.value.first)
-        #expect(kept.insights != nil && kept.title == "朝の散歩" && kept.watchUrl != nil)
-        #expect(app.parts.fakeLogs.forgottenBefore.withLock { $0 } == app.time.epochMs() - 30 * 24 * 60 * 60_000)
-        app.tell { await $0.forgetYouTube() }
-        let left = try #require(app.recaps.recaps.value.first)
-        #expect(left.insights == nil && left.title.isEmpty && left.watchUrl == nil && left.summary.chatReceived == 0)
-        #expect(left.summary.averageKbps == kept.summary.averageKbps)
     }
 
     @Test func remoteSettingsDoNotChangeWhileLive() {
