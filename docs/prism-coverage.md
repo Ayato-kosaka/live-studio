@@ -3,7 +3,7 @@
 公開版までに対応すると決めた63機能（オーナー 2026-12-30）を、1件ずつ Android のコードでたどった結果。
 2026-12-30 の状態。機能を足したら、同じ変更でその行を直す。
 
-**ある 50・一部 10・無い 3（計63）。** iPhone は、画面とアプリ本体（`ios/App`）を書いたが、Mac が無く未コンパイル。「iPhone」の列は、作れるかどうか（実装の場所と確かめた段は `traceability.md` の iPhone の節）。
+**ある 57・一部 6・無い 0（計63）。** iPhone は、画面とアプリ本体（`ios/App`）を書いたが、Mac が無く未コンパイル。「iPhone」の列は、作れるかどうか（実装の場所と確かめた段は `traceability.md` の iPhone の節）。
 
 - **ある** — 画面から使えて、本物の処理につながっている。端末や本物の YouTube で動いたという意味ではない（確かめた段は `traceability.md`）
 - **一部** — 使えるが、PRISM にある働きの一部が無い
@@ -58,17 +58,17 @@
 | PF-011 | 縦・横の配信 | ある | `ui/PrepareScreen` | — | 可能 | — |
 | PF-012 | 全画面／全体表示の切替 | ある | `ui/CameraPanel`（全体・画面いっぱい）→ `ui/Stage`。配信に出る範囲は変わらない | — | 可能 | — |
 | PF-013 | YouTubeへのログインと枠の自動作成 | ある | `auth/GoogleAuthSession`・core `YouTubeLiveApi`（OAuth クライアントの登録が要る） | —（登録者50人未満は API で枠を作れない。配信キーで配信する） | 可能 | — |
-| PF-014 | 予約配信の選択と作成 | 無い | core に予約の一覧と開始時刻の口だけ | 予約の作成・選択・開始 | 可能 | service F-31 |
-| PF-015 | 配信前にリンクを共有 | 無い | — | 始める前に視聴 URL を共有する | 可能 | service F-31 |
+| PF-014 | 予約配信の選択と作成 | ある | `ui/BroadcastSetupScreen`（予約の作成・一覧・開始・取り消し） | — | 可能 | — |
+| PF-015 | 配信前にリンクを共有 | ある | `ui/BroadcastSetupScreen`（予約の URL を送る） | — | 可能 | — |
 | PF-016 | 配信中のリンク共有・題の編集 | ある | `ui/Panels` | — | 可能 | — |
-| PF-017 | 直前の題の再利用 | 一部 | `store/AppSettings`（題と公開範囲を引き継ぐ） | 説明・カテゴリ・サムネイル・遅延・DVR の設定と引き継ぎ | 可能 | service F-31 |
+| PF-017 | 直前の題の再利用 | ある | `store/AppSettings`・`ui/BroadcastSetupScreen`（題・説明・公開範囲・カテゴリ・サムネイル・遅延・DVR を引き継ぐ） | — | 可能 | — |
 | PF-018 | 続きから配信 | ある | `live/LiveController`（続きから） | — | 可能 | — |
 | PF-019 | 追加の遅延 | ある | `ui/SettingsScreen`（30・60秒）→ `live/StreamDelay` → stream `DelayedPublisher` | — | 可能 | — |
-| PF-020 | 広告収益化の操作 | 無い | — | 配信中の広告の挿入と自動の間隔（収益化しているチャンネルだけ）[YT広告] | 可能 | service F-32 |
-| PF-021 | ブランドアカウントの利用 | 一部 | Google の同意の画面でチャンネルを選ぶ | 選んだチャンネルの名前を出し、切り替えられるようにする（要実機） | 可能 | service F-34 |
-| PF-022 | コメント投稿者のブロック | ある | `ui/CommentsScreen`・`live/Moderation` | 管理者の任命と、チャンネル側のブロックは Studio を開く（追放と時間制限は済み） | 可能 | service F-33 |
-| PF-023 | YouTube Giftsの通知 | 一部 | `ui/CommentsScreen`（字で一覧に出る） | ギフトの絵・まとめ買いの数、通知の見せ方 | 可能 | service F-33 |
-| PF-024 | 配信者用のコメント一覧 | ある | `ui/LiveScreen`・`ui/CommentsScreen`（端末が直接読む） | 高評価の数 | 可能 | service F-34 |
+| PF-020 | 広告収益化の操作 | ある | `ui/StudioPanels`（いま入れる・自動の間隔。収益化しているチャンネルだけ）[YT広告] | — | 可能 | — |
+| PF-021 | ブランドアカウントの利用 | ある | `ui/Panels`（チャンネルの名前と切替）・`auth/GoogleAuthSession` | 同意の画面でブランドアカウントを選べるかは要実機 | 可能 | — |
+| PF-022 | コメント投稿者のブロック | ある | `ui/CommentsScreen`・`ui/StudioPanels`・`live/Moderation`（追放・決めた長さの制限・管理者の任命。チャンネル側のブロックは Studio を開く） | — | 可能 | — |
+| PF-023 | YouTube Giftsの通知 | ある | `ui/CommentsScreen`・`ui/StudioPanels`（絵・名前・まとめ買いの数） | — | 可能 | — |
+| PF-024 | 配信者用のコメント一覧 | ある | `ui/LiveScreen`・`ui/CommentsScreen`（端末が直接読む。視聴者数と高評価の数も） | — | 可能 | — |
 | PF-025 | チャットウィジェット | ある | `ui/SceneEditorScreen`（流れるコメント）→ media `overlay/` | — | 可能 | — |
 | PF-026 | コメントの画面固定 | ある | `ui/CommentsScreen` → `Layer.PinnedComment` | — | 可能 | — |
 | PF-027 | コメントの自動消去 | ある | `ui/LayerSections`（固定・重ねたコメントを消すまでの長さ）→ media `overlay/OverlayPlanner` | — | 可能 | — |
@@ -102,11 +102,11 @@
 | PF-064 | 配信の自動保存 | ある | media `record/` | — | 可能 | — |
 | PF-066 | スマホの画面配信 | ある | media `input/screen/`・app `input/ScreenShare`・`ui/InputScreens` | — | 可能（配信用の拡張 [A9]） | input F-20 |
 | PF-067 | 画面配信の補助 | 一部 | 端末の音 [N1] は media `ScreenFeed`、待機の画面は app `input/ScreenShare`、浮く操作部品は app `input/FloatingControls` | 通話中のマイクは確認待ち | 端末の音・待機の画面は可能 [A10]。他アプリの上に浮く部品は公式の口が無い（ロック画面の表示 [A11] で代える）。通話中のマイクは不可 [A12] | input F-20 |
-| PF-071 | 配信の分析レポート | 一部 | `ui/RecapScreen`（時間・途切れ・最大視聴・コメント数・画質・熱） | 投げ銭の合計・視聴者数の推移・盛り上がった時刻。文字起こしと AI の要約は F-18 と一緒に決める | 可能 | service F-34 |
+| PF-071 | 配信の分析レポート | 一部 | `ui/RecapScreen`・`ui/InsightsSection`（視聴者数の移り変わり・盛り上がった時刻・投げ銭の通貨ごとの合計・高評価・時間・途切れ・画質・熱） | 文字起こしと AI の要約は F-18 と一緒に決める | 可能 | — |
 | PF-072 | 配信中の自動字幕 | ある | app `input/Captions`・`input/AndroidSpeech` [N3]・media `MicTap` | — | 可能（端末内の認識 [A13]。iOS 26 からは新しい口 [A14]） | input F-21 |
 | PF-075 | リモコン | ある | core `companion/`（つなぎ方は `companion-protocol.md`）・app `input/CompanionDesk`・`CompanionRemote`・`ui/CompanionScreens` | — | 可能 | — |
 | PF-078 | RTMPの手入力 | 一部 | `ui/PrepareScreen`（配信キー） | 任意の送り先は作らない（OW-002。YouTube 専用） | 可能（同じ範囲） | 対象外 |
-| PF-079 | アカウントと履歴 | 一部 | `auth/GoogleAuthSession`・`ui/RecapScreen`（直近30件） | アカウントの切替・履歴の一覧。アプリ独自の会員登録は作らない | 可能 | service F-34 |
+| PF-079 | アカウントと履歴 | ある | `ui/Panels`（切替）・`ui/RecapScreen`（この端末の30件と、チャンネルの過去の配信） | アプリ独自の会員登録は作らない | 可能 | — |
 | PF-080 | 更新のお知らせ | ある | `remote/RemoteConfigRepository`（配る URL が未定） | — | 可能 | — |
 
 ## 出所

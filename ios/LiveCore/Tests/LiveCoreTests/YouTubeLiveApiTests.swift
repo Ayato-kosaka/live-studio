@@ -17,7 +17,7 @@ struct YouTubeLiveApiTests {
         init(_ replies: [FakeHTTP.Reply]) {
             http = FakeHTTP(replies)
             ledger = FakeQuotaLedger(time: time)
-            api = YouTubeLiveApi(transport: http, session: auth, quota: ledger, clock: time)
+            api = YouTubeLiveApi(transport: http, session: auth, quota: ledger, clock: time, origin: YouTubeOrigin.api)
         }
 
         func run<Value: Sendable>(_ body: @escaping @Sendable (YouTubeLiveApi) async throws -> Value) throws -> Value {
@@ -267,7 +267,7 @@ struct YouTubeLiveApiTests {
         let http = FakeHTTP(#"{"items":[{"snippet":{"title":"題"},"liveStreamingDetails":{"activeLiveChatId":"chat"}}]}"#, #"{"items":[]}"#)
         let lookup = PublicLiveLookup(
             transport: http, key: .key(Secret("k"), headers: ["X-Ios-Bundle-Identifier": "a.b"]),
-            quota: FakeQuotaLedger(time: time), clock: time
+            quota: FakeQuotaLedger(time: time), clock: time, origin: YouTubeOrigin.api
         )
         let found = try time.run { try await lookup.find("https://youtu.be/abcdefghijk?t=1") }
         #expect(found == PublicLive(videoId: "abcdefghijk", title: "題", liveChatId: "chat"))

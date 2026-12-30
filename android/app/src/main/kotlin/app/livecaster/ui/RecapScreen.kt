@@ -135,7 +135,7 @@ fun RecapScreen(model: AppViewModel, id: String) {
     if (deleting) {
         ConfirmDialog(
             "このまとめを消しますか",
-            body = if (files.isEmpty()) null else "このアプリに残っている録画も消えます。ギャラリーに保存した分は残ります。",
+            body = if (files.isEmpty()) "YouTube の配信は消えません。" else "このアプリに残っている録画も消えます。ギャラリーに保存した分と、YouTube の配信は残ります。",
             confirm = "消す",
             onConfirm = { model.deleteRecap(recap) },
             onDismiss = { deleting = false },

@@ -75,12 +75,12 @@ class RecapStore(directory: File, io: CoroutineDispatcher = Dispatchers.IO, priv
         items.value = kept
     }
 
-    /** YouTube から受け取った数を、全部の回から消す。ログアウトして、許可を取り消したとき。 */
+    /** YouTube から受け取ったもの（題・URL・数）を、全部の回から消す。ログアウトして、許可を取り消したとき。 */
     suspend fun forgetYouTube() {
         items.value = file.update { current -> RecapFile(current?.recaps.orEmpty().map { it.withoutYouTube() }) }.recaps
     }
 
-    private fun Recap.withoutYouTube() = copy(insights = null, summary = summary.copy(peakViewers = null, chatReceived = 0))
+    private fun Recap.withoutYouTube() = copy(title = "", watchUrl = null, insights = null, summary = summary.copy(peakViewers = null, chatReceived = 0))
 
     /** 足して、押し出された古い記録を返す（計測のファイルも消せるように）。 */
     suspend fun add(recap: Recap): List<Recap> {
@@ -100,7 +100,7 @@ class RecapStore(directory: File, io: CoroutineDispatcher = Dispatchers.IO, priv
     companion object {
         private const val MAX = 30
 
-        /** YouTube API の決まりで、受け取った数を許可の確かめ直しなしに持っていてよい長さ。 */
+        /** YouTube API の決まりで、受け取ったものを許可の確かめ直しなしに持っていてよい長さ。 */
         const val KEEP_YOUTUBE_MS = 30 * 24 * 60 * 60_000L
     }
 }

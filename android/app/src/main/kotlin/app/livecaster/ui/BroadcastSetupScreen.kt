@@ -50,8 +50,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -311,7 +311,7 @@ private fun PickDate(at: Long, zone: ZoneId, onPick: (Long) -> Unit, onClose: ()
     val state = rememberDatePickerState(
         initialSelectedDateMillis = now.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
         // 横向きでは暦が縦に収まらないので、数字で入れてもらう。
-        initialDisplayMode = if (LocalConfiguration.current.screenHeightDp < 480) DisplayMode.Input else DisplayMode.Picker,
+        initialDisplayMode = if (LocalWindowInfo.current.containerDpSize.height < 480.dp) DisplayMode.Input else DisplayMode.Picker,
     )
     DatePickerDialog(
         onDismissRequest = onClose,

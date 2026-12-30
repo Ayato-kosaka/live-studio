@@ -34,9 +34,12 @@ public struct ChatDayRun: Sendable {
     }
 
     private let hours: Int
+    private let minutesPerHour: Int
 
-    public init(hours: Int = 24) {
+    /// `minutesPerHour` を減らすと、毎回の試験で走らせる短い版になる。
+    public init(hours: Int = 24, minutesPerHour: Int = 60) {
         self.hours = hours
+        self.minutesPerHour = minutesPerHour
     }
 
     public func run(onHour: (Hour) -> Void = { _ in }) -> Result {
@@ -64,7 +67,7 @@ public struct ChatDayRun: Sendable {
         var measured: [Hour] = []
         var largest = 0
         for hour in 1...hours {
-            for _ in 0..<60 {
+            for _ in 0..<minutesPerHour {
                 time.advance(ms: 60_000)
                 largest = max(largest, hub.display.value.events.count)
             }

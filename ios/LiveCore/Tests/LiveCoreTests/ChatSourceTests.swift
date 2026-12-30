@@ -22,7 +22,7 @@ struct ChatSourceTests {
 
         init(_ kind: ChatSourceKind, _ replies: [FakeHTTP.Reply]) {
             http = FakeHTTP(replies)
-            source = YouTubeChatSource(kind: kind, transport: http, credential: .user(auth), clock: time)
+            source = YouTubeChatSource(kind: kind, transport: http, credential: .user(auth), clock: time, origin: YouTubeOrigin.api)
         }
 
         /// 届いた束と、最後の失敗。

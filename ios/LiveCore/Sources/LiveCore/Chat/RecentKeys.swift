@@ -28,7 +28,9 @@ struct RecentKeys {
         }
         // 使い終わった分と無効な分が溜まったら、まとめて詰める。
         if order.count > 2 * capacity + 1_024 {
-            order = order[head...].filter { latest[$0.key] == $0.turn }
+            // 作り直すと、確保の大きさが毎回変わってメモリが揺れるので、その場で詰める。
+            order.removeSubrange(..<head)
+            order.removeAll { [latest] in latest[$0.key] != $0.turn }
             head = 0
         }
         return isNew

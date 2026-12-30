@@ -44,11 +44,11 @@
 | F-28 カメラの手動設定 | PRISM の63機能 | `ui/CameraPanel`・`ui/Stage`・`ui/Panels` → `live/LiveController`・`live/StageScene` → media `camera/` | media `CameraCatalogTest`・`CameraChoicesTest`・`GeometryTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（ピント・ISO・シャッター・色合いの効き） |
 | F-29 音 | PRISM の63機能 | `ui/SoundPanel` → `live/LiveController` → media `audio/`（`Mixing`・`MicDevices`・`NoiseReducer`・`Players`） | media `AudioTest`・`NoiseReducerTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（USB・Bluetooth のマイクの切り替わり・雑音を減らした声の聞こえ方） |
 | F-30 遅延 | PRISM の63機能 | `ui/SettingsScreen`・`ui/LiveScreen`（終え方）→ `live/LiveController`・`live/StreamDelay` → stream `DelayedPublisher`・`DelayLine` | stream `DelayedPublisherTest`・`RtmpDeliveryTest`（本物の受信サーバーで、切れた後も続きが届く）、app `StageControlsTest`・`ScreensTest` | 実機待ち（本物の YouTube での30秒・60秒と、メモリの量） |
-| F-31 予約と枠の設定 | PRISM の63機能 | core `YouTubeLiveApi`（予約の一覧と開始時刻） | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
-| F-32 広告 | PRISM の63機能 | — | — | 未実装（担当 service） |
-| F-33 管理者・制限・ギフト | PRISM の63機能 | core `YouTubeLiveApi`（追放・時間制限） | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
-| F-34 分析・アカウント・履歴 | PRISM の63機能 | `ui/RecapScreen`（仕様 F-14 の分） | — | 未実装（担当 service） |
-| F-35 ログインなしのコメント | PRISM の63機能 | core `PublicLiveLookup` | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
+| F-31 予約と枠の設定 | PRISM の63機能 | `ui/Panels`・`ui/BroadcastSetupScreen` → `ui/StudioModel`・`live/BroadcastSetups`・`live/LiveController`（配信中の知らせ）→ core `YouTubeLiveApi`・`YouTubeStudioApi`、`store/ThumbnailStore` | fakeyt `YouTubeLiveApiTest`・`YouTubeStudioApiTest`、app `StudioFlowTest`・`YouTubeWiringTest`・`ScreensTest` | 実機待ち（本物の API・サムネイルの権限・写真と日時を選ぶ画面） |
+| F-32 広告 | PRISM の63機能 | `ui/StudioPanels`（「ほか」の板）→ `ui/StudioModel` → core `YouTubeStudioApi` | fakeyt `YouTubeStudioApiTest`、app `StudioFlowTest`・`ScreensTest`（収益化していないと出ない） | 実機待ち（収益化しているチャンネルでの配信） |
+| F-33 管理者・制限・ギフト | PRISM の63機能 | `ui/CommentsScreen`・`ui/StudioPanels`（止める長さ・任命・管理の画面・Studio を開く）→ `live/Moderation`・`ui/StudioModel` → core `YouTubeLiveApi`・`YouTubeStudioApi` | core `ChatApiCodecTest`、fakeyt `YouTubeStudioApiTest`、app `StudioFlowTest`・`ModerationTest`・`ScreensTest` | 実機待ち（本物のギフトの絵と個数・Studio のリンク先） |
+| F-34 分析・アカウント・履歴 | PRISM の63機能 | `ui/RecapScreen`・`ui/InsightsSection`・`ui/Panels`（切替）・`ui/LiveScreen`（高評価）→ `live/LiveController`（1分ごと）・`auth/GoogleAuthSession` → core `InsightsRecorder`・`YouTubeStudioApi`、`store/RecapStore` | core `SessionInsightsTest`、app `StudioFlowTest`・`SettingsAndRecordsTest`・`YouTubeWiringTest`・`ScreensTest` | 実機待ち（アカウントの切替・ブランドアカウント） |
+| F-35 ログインなしのコメント | PRISM の63機能 | `ui/LiveScreen`・`ui/StudioPanels` → `live/LiveController`・`live/PublicChat` → core `PublicLiveLookup`・`DefaultChatHub` | fakeyt `YouTubeLiveApiTest`、app `StudioFlowTest`・`YouTubeWiringTest`（キーだけの版）・`ScreensTest` | 実機待ち（API キーがまだ無い。無い版では項目を出さない） |
 | F-36 素材の一覧 | PRISM の63機能 | `ui/LibraryScreen` → `ui/AppViewModel` → `store/AssetStore`・`scene/SceneEdits` | app `AssetStoreTest`・`SceneEditsTest`・`ScreensTest` | 実機待ち（写真・ファイルの選択画面からの取り込み） |
 
 「未実装」の行の「場所」は、先に置いた型と口。画面からは、まだ使えない。PRISM の番号ごとの状態は `prism-coverage.md`。
@@ -86,7 +86,8 @@
 
 ## 画面から届かないと分かっていること
 
-- 配信キーだけの配信では、コメントを読まない。core には公開の配信のコメントを読む口（`PublicLiveLookup`）がある。API キーをビルドの設定で渡すと決めたので、F-35 でつなぐ
+- 配信キーだけの配信では、公開の配信の URL を入れたときだけコメントを読む（F-35）。限定公開・非公開の配信は、ログインが要る
+- 低速モード・メンバー限定・チャンネル側のブロックは、API に口が無い。「コメントの管理」から YouTube Studio を開く
 - 投げ銭の通知に「この段より上だけ」を選ぶ欄が無い（判定は `AlertQueue` にある）。仕様は求めていない
 
 # 機能と、実装・試験の対応（iPhone の画面とアプリ本体）

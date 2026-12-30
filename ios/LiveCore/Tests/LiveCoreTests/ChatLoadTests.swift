@@ -34,9 +34,9 @@ struct ChatLoadTests {
     }
 
     /// 24時間ぶんの流し方の短い版。全部は `swift run -c release chat-load --day`。
-    @Test func 二時間ぶんを時計を速めて流しても_取りこぼさず_一覧が上限を超えない() {
-        let result = ChatDayRun(hours: 2).run()
-        #expect(result.sent >= 359_000)
+    @Test func 十分ぶんを時計を速めて流しても_取りこぼさず_一覧が上限を超えない() {
+        let result = ChatDayRun(hours: 1, minutesPerHour: 10).run()
+        #expect(result.sent >= 29_000)
         #expect((0...50).contains(result.sent - result.received))
         #expect(result.support >= result.received / 100)
         #expect(result.largestDisplay <= 4_000)

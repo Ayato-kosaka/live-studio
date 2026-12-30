@@ -78,7 +78,9 @@ class SettingsAndRecordsTest {
         assertNull(old.summary.peakViewers)
         assertEquals(0, old.summary.chatReceived)
         assertEquals(6_000, old.summary.averageKbps)
-        assertEquals("朝の散歩", old.title)
+        assertEquals("", old.title)
+        assertNull(old.watchUrl)
+        assertEquals("朝の散歩", new.title)
         assertNotNull(new.insights)
 
         store.forgetYouTube()

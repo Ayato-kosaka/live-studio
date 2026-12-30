@@ -15,7 +15,7 @@ struct YouTubeStudioApiTests {
         init(_ replies: FakeHTTP.Reply...) {
             http = FakeHTTP(replies)
             ledger = FakeQuotaLedger(time: time)
-            api = YouTubeStudioApi(transport: http, session: FakeAuth(), quota: ledger, clock: time)
+            api = YouTubeStudioApi(transport: http, session: FakeAuth(), quota: ledger, clock: time, origin: YouTubeOrigin.api)
         }
 
         func run<Value: Sendable>(_ body: @escaping @Sendable (YouTubeStudioApi) async throws -> Value) throws -> Value {

@@ -27,7 +27,7 @@ public struct PublicLiveLookup: Sendable {
         key: ApiCredential,
         quota: any QuotaLedger,
         clock: any LiveClock,
-        origin: String = YouTubeOrigin.api
+        origin: String
     ) {
         http = YouTubeHTTP(transport: transport, credential: key, quota: quota, origin: origin, clock: clock)
     }
