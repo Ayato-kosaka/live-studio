@@ -47,8 +47,9 @@ struct ProfileTests {
     }
 
     /// 履歴のどの1回をどんな値に置き換えても、既定値へ寄せた分より大きくは動かない。
-    @Test func 普通の履歴に異常な1回が混ざっても_大きく振れない() throws {
+    @Test func 普通の履歴に異常な1回が混ざっても_大きく振れない() async throws {
         for seed in 0..<500 {
+            await Task.yield()
             var r = SeededRandom(seed)
             let usual = Int.random(in: 1_500..<6_000, using: &r)
             let normal = (0..<Int.random(in: 5..<12, using: &r)).map { n in
@@ -72,8 +73,9 @@ struct ProfileTests {
     }
 
     /// どんな履歴でも、利用者の設定を超えず、設定の型の決まりを破らない。
-    @Test func でたらめな履歴でも_利用者の設定の内に収まる() throws {
+    @Test func でたらめな履歴でも_利用者の設定の内に収まる() async throws {
         for seed in 0..<1_000 {
+            await Task.yield()
             var r = SeededRandom(seed)
             let profile = StreamProfile(outcomes: try (0..<Int.random(in: 0..<20, using: &r)).map { _ in try randomOutcome(&r) })
             let user = try randomTarget(&r)

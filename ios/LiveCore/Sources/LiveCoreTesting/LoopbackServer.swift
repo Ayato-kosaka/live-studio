@@ -151,18 +151,18 @@ package final class LoopbackServer: Sendable {
 }
 
 #if canImport(Glibc)
-private let streamSocket = Int32(SOCK_STREAM.rawValue)
+let streamSocket = Int32(SOCK_STREAM.rawValue)
 /// 切れた相手に送っても、プロセスを落とす合図（SIGPIPE）を出さない。
-private let noSignal = Int32(MSG_NOSIGNAL)
+let noSignal = Int32(MSG_NOSIGNAL)
 private let peekWithoutWaiting = Int32(MSG_PEEK | MSG_DONTWAIT)
 #else
-private let streamSocket = SOCK_STREAM
-private let noSignal: Int32 = 0
+let streamSocket = SOCK_STREAM
+let noSignal: Int32 = 0
 private let peekWithoutWaiting = MSG_PEEK | MSG_DONTWAIT
 #endif
 
 #if canImport(Glibc)
-private let platformSend = Glibc.send
+let platformSend = Glibc.send
 #else
-private let platformSend = Darwin.send
+let platformSend = Darwin.send
 #endif

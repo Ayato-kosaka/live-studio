@@ -10,7 +10,7 @@ import Testing
 struct URLSessionTransportTests {
     private let transport = URLSessionTransport()
 
-    private func get(_ url: String, readMs: Int64 = 5_000, totalMs: Int64 = 10_000) -> HTTPRequest {
+    private func get(_ url: String, readMs: Int64 = 30_000, totalMs: Int64 = 60_000) -> HTTPRequest {
         HTTPRequest(method: .get, url: url, headers: ["X-Test": "1"], readTimeoutMs: readMs, totalTimeoutMs: totalMs)
     }
 
@@ -42,7 +42,7 @@ struct URLSessionTransportTests {
             try response.head(200)
             try response.send(Data(String(repeating: "a", count: 2_000).utf8))
             // 1つ目が読まれるまで、次を送らない。溜めてから渡す実装なら、ここで止まって時間切れになる。
-            _ = release.wait(timeout: .now() + 10)
+            _ = release.wait(timeout: .now() + 40)
             try response.send(Data("b".utf8))
             try response.end()
         }

@@ -41,6 +41,12 @@ struct ContractTests {
         #expect((try? EffectSettings(warmth: -0.1))?.isNeutral == false)
         #expect(throws: ContractError.self) { try EffectSettings(smoothing: 1.1) }
         #expect(throws: ContractError.self) { try EncodedFrame(kind: .audio, data: Data([1]), ptsUs: 0, isKeyFrame: false) }
+        func format(_ codec: VideoCodec, _ vps: Data?) throws -> VideoFormat {
+            try VideoFormat(width: 2, height: 2, fps: 30, bitrateKbps: 1, sps: Data([1, 2, 3, 4]), pps: Data([1]), codec: codec, vps: vps)
+        }
+        #expect(throws: ContractError.self) { try format(.hevc, nil) }
+        #expect(throws: ContractError.self) { try format(.h264, Data([1])) }
+        #expect((try? format(.hevc, Data([1])))?.description == "HEVC 2x2@30 1kbps")
     }
 
     @Test func 計測の1行は_取れない値を0と書かない() throws {

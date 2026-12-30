@@ -156,12 +156,13 @@ struct MetricsTests {
     }
 
     /// 届いた設定のせいで配信を始められない、を起こさない。
-    @Test func 途中で壊れた設定でも_おかしな値を返さない() {
+    @Test func 途中で壊れた設定でも_おかしな値を返さない() async {
         let whole = Array(
             #"{"version":1,"revision":"r","disable":[{"feature":"BGM","maxAppVersion":"1.4"}],"#
                 + #""thermal":{"warmBatteryC":38.5,"hotBatteryC":41,"hysteresisHeadroom":0.1},"widgetFps":10}"#
         )
         for seed in 0..<5_000 {
+            if seed % 100 == 0 { await Task.yield() }
             var r = SeededRandom(seed)
             var chars = whole
             for _ in 0..<Int.random(in: 1..<6, using: &r) { chars[Int.random(in: 0..<chars.count, using: &r)] = r.pick(Array("{}[]\",:09.-eE nul")) }

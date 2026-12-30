@@ -38,8 +38,8 @@ struct ControlTests {
 
     // ---- 性質の試験。どんな入力でも守ること ----
 
-    @Test func どんな入力でも_下限を下回らず_選んだ画質を超えない() throws {
-        try forRandomRuns { config, inputs in
+    @Test func どんな入力でも_下限を下回らず_選んだ画質を超えない() async throws {
+        try await forRandomRuns { config, inputs in
             var controller = DefaultQualityController(config: config)
             return inputs.allSatisfy { input in
                 let s = controller.accept(input)
@@ -52,8 +52,8 @@ struct ControlTests {
         }
     }
 
-    @Test func criticalが続いても_配信できる画質を返し続ける() throws {
-        try forRandomRuns { config, inputs in
+    @Test func criticalが続いても_配信できる画質を返し続ける() async throws {
+        try await forRandomRuns { config, inputs in
             var controller = DefaultQualityController(config: config)
             inputs.forEach { controller.accept($0) }
             let last = inputs.last?.atMs ?? 0
@@ -66,9 +66,9 @@ struct ControlTests {
     }
 
     /// 熱だけ・回線だけの入力で見る。両方を混ぜると、片方の回復が、もう片方の悪化の直後に当たることがあり、それは正しい。
-    @Test func 悪い入力から60秒たたずに上がらない_熱() throws {
+    @Test func 悪い入力から60秒たたずに上がらない_熱() async throws {
         var raises = 0
-        try forRandomRuns { config, inputs in
+        try await forRandomRuns { config, inputs in
             var controller = DefaultQualityController(config: config)
             var before = controller.state
             var lastBadAt: Int64 = 0
@@ -91,9 +91,9 @@ struct ControlTests {
         #expect(raises >= 150, "上がる場面が無いまま「守っている」と通ってしまわないように、回数も見る")
     }
 
-    @Test func 悪い入力から60秒たたずに上がらない_回線() throws {
+    @Test func 悪い入力から60秒たたずに上がらない_回線() async throws {
         var raises = 0
-        try forRandomRuns { config, inputs in
+        try await forRandomRuns { config, inputs in
             var controller = DefaultQualityController(config: config)
             var before = controller.state
             var lastBadAt: Int64 = 0
@@ -117,8 +117,8 @@ struct ControlTests {
         #expect(raises >= 150)
     }
 
-    @Test func 詰まり始めてから_ビットレートが下限に着くまでコマ数を落とさない() throws {
-        try forRandomRuns { config, inputs in
+    @Test func 詰まり始めてから_ビットレートが下限に着くまでコマ数を落とさない() async throws {
+        try await forRandomRuns { config, inputs in
             var controller = DefaultQualityController(config: config)
             var before = controller.state
             for case .network(let input) in inputs {
@@ -161,12 +161,14 @@ struct ControlTests {
     }
 
     /// 失敗したら同じ種で再現できるように、種を残す。
-    private func forRandomRuns(_ holds: (QualityConfig, [ControlInput]) -> Bool) throws {
+    private func forRandomRuns(_ holds: (QualityConfig, [ControlInput]) -> Bool) async throws {
         for seed in 0..<100 {
             var random = SeededRandom(seed)
             let config = try Self.randomConfig(&random)
             let ok = holds(config, Self.randomInputs(&random))
             #expect(ok, "seed=\(seed)")
+            // 重い計算でスレッドをふさぎ続けると、実時間で待つほかの試験が時間切れになる。
+            await Task.yield()
         }
     }
 

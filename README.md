@@ -28,3 +28,14 @@
 ### GitHub Actions
 
 `.github/workflows/android.yml` が、PR と main で試験・lint・APK の作成を行います。エミュレーターの E2E は main と手動の起動だけです。APK は実行結果の `app-debug` から取れます。
+
+## iOS
+
+中核（`ios/LiveCore`）は Swift Package で、Linux でも Mac でも試験できます。要るのは Swift 6.2 以降だけで、外の部品は使いません。`ios/LiveCore/` の中で実行します。
+
+| すること | 命令 |
+|---|---|
+| 試験を全部（`testdata/` の共通データで Android と同じ結果になることを含む） | `swift test` |
+| コメントの負荷試験（仕様6章。約14分） | `swift run -c release chat-load viewers-10k.json` |
+
+負荷試験の結果は [`docs/results/chat-load-swift.md`](docs/results/chat-load-swift.md) にあります。

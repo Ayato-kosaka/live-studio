@@ -55,7 +55,8 @@ struct DisplayWindow {
         }
         guard changed else { return nil }
         changed = false
-        let excess = shown.count - config.retainedEvents
+        // 上限は投げ銭を除いて数える。含めて数えると、投げ銭が上限まで溜まった後は普通のコメントが1件も出なくなる。
+        let excess = shown.count { !$0.isSupport } - config.retainedEvents
         if excess > 0 { shown.dropOldestTexts(excess) }
         return shown
     }

@@ -1,6 +1,6 @@
 /// 既定値は仕様6章。
 public struct ChatHubConfig: Equatable, Sendable {
-    /// 画面用に持つ件数の上限。超えたら古い普通のコメントから捨てる。
+    /// 画面用に持つ件数の上限（投げ銭・加入は数に入れない）。超えたら古い普通のコメントから捨てる。
     public let retainedEvents: Int
     /// 重複を見分けるために覚えておく `ChatEvent.dedupeKey` の数。先頭から開き直したときに再び届く量より十分大きくする。
     public let dedupeWindow: Int

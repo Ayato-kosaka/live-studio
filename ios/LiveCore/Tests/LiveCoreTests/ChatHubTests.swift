@@ -54,20 +54,20 @@ struct ChatHubTests {
         #expect(sizes.withLock { $0.gaps }.allSatisfy { $0 <= 10 })
     }
 
-    @Test func 保持は上限まで_投げ銭は上限を超えても残る() throws {
+    @Test func 保持は上限まで_投げ銭は数に入れず_普通のコメントを押し出さない() throws {
         let config = try ChatHubConfig(retainedEvents: 20, dedupeWindow: 100)
         let rig = HubRig(
-            stream: (0..<20).map { s in
+            stream: (0..<30).map { s in
                 .pages([ChatPage(events: (0..<10).map { $0 == 0 ? superChat("s\(s)") : text("t\(s)-\($0)") }, nextPageToken: "x")], holdMs: 10_000)
             },
             config: config
         )
         rig.hub.start(liveChatId: "chat")
-        rig.time.advance(ms: 210_000)
+        rig.time.advance(ms: 310_000)
         let shown = rig.hub.display.value.events
-        #expect(shown.count(where: \.isSupport) == 20)
-        #expect(shown.count == 20)
-        #expect(rig.delivered.count(where: \.isSupport) == 20)
+        #expect(shown.count(where: \.isSupport) == 30)
+        #expect(shown.count(where: \.isText) == 20)
+        #expect(shown.last?.id == "t29-9")
     }
 
     @Test func 普通のコメントが大量に流れた後で_固定中の投げ銭が再び届いても二度渡さない() throws {
