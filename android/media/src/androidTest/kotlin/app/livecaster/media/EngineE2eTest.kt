@@ -123,19 +123,6 @@ class EngineE2eTest {
         }
     }
 
-    private suspend fun countChanges(durationMs: Long, read: () -> Boolean): Int {
-        val until = System.nanoTime() + durationMs * 1_000_000
-        var last = read()
-        var changes = 0
-        while (System.nanoTime() < until) {
-            delay(20)
-            val now = read()
-            if (now != last) changes++
-            last = now
-        }
-        return changes
-    }
-
     /** 符号化で少しずれる。白・黒はどの色にも似ていないとみなせる幅にする。 */
     private fun near(expected: Int, actual: Int) = listOf(
         abs(Color.red(expected) - Color.red(actual)),
@@ -429,7 +416,8 @@ class EngineE2eTest {
         val page = """
             <html><body style="margin:0;background:transparent">
             <div id="b" style="width:200px;height:200px;background:#ff0000"></div>
-            <script>let n=0;setInterval(()=>{n++;b.style.background=n%2?'#ff0000':'#ff00ff'},500)</script>
+            <script>let n=0;function next(){b.style.background=['#ff0000','#ff00ff','#0000ff'][++n%3];setTimeout(next,2000+17*n)}
+            setTimeout(next,2000)</script>
             </body></html>
         """.trimIndent()
         val created = DefaultLiveEngine(
@@ -453,14 +441,22 @@ class EngineE2eTest {
             screen.waitFor("透明なところ", 0.75f, 0.75f, Color.GREEN)
             // 200画素の箱が、400画素のページのちょうど半分。端末の画面の細かさで拡大されると、はみ出してくる。
             screen.assertColor(Color.GREEN, 0.53f, 0.75f, "箱の右どなり")
-            // 0.5秒ごとに1回だけ描き直すページ。通知が消えた最後の1コマのような、続きの無い変化も落とさない。
-            val changes = countChanges(5_000L * pace) { near(Color.MAGENTA, checkNotNull(screen.picture).at(0.25f, 0.75f)) }
-            assertTrue("5秒で10回変わるはずが $changes 回", changes >= 8)
+            // 2秒ほどの間に1回だけ描き直すページ。通知が消えた最後の1コマのような、続きの無い変化が1つも抜けないこと。
+            // 間隔を1コマずつずらすのは、画面の書き換えの拍との当たり方を変えるため。
+            val colors = listOf(Color.RED, Color.MAGENTA, Color.BLUE)
+            val seen = mutableListOf<Int>()
+            waitFor("ウィジェットの7つの絵") {
+                val now = colors.indexOfFirst { near(it, checkNotNull(screen.picture).at(0.25f, 0.75f)) }
+                if (now >= 0 && now != seen.lastOrNull()) seen += now
+                seen.size == 7
+            }
+            assertTrue("順番に全部届く: $seen", seen.zipWithNext().all { (a, b) -> b == (a + 1) % 3 })
 
             created.applyQuality(quality.copy(widgetFps = 0))
             delay(1_000)
             val frozen = checkNotNull(screen.picture).at(0.25f, 0.75f)
-            repeat(20) {
+            // この間に、ページは必ず1回は変わっている。
+            repeat(30) {
                 delay(100)
                 assertColor(frozen, checkNotNull(screen.picture).at(0.25f, 0.75f), "止めた絵")
             }
