@@ -90,8 +90,10 @@ internal class FaceScout(
         }
         collect()
         reports.getAndSet(null)?.let { if (it.source == key) tracker.accept(it) }
-        val due = lastNs == Long.MIN_VALUE || atNs - lastNs >= 1_000_000_000L / perSec - SLACK_NS
-        if (due && !busy && !broken && reading == null) shoot(item, painter, space, atNs, key)
+        // 速く動いているあいだだけ、倍の回数で追う。
+        val rate = if (tracker.hurried) perSec * 2 else perSec
+        val due = lastNs == Long.MIN_VALUE || atNs - lastNs >= 1_000_000_000L / rate - SLACK_NS
+        if (due && !broken && reading == null) shoot(item, painter, space, atNs, key)
         return tracker.frame(atNs)
     }
 
@@ -123,6 +125,8 @@ internal class FaceScout(
     )
 
     private fun collect() {
+        // 前のぶんを調べているあいだは、読み終わった絵をそのまま待たせる（入れ物が1つなので）。
+        if (busy) return
         val (job, read) = reading ?: return
         val into = pixels ?: ByteBuffer.allocateDirect(FaceNets.MESH_SIZE * SHEET_ROWS * 4).also { pixels = it }
         if (!gl.finishRead(read, into)) return

@@ -72,7 +72,7 @@ internal class FaceView(val id: Int) {
 internal class FaceTracker {
     private class Track(val id: Int) {
         val view = FaceView(id)
-        val rigid = OneEuro(4, RIGID_CUTOFF_HZ, RIGID_BETA, speedCutoffHz = 3f)
+        val rigid = OneEuro(4, RIGID_CUTOFF_HZ, RIGID_BETA, speedCutoffHz = 15f)
         val shape = OneEuro(FaceMesh.POINTS * 3, SHAPE_CUTOFF_HZ, SHAPE_BETA)
         val raw = FloatArray(FaceMesh.POINTS * 3)
         var measuredNs = 0L
@@ -97,6 +97,9 @@ internal class FaceTracker {
         private set
 
     val count: Int get() = tracks.count { !it.lost }
+
+    /** どれかの顔が速く動いているか（1秒に顔の幅の半分より速く）。 */
+    val hurried: Boolean get() = tracks.any { !it.lost && hypot(it.rigid.speed[0], it.rigid.speed[1]) > 0.5f }
 
     /** 次に点を取る場所。見えている顔、新しい顔の順。負の番号は新しい顔。 */
     fun requests(limit: Int): List<Pair<Int, Roi>> {
@@ -255,8 +258,8 @@ internal class FaceTracker {
         const val FACE_WIDTH_CM = 15.4f
         private const val MIN_PRESENCE = 0.5f
         private const val MAX_MISFIT_CM = 2.2f
-        private const val RIGID_CUTOFF_HZ = 1.2f
-        private const val RIGID_BETA = 14f
+        private const val RIGID_CUTOFF_HZ = 1.5f
+        private const val RIGID_BETA = 40f
         private const val SHAPE_CUTOFF_HZ = 1.6f
         private const val SHAPE_BETA = 14f
         private const val MAX_GAP_SEC = 0.35f

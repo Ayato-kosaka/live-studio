@@ -6,10 +6,12 @@ import app.livecaster.media.face.FaceView
 import app.livecaster.media.face.Roi
 import app.livecaster.media.face.ShapeField
 import app.livecaster.media.face.smoothStep
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * 顔の補正を描く。1つの顔につき、
@@ -60,7 +62,8 @@ internal class FacePainter(
     private var regions: IntArray? = null
     private var faceMesh: Mesh? = null
     private val mesh = FaceMesh.shared
-    private val meshPoints = FloatArray(mesh.uv.size)
+    private val meshPoints = FloatArray(mesh.uv.size / 2 * 3)
+    private val normals = FloatArray(FaceMesh.MESH_POINTS * 3)
 
     private var wearing: Accessory? = null
     private var wearTexture = 0
@@ -168,31 +171,8 @@ internal class FacePainter(
             gl.uniform(map["uRegion$i"], i)
         }
         gl.uniform(map["uBox"], BOX_X, BOX_Y, BOX_W, BOX_H)
-        for (i in 0 until FaceMesh.MESH_POINTS) {
-            meshPoints[i * 2] = face.points[i * 3]
-            meshPoints[i * 2 + 1] = face.points[i * 3 + 1]
-        }
-        // 口を開けると、唇の内側の縁が細く残りやすい。内側へ少しかぶせる。
-        var mx = 0f
-        var my = 0f
-        for (i in INNER_LIP) {
-            mx += meshPoints[i * 2] / INNER_LIP.size
-            my += meshPoints[i * 2 + 1] / INNER_LIP.size
-        }
-        for (i in INNER_LIP) {
-            meshPoints[i * 2] += (mx - meshPoints[i * 2]) * 0.05f
-            meshPoints[i * 2 + 1] += (my - meshPoints[i * 2 + 1]) * 0.16f
-        }
-        // 額は、頭の上の向きへひろげる。
-        val up = face.pose.rotation
-        for (n in mesh.topOf.indices) {
-            val from = mesh.topOf[n].toInt()
-            val at = FaceMesh.MESH_POINTS + n
-            val reach = FOREHEAD * mesh.topReach[n]
-            meshPoints[at * 2] = meshPoints[from * 2] * (1 + 0.12f * mesh.topReach[n]) - up[1] * reach
-            meshPoints[at * 2 + 1] = meshPoints[from * 2 + 1] - up[4] * reach
-        }
-        val net = faceMesh ?: gl.createMesh(2, 2, mesh.uv, mesh.skin + mesh.eyes + mesh.mouth).also { faceMesh = it }
+        placeMesh(face)
+        val net = faceMesh ?: gl.createMesh(3, 2, mesh.uv, mesh.skin + mesh.eyes + mesh.mouth).also { faceMesh = it }
         gl.updateMesh(net, meshPoints)
         gl.uniform(map["uInside"], 0f)
         gl.drawMesh(net, 0, mesh.skin.size)
@@ -217,6 +197,57 @@ internal class FacePainter(
             gl.bindTexture(0, from.texture, external = false)
             gl.uniform(blur["uStepX"], step[0], step[1])
             gl.drawQuad()
+        }
+    }
+
+    /** 網の点の、顔の中の位置（xy）と、こちらを向いている割合（z）。 */
+    private fun placeMesh(face: FaceView) {
+        val p = face.points
+        val out = meshPoints
+        normals.fill(0f)
+        for (t in mesh.skin.indices step 3) {
+            val a = mesh.skin[t].toInt()
+            val b = mesh.skin[t + 1].toInt()
+            val c = mesh.skin[t + 2].toInt()
+            if (c >= FaceMesh.MESH_POINTS || b >= FaceMesh.MESH_POINTS) continue
+            val ux = p[b * 3] - p[a * 3]
+            val uy = p[b * 3 + 1] - p[a * 3 + 1]
+            val uz = p[b * 3 + 2] - p[a * 3 + 2]
+            val vx = p[c * 3] - p[a * 3]
+            val vy = p[c * 3 + 1] - p[a * 3 + 1]
+            val vz = p[c * 3 + 2] - p[a * 3 + 2]
+            for (i in intArrayOf(a, b, c)) {
+                normals[i * 3] += uy * vz - uz * vy
+                normals[i * 3 + 1] += uz * vx - ux * vz
+                normals[i * 3 + 2] += ux * vy - uy * vx
+            }
+        }
+        for (i in 0 until FaceMesh.MESH_POINTS) {
+            out[i * 3] = p[i * 3]
+            out[i * 3 + 1] = p[i * 3 + 1]
+            val length = sqrt(normals[i * 3] * normals[i * 3] + normals[i * 3 + 1] * normals[i * 3 + 1] + normals[i * 3 + 2] * normals[i * 3 + 2])
+            out[i * 3 + 2] = smoothStep(0f, 0.32f, -normals[i * 3 + 2] / max(length, 1e-9f))
+        }
+        // 口を開けると、唇の内側の縁が細く残りやすい。内側へ少しかぶせる。
+        var mx = 0f
+        var my = 0f
+        for (i in INNER_LIP) {
+            mx += out[i * 3] / INNER_LIP.size
+            my += out[i * 3 + 1] / INNER_LIP.size
+        }
+        for (i in INNER_LIP) {
+            out[i * 3] += (mx - out[i * 3]) * 0.05f
+            out[i * 3 + 1] += (my - out[i * 3 + 1]) * 0.16f
+        }
+        // 額は、頭の上の向きへひろげる。
+        val up = face.pose.rotation
+        for (n in mesh.topOf.indices) {
+            val from = mesh.topOf[n].toInt()
+            val at = FaceMesh.MESH_POINTS + n
+            val reach = FOREHEAD * mesh.topReach[n]
+            out[at * 3] = out[from * 3] * (1 + 0.12f * mesh.topReach[n]) - up[1] * reach
+            out[at * 3 + 1] = out[from * 3 + 1] - up[4] * reach
+            out[at * 3 + 2] = out[from * 3 + 2]
         }
     }
 
@@ -301,7 +332,7 @@ internal class FacePainter(
         bind(3, "uMapSkin", tiles.maps.textures[0])
         bind(4, "uMapLight", tiles.maps.textures[1])
         // 横顔では、点の位置があいまいなぶん弱める。
-        val turned = kotlin.math.abs(face.pose.yawDeg)
+        val turned = abs(face.pose.yawDeg)
         gl.uniform(program["uStrength"], face.strength * (1f - smoothStep(55f, 80f, turned)))
         val tone = luma(face.skin).coerceAtLeast(0.05f)
         gl.uniform(program["uSkinTone"], face.skin[0], face.skin[1], face.skin[2], tone)
@@ -324,7 +355,10 @@ internal class FacePainter(
         color("uCheek", m.cheek, m.cheekAmount * k[1])
         color("uBrow", m.brow, m.browAmount * k[2])
         color("uShadow", m.shadow, m.shadowAmount * k[3])
-        color("uDeep", m.deep, m.deepAmount * k[3])
+        // 目を閉じると、きわに塗った帯がまぶたいっぱいに広がって濃く見える。
+        fun open(upper: Int, lower: Int) = smoothStep(0.012f, 0.035f, face.points[lower * 3 + 1] - face.points[upper * 3 + 1])
+        val open = (open(159, 145) + open(386, 374)) / 2
+        color("uDeep", m.deep, m.deepAmount * k[3] * (0.55f + 0.45f * open))
         color("uLiner", m.liner, m.linerAmount * k[4])
         gl.uniform(program["uEyeLook"], m.shimmer, m.tearBag * k[3], face.eyeVisible[0], face.eyeVisible[1])
     }
@@ -424,7 +458,7 @@ internal class FacePainter(
         val nx = uy * vz - uz * vy
         val ny = uz * vx - ux * vz
         val nz = ux * vy - uy * vx
-        val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
+        val length = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
         // 絵の手前向き（-z）の成分。標準の顔は y・z が逆向き。
         val toward = -(r[6] * nx - r[7] * ny - r[8] * nz) / length
         return smoothStep(0.02f, 0.22f, toward)

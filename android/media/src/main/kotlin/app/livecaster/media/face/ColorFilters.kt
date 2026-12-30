@@ -91,7 +91,7 @@ object ColorFilters {
             contrast(0.18f); gain(1.05f, 1.02f, 0.92f); split(0x5A7A60, 0xFFE2A8, 0.22f); mid(1.06f)
         },
         ColorFilter("sango", "珊瑚") {
-            mid(1.08f); split(0x7A6480, 0xFFC4B0, 0.26f); saturation(1.08f); contrast(0.12f)
+            mid(1.10f); gain(1.03f, 0.985f, 0.99f); split(0x8A5C88, 0xFFB8AC, 0.42f); saturation(1.06f)
         },
         ColorFilter("yuubae", "夕ばえ") {
             gain(1.08f, 0.99f, 0.88f); split(0x503C78, 0xFFB070, 0.36f); contrast(0.22f); saturation(1.10f)
@@ -103,7 +103,7 @@ object ColorFilters {
             gain(0.95f, 1.01f, 1.05f); split(0x287090, 0xE8F4F0, 0.28f); contrast(0.20f); saturation(1.05f)
         },
         ColorFilter("film", "古い写真") {
-            contrast(0.28f); levels(0.07f, 0.94f); split(0x4C6A70, 0xFFDCA0, 0.30f); saturation(0.82f)
+            contrast(0.30f); saturation(0.74f); split(0x3C6A78, 0xFFD890, 0.44f); levels(0.09f, 0.93f)
         },
         ColorFilter("yozora", "夜空の街") {
             contrast(0.34f); split(0x30509A, 0xFFC890, 0.40f); saturation(1.14f); mid(1.04f)

@@ -85,10 +85,15 @@ vec3 face(vec3 c) {
     c -= band * k * 0.94 + fine * k * (0.12 + 0.28 * uCare.x);
 
     // くま・ほうれい線。まわりの肌より暗いぶんだけ持ち上げる。明るければ何もしない。
-    vec3 cheek = texture(uSoft, vMap - vec2(0.0, 0.085)).rgb;
-    c += max(cheek * 0.985 - soft, 0.0) * skinMap.g * uLines.x * 0.9;
-    vec3 around = 0.5 * (texture(uSoft, vMap + vec2(0.055, 0.03)).rgb + texture(uSoft, vMap - vec2(0.055, 0.03)).rgb);
-    c += max(around - soft, 0.0) * skinMap.b * uLines.y * 0.95;
+    // 見比べる先も肌の上だけにする。輪郭のそばで、うしろの明るい背景を拾わないように。
+    vec2 below = vMap - vec2(0.0, 0.085);
+    vec3 cheek = texture(uSoft, below).rgb;
+    c += clamp(cheek * 0.985 - soft, 0.0, 0.16) * skinMap.g * texture(uMapSkin, below).r * uLines.x * 0.9;
+    vec2 aside = vec2(0.055, 0.03);
+    float w0 = texture(uMapSkin, vMap + aside).r;
+    float w1 = texture(uMapSkin, vMap - aside).r;
+    vec3 around = (texture(uSoft, vMap + aside).rgb * w0 + texture(uSoft, vMap - aside).rgb * w1) / max(w0 + w1, 0.01);
+    c += clamp(around - soft, 0.0, 0.16) * skinMap.b * min(w0 + w1, 1.0) * uLines.y * 0.95;
 
     // 顔と、つながって見える首・耳へ。
     float body = max(skin, 0.85 * bodySkin(c) * uStrength);
