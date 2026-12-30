@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "activeSceneId": "a",
+  "scenes": [
+    {
+      "id": "a",
+      "name": "暗号化なし",
+      "layers": [{"type": "widget", "id": "x", "frame": {"x": 0, "y": 0, "width": 1, "height": 1}, "url": "http://example.invalid/?key=do-not-leak"}]
+    }
+  ]
+}

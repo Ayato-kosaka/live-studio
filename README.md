@@ -1,0 +1,28 @@
+# 配信アプリ（YouTube Live 専用・Android / iOS）
+
+仕様は [`docs/spec.md`](docs/spec.md)、構成は [`docs/architecture.md`](docs/architecture.md)、共有の試験データの決まりは [`testdata/README.md`](testdata/README.md)。
+
+## Android
+
+### 要るもの
+
+- JDK 21
+- Android SDK（`ANDROID_HOME` を設定し、ライセンスに同意しておく。足りない部品は最初のビルドが取り込む）
+
+### ビルドと試験
+
+`android/` の中で実行します。
+
+| すること | 命令 |
+|---|---|
+| 端末なしで動く試験を全部 | `./gradlew jvmTest` |
+| 1つのモジュールの試験だけ | `./gradlew :core:test`（`:stream:test`・`:fakeyt:test`・`:media:testDebugUnitTest`・`:app:testDebugUnitTest`） |
+| lint | `./gradlew lintDebug` |
+| APK を作る | `./gradlew assembleDebug`（`app/build/outputs/apk/debug/app-debug.apk`） |
+| つないだ端末・エミュレーターで E2E | `./gradlew connectedDebugAndroidTest` |
+
+共有の作業機では `--no-daemon --max-workers=2` を付けます。
+
+### GitHub Actions
+
+`.github/workflows/android.yml` が、PR と main で試験・lint・APK の作成を行います。エミュレーターの E2E は main と手動の起動だけです。APK は実行結果の `app-debug` から取れます。

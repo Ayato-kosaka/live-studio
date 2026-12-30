@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "activeSceneId": "a",
+  "scenes": [
+    {
+      "id": "a",
+      "name": "4枚",
+      "layers": [
+        {"type": "widget", "id": "w1", "frame": {"x": 0, "y": 0, "width": 0.2, "height": 0.2}, "url": "https://example.invalid/1"},
+        {"type": "widget", "id": "w2", "frame": {"x": 0, "y": 0, "width": 0.2, "height": 0.2}, "url": "https://example.invalid/2"},
+        {"type": "widget", "id": "w3", "frame": {"x": 0, "y": 0, "width": 0.2, "height": 0.2}, "url": "https://example.invalid/3"},
+        {"type": "widget", "id": "w4", "frame": {"x": 0, "y": 0, "width": 0.2, "height": 0.2}, "url": "https://example.invalid/4"}
+      ]
+    }
+  ]
+}

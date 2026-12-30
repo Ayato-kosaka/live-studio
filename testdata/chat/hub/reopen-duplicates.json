@@ -1,0 +1,16 @@
+{
+  "name": "開き直しで同じコメントが再び届いても1件。連打のギフトは回数ごとに1件",
+  "opens": [
+    [
+      {"type": "text", "id": "a", "publishedAtMs": 1000, "text": "1つめ", "author": {"channelId": "UC-test-1", "displayName": "見本さん1"}},
+      {"type": "gift", "id": "g", "publishedAtMs": 1100, "name": "見本ギフト", "jewels": 5, "comboCount": 1, "author": {"channelId": "UC-test-2", "displayName": "見本さん2"}}
+    ],
+    [
+      {"type": "text", "id": "a", "publishedAtMs": 1000, "text": "1つめ", "author": {"channelId": "UC-test-1", "displayName": "見本さん1"}},
+      {"type": "gift", "id": "g", "publishedAtMs": 1100, "name": "見本ギフト", "jewels": 5, "comboCount": 1, "author": {"channelId": "UC-test-2", "displayName": "見本さん2"}},
+      {"type": "gift", "id": "g", "publishedAtMs": 1200, "name": "見本ギフト", "jewels": 5, "comboCount": 2, "author": {"channelId": "UC-test-2", "displayName": "見本さん2"}},
+      {"type": "text", "id": "b", "publishedAtMs": 1300, "text": "2つめ", "author": {"channelId": "UC-test-1", "displayName": "見本さん1"}}
+    ]
+  ],
+  "expect": {"received": 4, "receivedSupport": 2, "duplicates": 2, "delivered": ["a", "g#1", "g#2", "b"]}
+}

@@ -1,0 +1,12 @@
+{
+  "name": "固定しているコメントが消されたら、固定も画面の表示も消える",
+  "opens": [
+    [
+      {"type": "text", "id": "a", "publishedAtMs": 1000, "text": "固定するコメント", "author": {"channelId": "UC-test-1", "displayName": "見本さん1"}},
+      {"type": "text", "id": "b", "publishedAtMs": 1100, "text": "残るコメント", "author": {"channelId": "UC-test-2", "displayName": "見本さん2"}}
+    ],
+    [{"type": "deleted", "id": "a", "publishedAtMs": 1000}]
+  ],
+  "pinAfterOpen": {"open": 0, "eventId": "a"},
+  "expect": {"received": 3, "receivedSupport": 0, "duplicates": 0, "delivered": ["a", "b", "a#deleted"], "notDisplayed": ["a"]}
+}

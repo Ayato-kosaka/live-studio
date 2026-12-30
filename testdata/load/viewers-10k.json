@@ -1,0 +1,7 @@
+{
+  "name": "視聴1万人を想定: 毎秒50件を1分 → 毎秒500件を10分 → 毎秒50件を1分",
+  "phases": [{"seconds": 60, "eventsPerSecond": 50}, {"seconds": 600, "eventsPerSecond": 500}, {"seconds": 60, "eventsPerSecond": 50}],
+  "supportEvery": 100,
+  "reopenEverySeconds": 10,
+  "redeliverOnReopen": 75
+}

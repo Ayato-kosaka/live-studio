@@ -1,0 +1,29 @@
+{
+  "name": "モバイル回線で3回続けて3Mbpsほどしか送れなかったら、低いビットレートから始める。上限は変えない",
+  "profile": {
+    "version": 1,
+    "enabled": true,
+    "outcomes": [
+      {
+        "startedAtEpochMs": 1798452000000,
+        "durationSec": 7200,
+        "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000},
+        "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 3000}]
+      },
+      {
+        "startedAtEpochMs": 1798365600000,
+        "durationSec": 7200,
+        "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000},
+        "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 3200}]
+      },
+      {
+        "startedAtEpochMs": 1798279200000,
+        "durationSec": 7200,
+        "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000},
+        "networks": [{"kind": "CELLULAR", "seconds": 7000, "sustainedKbps": 2900}]
+      }
+    ]
+  },
+  "context": {"network": "CELLULAR", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}},
+  "expect": {"config": {"target": {"videoBitrateKbps": 6000}, "startBitrateKbps": {"gte": 1000, "lte": 3200}}, "reasons": ["NETWORK_HISTORY"]}
+}

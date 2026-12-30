@@ -1,0 +1,12 @@
+{
+  "name": "冷えても60秒たつまでは戻さず、戻すときは1段ずつ",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "CRITICAL", "headroom": 1.2, "batteryC": 47.0}, "expect": {"thermalLevel": "CRITICAL"}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "headroom": 0.3, "batteryC": 33.0}, "expect": {"thermalLevel": "CRITICAL"}},
+    {"input": {"type": "tick", "atMs": 69999}, "expect": {"thermalLevel": "CRITICAL"}},
+    {"input": {"type": "tick", "atMs": 70000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 129999}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "tick", "atMs": 130000}, "expect": {"thermalLevel": "WARM"}},
+    {"input": {"type": "tick", "atMs": 190000}, "expect": {"thermalLevel": "NORMAL"}}
+  ]
+}

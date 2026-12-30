@@ -1,0 +1,379 @@
+{
+  "name": "streamList の応答に、いま YouTube が出す種類が全部混ざる",
+  "response": {
+    "kind": "youtube#liveChatMessageListResponse",
+    "etag": "e1",
+    "pageInfo": {"totalResults": 12, "resultsPerPage": 12},
+    "nextPageToken": "token-2",
+    "items": [
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i1",
+        "id": "msg-1",
+        "snippet": {
+          "type": "textMessageEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-1",
+          "publishedAt": "2026-12-30T10:00:00.250Z",
+          "hasDisplayContent": true,
+          "displayMessage": "こんにちは",
+          "textMessageDetails": {"messageText": "こんにちは"}
+        },
+        "authorDetails": {
+          "channelId": "UC-test-1",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-1",
+          "displayName": "見本さん1",
+          "profileImageUrl": "https://example.invalid/1.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": true,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i2",
+        "id": "msg-2",
+        "snippet": {
+          "type": "superChatEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-2",
+          "publishedAt": "2026-12-30T10:00:01Z",
+          "hasDisplayContent": true,
+          "displayMessage": "¥1,000 from 見本さん2: \"応援\"",
+          "superChatDetails": {"amountMicros": "1000000000", "currency": "JPY", "amountDisplayString": "¥1,000", "userComment": "応援", "tier": 4}
+        },
+        "authorDetails": {
+          "channelId": "UC-test-2",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-2",
+          "displayName": "見本さん2",
+          "profileImageUrl": "https://example.invalid/2.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": false,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i3",
+        "id": "msg-3",
+        "snippet": {
+          "type": "superStickerEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-2",
+          "publishedAt": "2026-12-30T10:00:02Z",
+          "hasDisplayContent": true,
+          "displayMessage": "¥200",
+          "superStickerDetails": {
+            "amountMicros": "200000000",
+            "currency": "JPY",
+            "amountDisplayString": "¥200",
+            "tier": 1,
+            "superStickerMetadata": {"stickerId": "sticker-1", "altText": "手を振る", "altTextLanguage": "ja"}
+          }
+        },
+        "authorDetails": {
+          "channelId": "UC-test-2",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-2",
+          "displayName": "見本さん2",
+          "profileImageUrl": "https://example.invalid/2.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": false,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i4",
+        "id": "msg-4",
+        "snippet": {
+          "type": "newSponsorEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-3",
+          "publishedAt": "2026-12-30T10:00:03Z",
+          "hasDisplayContent": true,
+          "displayMessage": "Welcome!",
+          "newSponsorDetails": {"memberLevelName": "見本プラン", "isUpgrade": false}
+        },
+        "authorDetails": {
+          "channelId": "UC-test-3",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-3",
+          "displayName": "見本さん3",
+          "profileImageUrl": "https://example.invalid/3.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": true,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i5",
+        "id": "msg-5",
+        "snippet": {
+          "type": "memberMilestoneChatEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-3",
+          "publishedAt": "2026-12-30T10:00:04Z",
+          "hasDisplayContent": true,
+          "displayMessage": "6か月",
+          "memberMilestoneChatDetails": {"memberLevelName": "見本プラン", "memberMonth": 6, "userComment": "半年"}
+        },
+        "authorDetails": {
+          "channelId": "UC-test-3",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-3",
+          "displayName": "見本さん3",
+          "profileImageUrl": "https://example.invalid/3.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": true,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i6",
+        "id": "msg-6",
+        "snippet": {
+          "type": "membershipGiftingEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-2",
+          "publishedAt": "2026-12-30T10:00:05Z",
+          "hasDisplayContent": true,
+          "displayMessage": "gifted",
+          "membershipGiftingDetails": {"giftMembershipsCount": 5, "giftMembershipsLevelName": "見本プラン"}
+        },
+        "authorDetails": {
+          "channelId": "UC-test-2",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-2",
+          "displayName": "見本さん2",
+          "profileImageUrl": "https://example.invalid/2.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": false,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i7",
+        "id": "msg-7",
+        "snippet": {
+          "type": "giftMembershipReceivedEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-4",
+          "publishedAt": "2026-12-30T10:00:06Z",
+          "hasDisplayContent": true,
+          "displayMessage": "received",
+          "giftMembershipReceivedDetails": {"memberLevelName": "見本プラン", "gifterChannelId": "UC-test-2", "associatedMembershipGiftingMessageId": "msg-6"}
+        },
+        "authorDetails": {
+          "channelId": "UC-test-4",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-4",
+          "displayName": "見本さん4",
+          "profileImageUrl": "https://example.invalid/4.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": true,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i8",
+        "id": "msg-8",
+        "snippet": {
+          "type": "giftEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-2",
+          "publishedAt": "2026-12-30T10:00:07Z",
+          "hasDisplayContent": true,
+          "displayMessage": "sent a gift",
+          "giftDetails": {
+            "giftName": "見本ギフト",
+            "jewelsAmount": 5,
+            "giftUrl": "https://example.invalid/gift.png",
+            "altText": "見本",
+            "language": "ja",
+            "hasVisualEffect": false,
+            "comboCount": 2
+          }
+        },
+        "authorDetails": {
+          "channelId": "UC-test-2",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-2",
+          "displayName": "見本さん2",
+          "profileImageUrl": "https://example.invalid/2.png",
+          "isVerified": false,
+          "isChatOwner": false,
+          "isChatSponsor": false,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i9",
+        "id": "msg-9",
+        "snippet": {
+          "type": "pollEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-owner",
+          "publishedAt": "2026-12-30T10:00:08Z",
+          "pollDetails": {"metadata": {"questionText": "次はどこ？", "options": [{"optionText": "市場", "tally": "12"}, {"optionText": "教会"}]}, "status": "active"}
+        },
+        "authorDetails": {
+          "channelId": "UC-test-owner",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-owner",
+          "displayName": "見本の配信者",
+          "profileImageUrl": "https://example.invalid/owner.png",
+          "isVerified": false,
+          "isChatOwner": true,
+          "isChatSponsor": false,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i10",
+        "id": "msg-10",
+        "snippet": {
+          "type": "sponsorOnlyModeStartedEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-owner",
+          "publishedAt": "2026-12-30T10:00:09Z",
+          "hasDisplayContent": true,
+          "displayMessage": "メンバー限定になりました"
+        },
+        "authorDetails": {
+          "channelId": "UC-test-owner",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-owner",
+          "displayName": "見本の配信者",
+          "profileImageUrl": "https://example.invalid/owner.png",
+          "isVerified": false,
+          "isChatOwner": true,
+          "isChatSponsor": false,
+          "isChatModerator": false
+        }
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i11",
+        "id": "msg-1",
+        "snippet": {"type": "tombstone", "liveChatId": "chat-1", "authorChannelId": "UC-test-1", "publishedAt": "2026-12-30T10:00:00.250Z"}
+      },
+      {
+        "kind": "youtube#liveChatMessage",
+        "etag": "i12",
+        "id": "msg-12",
+        "snippet": {
+          "type": "userBannedEvent",
+          "liveChatId": "chat-1",
+          "authorChannelId": "UC-test-owner",
+          "publishedAt": "2026-12-30T10:00:11Z",
+          "hasDisplayContent": false,
+          "userBannedDetails": {
+            "bannedUserDetails": {
+              "channelId": "UC-test-9",
+              "channelUrl": "http://www.youtube.com/channel/UC-test-9",
+              "displayName": "見本さん9",
+              "profileImageUrl": "https://example.invalid/9.png"
+            },
+            "banType": "temporary",
+            "banDurationSeconds": "300"
+          }
+        },
+        "authorDetails": {
+          "channelId": "UC-test-owner",
+          "channelUrl": "http://www.youtube.com/channel/UC-test-owner",
+          "displayName": "見本の配信者",
+          "profileImageUrl": "https://example.invalid/owner.png",
+          "isVerified": false,
+          "isChatOwner": true,
+          "isChatSponsor": false,
+          "isChatModerator": false
+        }
+      }
+    ]
+  },
+  "expect": {
+    "nextPageToken": "token-2",
+    "events": [
+      {
+        "type": "text",
+        "id": "msg-1",
+        "publishedAtMs": 1798624800250,
+        "text": "こんにちは",
+        "author": {"channelId": "UC-test-1", "displayName": "見本さん1", "avatarUrl": "https://example.invalid/1.png", "isMember": true}
+      },
+      {
+        "type": "superChat",
+        "id": "msg-2",
+        "publishedAtMs": 1798624801000,
+        "text": "応援",
+        "tier": 4,
+        "amount": {"micros": 1000000000, "currency": "JPY", "display": "¥1,000"},
+        "author": {"channelId": "UC-test-2", "displayName": "見本さん2", "avatarUrl": "https://example.invalid/2.png"}
+      },
+      {
+        "type": "superSticker",
+        "id": "msg-3",
+        "publishedAtMs": 1798624802000,
+        "tier": 1,
+        "amount": {"micros": 200000000, "currency": "JPY", "display": "¥200"},
+        "stickerId": "sticker-1",
+        "altText": "手を振る",
+        "author": {"channelId": "UC-test-2", "displayName": "見本さん2", "avatarUrl": "https://example.invalid/2.png"}
+      },
+      {
+        "type": "newMember",
+        "id": "msg-4",
+        "publishedAtMs": 1798624803000,
+        "level": "見本プラン",
+        "author": {"channelId": "UC-test-3", "displayName": "見本さん3", "avatarUrl": "https://example.invalid/3.png", "isMember": true}
+      },
+      {
+        "type": "memberMilestone",
+        "id": "msg-5",
+        "publishedAtMs": 1798624804000,
+        "level": "見本プラン",
+        "months": 6,
+        "text": "半年",
+        "author": {"channelId": "UC-test-3", "displayName": "見本さん3", "avatarUrl": "https://example.invalid/3.png", "isMember": true}
+      },
+      {
+        "type": "membershipGift",
+        "id": "msg-6",
+        "publishedAtMs": 1798624805000,
+        "level": "見本プラン",
+        "count": 5,
+        "author": {"channelId": "UC-test-2", "displayName": "見本さん2", "avatarUrl": "https://example.invalid/2.png"}
+      },
+      {
+        "type": "membershipGiftReceived",
+        "id": "msg-7",
+        "publishedAtMs": 1798624806000,
+        "level": "見本プラン",
+        "gifterChannelId": "UC-test-2",
+        "giftEventId": "msg-6",
+        "author": {"channelId": "UC-test-4", "displayName": "見本さん4", "avatarUrl": "https://example.invalid/4.png", "isMember": true}
+      },
+      {
+        "type": "gift",
+        "id": "msg-8",
+        "publishedAtMs": 1798624807000,
+        "name": "見本ギフト",
+        "jewels": 5,
+        "comboCount": 2,
+        "imageUrl": "https://example.invalid/gift.png",
+        "altText": "見本",
+        "author": {"channelId": "UC-test-2", "displayName": "見本さん2", "avatarUrl": "https://example.invalid/2.png"}
+      },
+      {"type": "poll", "id": "msg-9", "publishedAtMs": 1798624808000, "question": "次はどこ？", "options": [{"text": "市場", "tally": 12}, {"text": "教会"}], "isOpen": true},
+      {"type": "notice", "id": "msg-10", "publishedAtMs": 1798624809000, "text": "メンバー限定になりました"},
+      {"type": "deleted", "id": "msg-1", "publishedAtMs": 1798624800250},
+      {"type": "userBanned", "id": "msg-12", "publishedAtMs": 1798624811000, "bannedChannelId": "UC-test-9", "durationSec": 300}
+    ]
+  }
+}

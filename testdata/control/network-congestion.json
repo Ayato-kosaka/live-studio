@@ -1,0 +1,20 @@
+{
+  "name": "送信待ちが増え続けたら、先にビットレート、下限でも足りなければコマ数を落とす",
+  "steps": [
+    {
+      "input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100},
+      "repeat": {"times": 10, "everyMs": 1000},
+      "expect": {"videoBitrateKbps": 6000, "fps": 30}
+    },
+    {
+      "input": {"type": "network", "atMs": 10000, "connected": true, "queuedMs": 3000, "queuedBytes": 1100000, "sentKbps": 2500},
+      "repeat": {"times": 3, "everyMs": 1000},
+      "expect": {"videoBitrateKbps": {"gte": 1000, "lt": 6000}, "resolution": "P1080", "limits": ["NETWORK"]}
+    },
+    {
+      "input": {"type": "network", "atMs": 20000, "connected": true, "queuedMs": 6000, "queuedBytes": 1500000, "sentKbps": 300},
+      "repeat": {"times": 120, "everyMs": 1000},
+      "expect": {"videoBitrateKbps": 1000, "fps": 15, "thermalLevel": "NORMAL", "limits": ["NETWORK"]}
+    }
+  ]
+}

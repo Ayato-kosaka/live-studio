@@ -1,0 +1,14 @@
+{
+  "name": "熱も回線も問題が無ければ、選んだ画質のまま10分続く",
+  "steps": [
+    {
+      "input": {"type": "network", "atMs": 0, "connected": true, "queuedMs": 60, "queuedBytes": 45000, "sentKbps": 6100},
+      "repeat": {"times": 600, "everyMs": 1000},
+      "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}
+    },
+    {
+      "input": {"type": "thermal", "atMs": 600000, "status": "NONE", "headroom": 0.4, "batteryC": 32.0},
+      "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "limits": []}
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "list の応答には、次に読むまでの間隔が付く。配信が終わっていれば終わった時刻も付く",
+  "response": {
+    "kind": "youtube#liveChatMessageListResponse",
+    "etag": "e2",
+    "pollingIntervalMillis": 5400,
+    "offlineAt": "2026-12-30T12:00:00Z",
+    "pageInfo": {"totalResults": 0, "resultsPerPage": 0},
+    "nextPageToken": "token-9",
+    "items": []
+  },
+  "expect": {"events": [], "nextPageToken": "token-9", "pollingIntervalMs": 5400, "offlineAtMs": 1798632000000}
+}

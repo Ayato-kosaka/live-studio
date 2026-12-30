@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "activeSceneId": "a",
+  "scenes": [{"id": "a", "name": "置き場の外", "layers": [{"type": "image", "id": "x", "frame": {"x": 0, "y": 0, "width": 1, "height": 1}, "assetId": "../secret.png"}]}]
+}

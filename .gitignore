@@ -1,0 +1,34 @@
+# Gradle・Android
+.gradle/
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab
+.idea/
+*.iml
+captures/
+
+# Swift・Xcode
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+xcuserdata/
+
+# 鍵・配信キー・トークン。置き場は手元か CI の秘密だけ
+*.jks
+*.keystore
+*.p12
+*.p8
+*.mobileprovision
+.env
+.env.*
+client_secret*.json
+google-services.json
+GoogleService-Info.plist
+
+# 試験の出力
+*.flv
+*.mp4
+.DS_Store

@@ -1,0 +1,11 @@
+{
+  "name": "危険な熱が続いても配信は切らず、下限の480p・15fpsで続ける",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "headroom": 0.4, "batteryC": 33.0}, "expect": {"thermalLevel": "NORMAL", "limits": []}},
+    {
+      "input": {"type": "thermal", "atMs": 10000, "status": "CRITICAL", "headroom": 1.2, "batteryC": 47.0},
+      "repeat": {"times": 60, "everyMs": 10000},
+      "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15, "widgetFps": {"lt": 15}, "beauty": {"in": ["OFF", "LIGHT"]}, "preview": {"in": ["OFF", "REDUCED"]}, "limits": ["THERMAL"]}
+    }
+  ]
+}

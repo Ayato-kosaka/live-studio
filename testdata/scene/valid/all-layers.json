@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "activeSceneId": "walk",
+  "scenes": [
+    {
+      "id": "walk",
+      "name": "街歩き",
+      "orientation": "PORTRAIT",
+      "layers": [
+        {"type": "camera", "id": "camera", "frame": {"x": 0, "y": 0, "width": 1, "height": 1}, "facing": "BACK"},
+        {"type": "cameraPip", "id": "pip", "frame": {"x": 0.66, "y": 0.05, "width": 0.3, "height": 0.2}, "cornerRadius": 0.2},
+        {"type": "image", "id": "logo", "frame": {"x": 0.04, "y": 0.04, "width": 0.2, "height": 0.08, "rotationDeg": -5}, "opacity": 0.9, "assetId": "logo.png"},
+        {
+          "type": "text",
+          "id": "title",
+          "frame": {"x": 0.05, "y": 0.85, "width": 0.9, "height": 0.06},
+          "text": "朝の市場",
+          "style": {"size": 0.06, "color": "#FFFFFFFF", "align": "CENTER"}
+        },
+        {"type": "clock", "id": "clock", "frame": {"x": 0.05, "y": 0.92, "width": 0.3, "height": 0.04}, "pattern": "HH:mm", "timeZone": "Europe/Sofia"},
+        {"type": "pinnedComment", "id": "pinned", "frame": {"x": 0.05, "y": 0.7, "width": 0.9, "height": 0.12}},
+        {
+          "type": "alert",
+          "id": "alert",
+          "frame": {"x": 0.1, "y": 0.3, "width": 0.8, "height": 0.25},
+          "durationMs": 8000,
+          "minTier": 1,
+          "imageAssetId": "piggy.png",
+          "soundAssetId": "coin.m4a"
+        },
+        {
+          "type": "widget",
+          "id": "goal",
+          "frame": {"x": 0, "y": 0.15, "width": 0.5, "height": 0.1},
+          "url": "https://example.invalid/widget?key=dummy",
+          "pageWidth": 600,
+          "pageHeight": 200,
+          "maxFps": 10
+        }
+      ]
+    },
+    {
+      "id": "wait",
+      "name": "待機",
+      "orientation": "LANDSCAPE",
+      "layers": [{"type": "image", "id": "wait-image", "frame": {"x": 0, "y": 0, "width": 1, "height": 1}, "assetId": "wait.png"}]
+    }
+  ]
+}

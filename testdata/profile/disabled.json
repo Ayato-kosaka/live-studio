@@ -1,0 +1,19 @@
+{
+  "name": "調整を切っていれば、履歴があっても利用者の設定のまま始める",
+  "profile": {
+    "version": 1,
+    "enabled": false,
+    "outcomes": [
+      {
+        "startedAtEpochMs": 1798452000000,
+        "durationSec": 7200,
+        "target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000},
+        "maxThermalLevel": "CRITICAL",
+        "secondsToLevel": {"WARM": 300, "HOT": 600, "CRITICAL": 900},
+        "networks": [{"kind": "WIFI", "seconds": 7000, "sustainedKbps": 1500}]
+      }
+    ]
+  },
+  "context": {"network": "WIFI", "userTarget": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}},
+  "expect": {"config": {"target": {"resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000}, "startBitrateKbps": 6000}, "reasons": []}
+}
