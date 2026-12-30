@@ -143,7 +143,7 @@ public actor LiveController {
         spawn = Spawner(executor: executor)
         fetchedRemote = remote
         fixedRemote = StateSource(remote.value)
-        alerts = AlertQueue(clock: parts.clock) { scenes.value.active?.alert }
+        alerts = AlertQueue(clock: parts.clock) { [picture] in picture.value.scene?.alert }
     }
 
     /// 設定・場面・端末の変化を、映像と音につなぐ。作った後に1回だけ呼ぶ。
@@ -168,6 +168,7 @@ public actor LiveController {
                 guard let scene else { return }
                 engine.setScene(scene)
                 me.picture.send(PictureInput(scene: scene, comments: me.picture.value.comments))
+                me.pushOverlay()
                 engine.setCaptions(engine.capabilities.captions && scene.layers.contains {
                     if case .captions(let layer) = $0 { layer.visible } else { false }
                 })
@@ -199,11 +200,11 @@ public actor LiveController {
             follow([status.changes, remote.changes], { $0.wantedChat() }) { _, id in
                 if let id { chat.start(liveChatId: id) } else { chat.stop() }
             },
-            follow([chat.pinned.changes, chat.display.changes, alerts.current.changes, scenes.collection.changes, remote.changes], {
+            follow([chat.pinned.changes, chat.display.changes, alerts.current.changes], {
                 _ in chat.display.value.events.map(\.dedupeKey) + [chat.pinned.value?.dedupeKey ?? ""]
             }, always: true) { me, _ in me.pushOverlay() },
-            follow([chat.pinned.changes, scenes.collection.changes], {
-                [chat.pinned.value?.id, $0.scenes.value.active?.pinnedComment?.hideAfterMs.map(String.init)]
+            follow([chat.pinned.changes, picture.state.changes], {
+                [chat.pinned.value?.id, $0.picture.value.scene?.pinnedComment?.hideAfterMs.map(String.init)]
             }) { me, _ in me.schedulePinnedExpiry() },
         ]
     }
@@ -936,12 +937,13 @@ public actor LiveController {
     private func pushOverlay() {
         guard let chat = parts.chat else { return }
         let now = parts.clock.monotonicMs()
-        let layer = remote.value.isOn(.commentOverlay) ? scenes.value.active?.comments : nil
-        let (comments, nextMs) = commentOverlay.shown(chat.display.value.events, on: layer, nowMs: now)
+        // オープニングのあいだは、使っている場面ではなく、いま映している場面に合わせる。
+        let scene = picture.value.scene
+        let (comments, nextMs) = commentOverlay.shown(chat.display.value.events, on: scene?.comments, nowMs: now)
         parts.engine.setOverlay(OverlayContent(
             pinnedComment: chat.pinned.value, alert: alerts.current.value, comments: comments, reaction: reaction
         ))
-        picture.send(PictureInput(scene: picture.value.scene, comments: comments))
+        picture.send(PictureInput(scene: scene, comments: comments))
         overlayWake?.cancel()
         overlayWake = nextMs.map { at in
             spawn { [self] in
@@ -956,7 +958,7 @@ public actor LiveController {
     /// 固定したコメントを、決めた長さで外す（F-26）。
     private func schedulePinnedExpiry() {
         pinnedExpiry?.cancel()
-        guard let chat = parts.chat, let id = chat.pinned.value?.id, let hideAfterMs = scenes.value.active?.pinnedComment?.hideAfterMs else { return }
+        guard let chat = parts.chat, let id = chat.pinned.value?.id, let hideAfterMs = picture.value.scene?.pinnedComment?.hideAfterMs else { return }
         pinnedExpiry = spawn { [self] in
             guard (try? await parts.clock.sleep(ms: hideAfterMs)) != nil else { return }
             if chat.pinned.value?.id == id { chat.unpin() }

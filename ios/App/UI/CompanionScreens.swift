@@ -168,7 +168,7 @@ private struct RemoteControls: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if status.minZoom < status.maxZoom {
+        if status.minZoom < min(status.maxZoom, 10) {
             RemoteSlider(label: "ズーム", value: status.zoom, range: status.minZoom...min(status.maxZoom, 10), text: zoomText) { send(.zoom(zoom: $0)) }
         }
         RemoteSlider(label: "カメラの明るさ", value: status.exposureEv, range: -2...2, text: exposureText) { send(.exposure(ev: $0)) }

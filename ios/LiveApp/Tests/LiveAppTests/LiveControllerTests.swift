@@ -586,6 +586,30 @@ struct LiveControllerTests {
         #expect(!app.status.opening)
     }
 
+    @Test func duringTheOpeningOnlyItsOwnLayersShowSupportAndComments() {
+        let app = TestApp(signIn: true)
+        app.changeScene { try $0.addingLayer(NewLayers.alert(.portrait)).addingLayer(.comments(Layer.Comments(id: "flow", frame: .full))) }
+        let scenes = app.scenes
+        app.time.launch {
+            await scenes.update { all in
+                var next = try all.addingScene(Scene(id: "intro", name: "オープニング"))
+                next.activeSceneId = all.activeSceneId
+                next.opening = Opening(sceneId: "intro", durationMs: 20_000)
+                return next
+            }
+        }
+        app.liveWithAccount()
+        app.chat.receive(superChat(app, "1"), text(app, "a", "こんにちは"))
+        app.time.runCurrent()
+        #expect(app.engine.told.withLock { $0.overlay.alert } == nil, "映っていない場面の通知を鳴らさない")
+        #expect(app.engine.told.withLock { $0.overlay.comments }.isEmpty)
+        app.time.advance(ms: 21_000)
+        #expect(app.engine.told.withLock { $0.overlay.comments.map(\.id) } == ["1", "a"], "本編に移ったら、新しいコメントを待たずに出す")
+        app.chat.receive(superChat(app, "2"))
+        app.time.runCurrent()
+        #expect(app.engine.told.withLock { $0.overlay.alert?.event.id } == "2")
+    }
+
     @Test func theOpeningEndsWhenAnotherSceneIsChosenAndIsNotPlayedOnResume() async throws {
         let app = TestApp(signIn: true)
         let scenes = app.scenes
