@@ -29,6 +29,7 @@ import app.livecaster.core.youtube.YouTubeLiveApi
 import app.livecaster.media.DefaultLiveEngine
 import app.livecaster.media.input.DeviceInputs
 import app.livecaster.media.input.MediaInputs
+import app.livecaster.safetyNet
 import app.livecaster.store.AssetStore
 import app.livecaster.stream.RtmpStreamPublisher
 import app.livecaster.stream.StreamPublisher
@@ -53,7 +54,7 @@ class DefaultLiveParts(
     override val clock: Clock = DeviceClock,
 ) : LiveParts {
     /** コメントの整理と記録の書き込み。配信の進行（1つのスレッド）を待たせないように分ける。 */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + safetyNet("LiveCaster"))
 
     override val engine = DefaultLiveEngine(context, assets::file, inputs)
     override val profileStore = FileProfileStore(File(directory, "profile.json"))

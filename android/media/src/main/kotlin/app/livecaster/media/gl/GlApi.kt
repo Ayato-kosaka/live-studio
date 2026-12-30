@@ -1,7 +1,7 @@
 package app.livecaster.media.gl
 
 /** GPU の失敗。文に利用者の情報を入れない。 */
-internal class GlException(message: String) : RuntimeException(message)
+internal class GlException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
 /**
  * 合成に使う OpenGL ES 3.0 の口。端末では [AndroidGl]、試験では PC のソフトウェア描画につなぐ。

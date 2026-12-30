@@ -11,6 +11,7 @@ import app.livecaster.AppGraph
 import app.livecaster.auth.SignInStep
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.profile.ProfileStore
 import app.livecaster.core.profile.StreamProfile
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
@@ -40,6 +41,7 @@ import app.livecaster.store.Destination
 import app.livecaster.store.OpenSession
 import app.livecaster.store.Recap
 import app.livecaster.store.StreamKeyStore
+import app.livecaster.store.save
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
@@ -164,12 +166,30 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     // ---- 設定
 
     fun change(transform: (AppSettings) -> AppSettings) {
-        viewModelScope.launch { graph.settings.updateData(transform) }
+        viewModelScope.launch { save(transform) }
+    }
+
+    private suspend fun save(transform: (AppSettings) -> AppSettings) {
+        if (!graph.settings.save(transform)) say(NOT_SAVED)
+    }
+
+    /** 端末の空きが無いときも落とさない。残せたら true。 */
+    private suspend fun saveProfile(write: suspend (ProfileStore) -> Unit): Boolean {
+        val store = graph.parts.profileStore
+        val saved = try {
+            write(store)
+            true
+        } catch (_: IOException) {
+            say(NOT_SAVED)
+            false
+        }
+        profileState.value = store.load()
+        return saved
     }
 
     fun setOrientation(orientation: Orientation) {
         viewModelScope.launch {
-            graph.settings.updateData { it.copy(orientation = orientation) }
+            save { it.copy(orientation = orientation) }
             graph.scenes.update { it.activeFor(orientation) }
             controller.openPreview()
         }
@@ -181,10 +201,10 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     suspend fun saveStreamKey(input: String): Boolean {
         val key = StreamKeyStore.normalize(input) ?: return false
         if (!graph.keys.save(key)) {
-            say("保存できませんでした")
+            say(NOT_SAVED)
             return true
         }
-        graph.settings.updateData { it.copy(destination = Destination.STREAM_KEY) }
+        save { it.copy(destination = Destination.STREAM_KEY) }
         say("配信キーを保存しました")
         return true
     }
@@ -203,14 +223,15 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
                     resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                         if (it.moveToFirst()) it.getString(0) else null
                     } ?: "曲"
-                } catch (_: SecurityException) {
+                } catch (_: RuntimeException) {
+                    // 許可が無いときのほか、選んだ先のアプリが、中の失敗をそのまま投げてくることがある。
                     null
                 }
             }
             if (title == null) {
                 say("この曲は使えません")
             } else {
-                graph.settings.updateData {
+                save {
                     val before = it.bgm ?: BgmChoice(uri = "", title = "")
                     it.copy(bgm = before.copy(uri = uri.toString(), title = title.substringBeforeLast('.')))
                 }
@@ -224,18 +245,16 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
 
     fun setPersonalize(on: Boolean) {
         viewModelScope.launch {
-            graph.parts.profileStore.save(graph.parts.profileStore.load().copy(enabled = on))
-            profileState.value = graph.parts.profileStore.load()
+            saveProfile { it.save(it.load().copy(enabled = on)) }
             controller.openPreview()
         }
     }
 
     fun resetProfile() {
         viewModelScope.launch {
-            graph.parts.profileStore.reset()
-            profileState.value = graph.parts.profileStore.load()
+            val saved = saveProfile { it.reset() }
             controller.openPreview()
-            say("学んだ内容を消しました")
+            if (saved) say("学んだ内容を消しました")
         }
     }
 
@@ -266,7 +285,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     fun signOut() {
         viewModelScope.launch {
             graph.auth?.signOut()
-            graph.settings.updateData { it.copy(destination = Destination.STREAM_KEY) }
+            save { it.copy(destination = Destination.STREAM_KEY) }
         }
     }
 
@@ -321,7 +340,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         interruptedState.value = null
         viewModelScope.launch {
             controller.keepInterrupted(session)
-            graph.settings.updateData { it.copy(orientation = session.orientation) }
+            save { it.copy(orientation = session.orientation) }
             controller.start(session.broadcastId?.let(StartRequest::Continue) ?: StartRequest.StreamKey)
         }
     }
@@ -470,5 +489,9 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
     /** 設定が読めるまで待つ。 */
     suspend fun ready() {
         settings.first { it != null }
+    }
+
+    private companion object {
+        const val NOT_SAVED = "保存できませんでした"
     }
 }

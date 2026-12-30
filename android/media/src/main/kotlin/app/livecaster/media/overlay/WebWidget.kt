@@ -93,6 +93,12 @@ internal class WebWidget(
             // 仮想の画面が先に消えた。
             Log.w(TAG, "ウィジェットを開けない", e)
             return
+        } catch (e: RuntimeException) {
+            // 長い配信の途中で、ストアが WebView を更新している・外されている。戻るまで待つ。配信を道連れにしない。
+            Log.w(TAG, "WebView を使えない", e)
+            closePage()
+            reopenLater()
+            return
         }
         reload.run()
     }
@@ -169,6 +175,10 @@ internal class WebWidget(
         window = null
     }
 
+    private fun reopenLater() {
+        main.postDelayed({ if (!closed && web == null) openPage() }, backoff.next())
+    }
+
     private fun retryLater() {
         main.removeCallbacks(reload)
         main.postDelayed(reload, backoff.next())
@@ -217,7 +227,7 @@ internal class WebWidget(
             Log.w(TAG, "ウィジェットが落ちた（メモリ不足など: ${!detail.didCrash()}）")
             if (view !== web) return true
             closePage()
-            if (!closed) main.postDelayed({ if (!closed && web == null) openPage() }, backoff.next())
+            if (!closed) reopenLater()
             return true
         }
     }

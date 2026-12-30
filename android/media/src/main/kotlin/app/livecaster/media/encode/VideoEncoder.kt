@@ -65,7 +65,14 @@ internal class VideoEncoder(
     private fun open(): Pair<MediaCodec, Surface> {
         var failure: Exception? = null
         for (attempt in Attempt.entries) {
-            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val codec = try {
+                MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            } catch (e: Exception) {
+                // ほかのアプリが使い切っている・メディアのサービスが立ち上がり直している。
+                Log.w(TAG, "符号化器を作れない", e)
+                failure = e
+                continue
+            }
             var input: Surface? = null
             try {
                 codec.setCallback(Callback(), handler)

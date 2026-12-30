@@ -51,7 +51,7 @@ private fun EnginePreview(engine: LiveEngine, modifier: Modifier) {
                         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
                             engine.attachPreview(holder.surface, width, height)
 
-                        override fun surfaceDestroyed(holder: SurfaceHolder) = engine.detachPreview()
+                        override fun surfaceDestroyed(holder: SurfaceHolder) = engine.detachPreview(holder.surface)
                     },
                 )
             }

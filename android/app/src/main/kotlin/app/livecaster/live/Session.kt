@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.Mutex
 
 /** 1秒ごとに今の値を渡すと、いちばん長く使ったものが分かる。 */
 internal class LongestUse<T : Any> {
@@ -47,8 +48,14 @@ internal class Session(
     /** この配信のあいだだけ動く仕事。 */
     val jobs = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
 
+    /** 送信の始め直しを1つずつ行う（送信の失敗と、映像の作り直しが重なることがある）。 */
+    val sending = Mutex()
+
     val recordings = mutableListOf<File>()
     var recordingInterrupted = false
+
+    /** 利用者は録画し続けたい。映像を作り直したあと、続きを録るために覚える。 */
+    var wantsRecording = false
 
     /** YouTube の側で配信が始まったのを見た。 */
     var reachedLive = false

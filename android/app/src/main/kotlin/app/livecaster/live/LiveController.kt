@@ -1,6 +1,7 @@
 package app.livecaster.live
 
 import android.os.Build
+import android.util.Log
 import androidx.core.net.toUri
 import androidx.datastore.core.DataStore
 import app.livecaster.BuildConfig
@@ -57,10 +58,12 @@ import app.livecaster.store.OpenSessionStore
 import app.livecaster.store.Recap
 import app.livecaster.store.RecapStore
 import app.livecaster.store.StreamKeyStore
+import app.livecaster.store.save
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.stream.PublishTarget
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -281,7 +284,7 @@ class LiveController(
                 if (scene?.orientation == all.active.orientation) all.copy(activeSceneId = id) else all
             }
         }
-        suggestion.effects?.let { effects -> settingsStore.updateData { it.copy(effects = effects) } }
+        suggestion.effects?.let { effects -> settingsStore.save { it.copy(effects = effects) } }
     }
 
     // ---- 開始と終了
@@ -329,6 +332,12 @@ class LiveController(
                 begin(request)
             } catch (e: LiveApiException) {
                 e.toStartFailure()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 部品の思わぬ失敗で、アプリごと落とさない。何が起きたかだけを残す（中身には、送り先が入ることがある）。
+                Log.e(TAG, "始められない: ${e.javaClass.name}")
+                StartFailure.OTHER
             }
             if (failure == null) return
             abandonStart()
@@ -386,11 +395,16 @@ class LiveController(
         live.jobs.launch { live.publisher.keyFrameRequests.collect { engine.requestKeyFrame() } }
         engine.applyQuality(live.quality.state)
         engine.addSink(live.publisher)
+        // 送り先を決めているあいだ（通信で数秒）にも、カメラや GPU は失われる。
         engine.start()
+        if (engine.state.value !is EngineState.Running) return engine.state.value.toStartFailure()
         live.publisher.start(target)
         live.jobs.launch { live.publisher.state.collect { state -> current.update { it.copy(publish = state) } } }
 
-        val reached = live.publisher.state.first { it is PublishState.Live || it is PublishState.Failed }
+        val (video, reached) = combine(engine.state, live.publisher.state, ::Pair).first { (video, sending) ->
+            video is EngineState.Failed || sending is PublishState.Live || sending is PublishState.Failed
+        }
+        if (video is EngineState.Failed) return video.toStartFailure()
         if (reached is PublishState.Failed) return reached.cause.toStartFailure()
 
         openSessions.write(
@@ -438,7 +452,8 @@ class LiveController(
     }
 
     private fun run(live: Session, broadcast: Broadcast?) {
-        live.jobs.launch { watchPublisher(live) }
+        live.jobs.launch { markConnection(live) }
+        live.jobs.launch { keepSending(live) }
         live.jobs.launch { watchEngine(live) }
         live.jobs.launch { everySecond(live) }
         live.jobs.launch { device.networkChanges.collect { live.publisher.onNetworkChanged() } }
@@ -556,7 +571,8 @@ class LiveController(
         openSessions.clear()
         val summary = parts.sessionLogs.summary(interrupted.sessionId) ?: return
         val files = recordingDirectory.listFiles().orEmpty()
-            .filter { it.isFile && it.lastModified() >= interrupted.startedAtEpochMs }
+            // 書きかけ（.part）は再生できず、次の録画を始めるときに消える。
+            .filter { it.isFile && it.extension == "mp4" && it.lastModified() >= interrupted.startedAtEpochMs }
             .sortedBy(File::lastModified)
         recaps.add(
             Recap(
@@ -582,15 +598,20 @@ class LiveController(
     }
 
     private suspend fun learn(live: Session) {
-        val profile = parts.profileStore.load()
-        val outcome = live.outcome.finish(parts.clock.monotonicMs(), live.sceneUse.longest, live.effectUse.longest ?: EffectSettings())
-        val next = parts.personalizer(remote.value.decision).learn(profile, outcome)
-        if (next != profile) parts.profileStore.save(next)
+        try {
+            val profile = parts.profileStore.load()
+            val outcome = live.outcome.finish(parts.clock.monotonicMs(), live.sceneUse.longest, live.effectUse.longest ?: EffectSettings())
+            val next = parts.personalizer(remote.value.decision).learn(profile, outcome)
+            if (next != profile) parts.profileStore.save(next)
+        } catch (_: IOException) {
+            // 録画で空きが無くなったときなど。学べなくても、終える手順は続ける。
+            Log.w(TAG, "学んだ内容を残せない")
+        }
     }
 
     // ---- 配信中の見張り
 
-    private suspend fun watchPublisher(live: Session) {
+    private suspend fun markConnection(live: Session) {
         var lost = false
         live.publisher.state.collect { state ->
             when (state) {
@@ -605,33 +626,53 @@ class LiveController(
                 is PublishState.Failed -> {
                     if (!lost) live.mark(MarkKind.DISCONNECTED, state.cause.name)
                     lost = true
-                    // 利用者が終えるまで配信をやめない（F-01）。前の接続が相手側に残っていて断られることもある。
-                    delay(RESTART_DELAY_MS)
-                    live.publisher.start(live.target)
                 }
                 else -> Unit
             }
         }
     }
 
-    /** カメラや符号化器が続けられなくなったら、同じ送り先のまま作り直す。 */
+    /**
+     * 利用者が終えるまで配信をやめない（F-01）。前の接続が相手側に残っていて断られることもある。
+     *
+     * 状態は変わったときしか届かない。待っているあいだに「失敗 → 接続中 → 同じ失敗」と進むと何も届かないので、
+     * 届いた値で動かず、毎回いまの状態を見る。
+     */
+    private suspend fun keepSending(live: Session) {
+        while (true) {
+            live.publisher.state.first { it is PublishState.Failed }
+            delay(RESTART_DELAY_MS)
+            live.sending.withLock {
+                if (live.publisher.state.value is PublishState.Failed) live.publisher.start(live.target)
+            }
+        }
+    }
+
+    /** カメラや符号化器が続けられなくなったら、同じ送り先のまま作り直す。動き出してすぐまた失敗しても、続ける。 */
     private suspend fun watchEngine(live: Session) {
         var wait = RESTART_DELAY_MS
-        engine.state.collect { state ->
-            if (state !is EngineState.Failed) return@collect
-            live.mark(MarkKind.ERROR, state.cause.name)
-            while (true) {
-                engine.release()
-                engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
-                if (engine.state.value == EngineState.Ready) break
-                delay(wait)
-                wait = (wait * 2).coerceAtMost(MAX_RESTART_DELAY_MS)
+        while (true) {
+            val failed = engine.state.first { it is EngineState.Failed } as EngineState.Failed
+            live.mark(MarkKind.ERROR, failed.cause.name)
+            engine.release()
+            engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
+            if (engine.state.value == EngineState.Ready) {
+                live.sending.withLock {
+                    // 映像の時刻が 0 に戻るので、送信も始め直す。
+                    live.publisher.stop()
+                    engine.start()
+                    if (engine.state.value is EngineState.Running) live.publisher.start(live.target)
+                }
+                if (live.wantsRecording && engine.state.value is EngineState.Running) startRecording()
+                // しばらく続けて動いたら、次に失敗したときはすぐ作り直す。
+                withTimeoutOrNull(STEADY_MS) { engine.state.first { it is EngineState.Failed } }
+                if (engine.state.value !is EngineState.Failed) {
+                    wait = RESTART_DELAY_MS
+                    continue
+                }
             }
-            wait = RESTART_DELAY_MS
-            // 映像の時刻が 0 に戻るので、送信も始め直す。
-            live.publisher.stop()
-            engine.start()
-            live.publisher.start(live.target)
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(MAX_RESTART_DELAY_MS)
         }
     }
 
@@ -796,13 +837,19 @@ class LiveController(
 
     fun toggleRecording() {
         scope.launch {
-            if (engine.recording.value is RecordingState.On) finishRecording() else startRecording()
+            if (engine.recording.value is RecordingState.On) {
+                session?.wantsRecording = false
+                finishRecording()
+            } else {
+                startRecording()
+            }
         }
     }
 
     private suspend fun startRecording() {
         if (current.value.stage != Stage.LIVE || !remote.value.isOn(Feature.RECORDING)) return
         val setting = settings.first()
+        session?.wantsRecording = true
         engine.startRecording(RecordingConfig(recordingDirectory, splitEveryMs = setting.recordSplitMinutes * 60_000L))
     }
 
@@ -824,6 +871,8 @@ class LiveController(
                     live.mark(MarkKind.RECORDING_STOPPED)
                 } else {
                     live.recordingInterrupted = true
+                    // 空きが無いなど。同じ失敗をくり返さない。
+                    live.wantsRecording = false
                     live.mark(MarkKind.RECORDING_FAILED, failure.name)
                 }
             }
@@ -878,7 +927,11 @@ class LiveController(
         /** 端末の時計と YouTube の時計のずれとして見込む分。 */
         const val CLOCK_SLACK_MS = 10_000L
         const val MIN_KBPS = 1_000
+        const val TAG = "LiveController"
         const val RESTART_DELAY_MS = 3_000L
+
+        /** 作り直しが効いたと見てよい長さ。 */
+        const val STEADY_MS = 10_000L
         const val MAX_RESTART_DELAY_MS = 30_000L
         const val HEAT_EVERY_SEC = 10L
 

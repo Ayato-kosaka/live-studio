@@ -14,7 +14,7 @@
 
 | 機能 | 要求 | 実装の場所（画面 → 進行 → 処理） | 走った試験 | 状態 |
 |---|---|---|---|---|
-| F-01 開始・終了・再接続 | OW-002・013 | `ui/PrepareScreen`・`ui/LiveScreen` → `live/LiveController`・`live/LiveService` → stream `RtmpStreamPublisher` | stream `RtmpDeliveryTest`・`ReconnectTest`・`RejectionTest`（本物の受信サーバー）、app `StandOnJvmTest`・`LiveControllerTest` | 実機待ち（本物の YouTube・モバイル回線・画面を消したままの継続） |
+| F-01 開始・終了・再接続 | OW-002・013 | `ui/PrepareScreen`・`ui/LiveScreen` → `live/LiveController`・`live/LiveService` → stream `RtmpStreamPublisher` | stream `RtmpDeliveryTest`・`ReconnectTest`・`RejectionTest`（本物の受信サーバー）、app `StandOnJvmTest`・`LiveControllerTest`・`LaunchTest`（出荷する組み立てで開く・前面サービス） | 実機待ち（本物の YouTube・モバイル回線・画面を消したままの継続） |
 | F-02 ログインと配信枠・配信キー | OW-012 | `ui/Panels`・`ui/PrepareScreen` → `auth/GoogleAuthSession`・`store/StreamKeyStore` → core `YouTubeLiveApi` | core `OAuthSessionTest`、fakeyt `YouTubeLiveApiTest`、app `YouTubeWiringTest`・`StandOnJvmTest`・`StreamKeyStoreTest` | 実機待ち（Google の同意の画面・本物の API。OAuth クライアントの登録が要る。登録するまでの版にはログインが入らない） |
 | F-03 続きから配信 | OW-013 | `ui/Panels` → `live/LiveController`（`Continue`・`keepBroadcastLive`）→ core `YouTubeLiveApi.disableAutoStop` | app `LiveControllerTest`・`YouTubeWiringTest` | 実機待ち（2台の端末での引き継ぎ） |
 | F-04 カメラと消音 | OW-009 | `ui/LiveScreen`・`ui/Panels`（非対応機種には「切替」を案内）→ `live/LiveController` → media `camera/`・`input/DeviceInputs` | media `CameraCatalogTest`・`CameraChoicesTest`、app `LiveControllerTest`・`ScreensTest` | 実機待ち |
@@ -42,6 +42,27 @@
 | F-10 | 迷惑なコメントを選ぶ判定はあるのに、どの画面からも使われていなかった | コメントの画面に「迷惑かも」を足した。選ぶだけで、消すのは配信者 |
 | F-11 | 熱い端末でも最初は選んだ画質で始まり、直後に下がって画が乱れた | 始める前の熱を先に渡し、下げた画質から始める |
 | F-15 | 新しい版があっても、お知らせを開くまで分からなかった | 設定の丸印に含める |
+
+## 長い配信で落ちる・止まるところを点検して、直したもの
+
+「試験」が空のものは、GPU・カメラ・WebView が要り、端末なしでは確かめられない（組み立てと lint だけ通っている）。
+
+| 起きること | 直し方 | 試験 |
+|---|---|---|
+| 熱・回線・通話の見張りを OS に断られると、アプリを開いた瞬間に落ちる | その値だけを諦めて開く | `LaunchTest` |
+| 送信が同じ理由で続けて断られると、始め直しが止まったままになる | 届いた知らせではなく、いまの状態を見て始め直す | `LiveControllerTest` |
+| 送信の始め直しと映像の作り直しが重なると、アプリが落ちる | 始め直しを1つずつ行う | `LiveControllerTest` |
+| 映像を作り直した直後にまた失敗すると、映像が戻らない | 間を空けながら、戻るまで続ける | `LiveControllerTest` |
+| 枠を作る通信のあいだにカメラ・GPU を失うと、アプリが落ちる。つなぐ途中なら待ち続ける | 始められない理由として画面に出す | `LiveControllerTest` |
+| 録画などで空きが無くなると、設定・学習の保存で落ちる | 保存を諦め、終える手順は続ける | `LiveControllerTest` |
+| 映像を作り直すと、録画が止まったままになる | 利用者が止めていなければ、続きを別のファイルに録る | `LiveControllerTest` |
+| 落ちたあとのまとめに、再生できない書きかけの録画が並ぶ | 書き終えたものだけを出す | `LiveControllerTest` |
+| 前後同時に使える組の選び方しだいで、1台だけの配信でも超広角などで写す | 主のカメラを含む組を選ぶ | `CameraCatalogTest` |
+| 失敗の知らせが無いまま、カメラの絵（5秒）や符号化（8秒）が止まる | 見張って、カメラを開き直す・映像を作り直す | 止まったことの判定だけ `TimingTest` |
+| GPU の文脈を失うと、アプリが落ちるか、カメラと符号化器を放せず次が開けない | 作り直しに回し、片づけは途中で失敗しても最後まで行う | |
+| 作り直しの途中で配信を終えると、カメラを握ったままになる | 片づけは途中でやめない | |
+| 準備から配信へ画面が替わるとき、前の面の片づけが新しいプレビューを消すことがある | 自分の面のときだけ外す | |
+| 配信中に WebView が更新されると、アプリが落ちる | そのウィジェットだけを閉じ、開き直しを続ける | |
 
 ## 画面から届かないと分かっていること
 

@@ -77,6 +77,22 @@ class CameraCatalogTest {
     }
 
     @Test
+    fun 前後同時の組は主のカメラを含むものを選ぶ() {
+        val cameras = listOf(
+            "0" to CameraFacing.BACK, "1" to CameraFacing.FRONT, "2" to CameraFacing.BACK, "3" to CameraFacing.FRONT,
+        )
+        val picked = CameraCatalog.pickTogether(cameras, linkedSetOf(setOf("2", "3"), setOf("2", "1"), setOf("1", "0"), setOf("0", "2")))
+        assertEquals(mapOf(CameraFacing.BACK to "0", CameraFacing.FRONT to "1"), picked)
+    }
+
+    @Test
+    fun 前と後ろがそろわない組は使わない() {
+        val cameras = listOf("0" to CameraFacing.BACK, "1" to CameraFacing.FRONT, "2" to CameraFacing.BACK)
+        assertEquals(null, CameraCatalog.pickTogether(cameras, setOf(setOf("0", "2"), setOf("1"), setOf("9", "1"))))
+        assertEquals(null, CameraCatalog.pickTogether(cameras, emptySet()))
+    }
+
+    @Test
     fun カメラの無い端末でも落ちない() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
         assertEquals(emptyList(), CameraCatalog.read(context).capabilities.cameras)

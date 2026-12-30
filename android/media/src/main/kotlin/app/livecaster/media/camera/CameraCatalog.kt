@@ -50,22 +50,44 @@ internal class CameraCatalog private constructor(
                 return CameraCatalog(emptyMap(), together = false)
             }
             val all = try {
-                manager.cameraIdList.mapNotNull { read(manager, it) }
+                manager.cameraIdList.mapNotNull { readOrNull(manager, it) }
             } catch (e: CameraAccessException) {
                 Log.w(TAG, "カメラの一覧を読めない", e)
                 emptyList()
             }
-            val pairs = concurrentIds(manager)
-            // 一覧の先頭が、その向きの主のカメラ。前後同時に使える組があれば、その組を選ぶ。
-            val pair = pairs.firstNotNullOfOrNull { ids ->
-                val back = all.firstOrNull { it.id in ids && it.capabilities.facing == CameraFacing.BACK }
-                val front = all.firstOrNull { it.id in ids && it.capabilities.facing == CameraFacing.FRONT }
-                if (back != null && front != null) mapOf(CameraFacing.BACK to back, CameraFacing.FRONT to front) else null
-            }
+            // 一覧の先頭が、その向きの主のカメラ。
             val single = CameraFacing.entries.mapNotNull { facing ->
                 all.firstOrNull { it.capabilities.facing == facing }?.let { facing to it }
             }.toMap()
+            val pair = pickTogether(all.map { it.id to it.capabilities.facing }, concurrentIds(manager))
+                ?.mapValues { (_, id) -> all.first { it.id == id } }
             return CameraCatalog(pair ?: single, together = pair != null)
+        }
+
+        /**
+         * 前後同時に使える組から1つ選ぶ。[cameras] は端末の一覧の順で、向きごとの先頭が主のカメラ。
+         *
+         * 選んだ組は1台だけの配信でも使う。[sets] の順番は決まっていないので、主のカメラを多く含む組を選ぶ
+         * （先頭の組を取ると、いつも超広角で写す端末が出る）。
+         */
+        internal fun pickTogether(cameras: List<Pair<String, CameraFacing>>, sets: Set<Set<String>>): Map<CameraFacing, String>? {
+            val main = CameraFacing.entries.mapNotNull { facing -> cameras.firstOrNull { it.second == facing }?.first }
+            return sets.mapNotNull { ids ->
+                CameraFacing.entries.associateWith { facing ->
+                    cameras.firstOrNull { it.first in ids && it.second == facing }?.first ?: return@mapNotNull null
+                }
+            }.maxByOrNull { pair -> pair.values.count { it in main } }
+        }
+
+        /** 1台を読めなくても、ほかのカメラは使う。 */
+        private fun readOrNull(manager: CameraManager, id: String): CameraSpec? = try {
+            read(manager, id)
+        } catch (e: CameraAccessException) {
+            Log.w(TAG, "カメラ $id を読めない", e)
+            null
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "カメラ $id を読めない", e)
+            null
         }
 
         private fun concurrentIds(manager: CameraManager): Set<Set<String>> {

@@ -279,7 +279,7 @@ class EngineE2eTest {
             assertColor(Color.BLACK, checkNotNull(screen.picture).at(0.05f, 0.5f), "余白")
             engine.start()
             waitFor("配信") { sink.of(EncodedFrame.Kind.VIDEO).size > 30 }
-            engine.detachPreview()
+            engine.detachPreview(screen.surface)
             val shown = screen.count
             val sent = sink.of(EncodedFrame.Kind.VIDEO).size
             waitFor("外しても続く") { sink.of(EncodedFrame.Kind.VIDEO).size > sent + 30 }

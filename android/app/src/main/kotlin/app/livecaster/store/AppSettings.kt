@@ -1,6 +1,7 @@
 package app.livecaster.store
 
 import androidx.datastore.core.CorruptionException
+import androidx.datastore.core.DataStore
 import androidx.datastore.core.Serializer
 import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.control.QualityTarget
@@ -8,6 +9,7 @@ import app.livecaster.core.control.Resolution
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.youtube.Privacy
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.serialization.Serializable
@@ -63,6 +65,14 @@ data class AppSettings(
         val DIM_MINUTES = listOf(0, 1, 3, 10)
         val COMMENT_SCALES = listOf(0.85f, 1f, 1.25f, 1.5f)
     }
+}
+
+/** 設定を変えて残す。端末の空きが無いなどで書けなければ、変えずに false（録画で空きが無くなっても、配信を落とさない）。 */
+suspend fun DataStore<AppSettings>.save(transform: (AppSettings) -> AppSettings): Boolean = try {
+    updateData(transform)
+    true
+} catch (_: IOException) {
+    false
 }
 
 object AppSettingsSerializer : Serializer<AppSettings> {

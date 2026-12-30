@@ -20,6 +20,7 @@ import app.livecaster.core.scene.SceneCodec
 import app.livecaster.media.audio.AudioEngine
 import app.livecaster.media.encode.SinkHub
 import app.livecaster.media.engine.ProblemBoard
+import app.livecaster.media.engine.StallDetector
 import app.livecaster.media.engine.VideoPipeline
 import app.livecaster.media.engine.VideoSettings
 import app.livecaster.media.engine.WidgetFactory
@@ -30,6 +31,7 @@ import app.livecaster.media.record.Recorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -150,12 +152,15 @@ class DefaultLiveEngine internal constructor(
     }
 
     override suspend fun release() = lifecycle.withLock {
-        stopLocked()
-        closeParts()
-        stateFlow.value = EngineState.Idle
+        // 途中でやめると、カメラを握ったままの部品がどこからも片づけられなくなる。
+        withContext(NonCancellable) {
+            stopLocked()
+            closeParts()
+            stateFlow.value = EngineState.Idle
+        }
     }
 
-    private suspend fun closeParts() {
+    private suspend fun closeParts() = withContext(NonCancellable) {
         statsJob?.cancel()
         statsJob = null
         statsFlow.value = EngineStats()
@@ -175,8 +180,9 @@ class DefaultLiveEngine internal constructor(
         video?.attachPreview(surface, width, height) ?: Unit
     }
 
-    override fun detachPreview() {
+    override fun detachPreview(surface: Surface) {
         val pipeline = synchronized(lock) {
+            if (previewTarget?.first !== surface) return
             previewTarget = null
             video
         }
@@ -188,6 +194,7 @@ class DefaultLiveEngine internal constructor(
     override fun removeSink(sink: EncodedFrameSink) = hub.remove(sink)
 
     override suspend fun start() = lifecycle.withLock {
+        if (stateFlow.value is EngineState.Failed) return@withLock
         check(stateFlow.value is EngineState.Ready) { "準備ができていない" }
         val pipeline = checkNotNull(video)
         val current = checkNotNull(synchronized(lock) { config })
@@ -203,7 +210,7 @@ class DefaultLiveEngine internal constructor(
         Unit
     }
 
-    override suspend fun stop() = lifecycle.withLock { stopLocked() }
+    override suspend fun stop() = lifecycle.withLock { withContext(NonCancellable) { stopLocked() } }
 
     private suspend fun stopLocked() {
         val wasRunning = stateFlow.value is EngineState.Running
@@ -304,6 +311,7 @@ class DefaultLiveEngine internal constructor(
         var lastEncoded = pipeline.encoded.get()
         var droppedBase = pipeline.dropped.get()
         var running = false
+        val stall = StallDetector(ENCODER_STALL_MS)
         while (true) {
             delay(1_000)
             val nowRunning = stateFlow.value is EngineState.Running
@@ -312,6 +320,19 @@ class DefaultLiveEngine internal constructor(
                 pipeline.composeTime.clear()
             }
             running = nowRunning
+            // カメラが止まっていても画は描き続ける作りなので、1枚も出てこないのは GPU か符号化器が固まったとき。
+            // 失敗の知らせが来ない固まり方は、ここで見つけないと、止まった配信がいつまでも続く。
+            if (!nowRunning) {
+                stall.reset()
+            } else if (stall.isStalled(pipeline.encoded.get(), clock.monotonicMs())) {
+                Log.e(TAG, "符号化が止まったまま動かない")
+                // 同時に終えられていたら、終わった方を残す。
+                val now = stateFlow.value
+                if (now is EngineState.Running && stateFlow.compareAndSet(now, EngineState.Failed(EngineFailure.ENCODER))) {
+                    synchronized(lock) { recorder }?.stop()
+                }
+                return
+            }
             val nowNs = System.nanoTime()
             val seconds = (nowNs - lastNs) / 1e9f
             val captured = pipeline.captured.get()
@@ -341,6 +362,9 @@ class DefaultLiveEngine internal constructor(
 
     private companion object {
         const val TAG = "LiveEngine"
+
+        /** 符号化器の作り直し（続けて失敗しても3秒ほど）と取り違えない長さ。 */
+        const val ENCODER_STALL_MS = 8_000L
 
         /** [prepare] で [EngineConfig.quality] に置き換わる。 */
         val INITIAL_QUALITY = QualityState(

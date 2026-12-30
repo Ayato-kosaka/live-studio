@@ -57,6 +57,9 @@ interface FrameSource {
 
     fun update(request: FrameRequest)
 
+    /** 開いているのに絵が来ないときに、開き直す。自分で開き直している途中なら何もしない。 */
+    fun restart() = Unit
+
     /** 1度だけ呼ぶ。もう [SurfaceTexture] に触らなくなったら [onClosed] を呼ぶ（そのあとで片づけられるように）。 */
     fun close(onClosed: () -> Unit)
 }

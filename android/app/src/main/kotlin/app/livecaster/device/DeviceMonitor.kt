@@ -18,6 +18,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import app.livecaster.core.control.ThermalStatus
@@ -94,11 +95,25 @@ class AndroidDeviceMonitor(context: Context) : DeviceMonitor {
             IntentFilter(Intent.ACTION_BATTERY_CHANGED),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )?.let(::readBattery)
-        power.addThermalStatusListener(ContextCompat.getMainExecutor(app)) { status ->
-            current.update { it.copy(thermal = status.toThermalStatus()) }
+        orSkip("熱") {
+            power.addThermalStatusListener(ContextCompat.getMainExecutor(app)) { status ->
+                current.update { it.copy(thermal = status.toThermalStatus()) }
+            }
         }
-        connectivity.registerDefaultNetworkCallback(NetworkWatcher(), main)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) watchAudioMode() else pollAudioMode()
+        // 見張れないときは、つながっているものとして始めさせる。回線が無ければ、送信の側で分かる。
+        orSkip("回線") { connectivity.registerDefaultNetworkCallback(NetworkWatcher(), main) } ?: current.update { it.copy(online = true) }
+        orSkip("通話") { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) watchAudioMode() else pollAudioMode() }
+    }
+
+    /**
+     * OS の側の都合で断られることがある（熱の仕組みの無い機種・登録の上限など）。どれも `RuntimeException` で届く。
+     * ここで落ちるとアプリを開くことさえできないので、その値だけを諦めて null を返す。
+     */
+    private inline fun <T> orSkip(what: String, watch: () -> T): T? = try {
+        watch()
+    } catch (e: RuntimeException) {
+        Log.w("DeviceMonitor", "$what を見張れない", e)
+        null
     }
 
     override fun hasCameraAndMicrophone(): Boolean = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -106,7 +121,7 @@ class AndroidDeviceMonitor(context: Context) : DeviceMonitor {
 
     override fun headroom(): Float? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return power.getThermalHeadroom(HEADROOM_FORECAST_SEC).takeUnless { it.isNaN() }
+        return orSkip("熱の予測") { power.getThermalHeadroom(HEADROOM_FORECAST_SEC) }?.takeUnless { it.isNaN() }
     }
 
     @Synchronized

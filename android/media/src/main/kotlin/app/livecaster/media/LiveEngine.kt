@@ -188,15 +188,21 @@ interface LiveEngine : AutoCloseable {
     /** プレビューの出し先。符号化とは別で、付け外ししても配信に影響しない。[surface] が消える前に必ず [detachPreview] を呼ぶ。 */
     fun attachPreview(surface: Surface, width: Int, height: Int)
 
-    /** 描画が [Surface] を使い終わるまで待って返る（`surfaceDestroyed` の中から呼べるように）。待つのはこの関数だけ。 */
-    fun detachPreview()
+    /**
+     * 描画が [surface] を使い終わるまで待って返る（`surfaceDestroyed` の中から呼べるように）。待つのはこの関数だけ。
+     * 既に別の面に替わっていれば何もしない（準備と配信中の画面が入れ替わるとき、前の面の片づけが後から来ることがある）。
+     */
+    fun detachPreview(surface: Surface)
 
     /** 受け手を足す。走っている途中なら、いまの形を渡し、次のキーフレームから渡し始める。 */
     fun addSink(sink: EncodedFrameSink)
 
     fun removeSink(sink: EncodedFrameSink)
 
-    /** 符号化を始める。[EngineState.Ready] でなければ [IllegalStateException]。 */
+    /**
+     * 符号化を始める。準備のあとに失敗していたら何もせず、[EngineState.Failed] のまま返る（準備からここまでの間にも、
+     * カメラや GPU は失われる）。準備していなければ [IllegalStateException]。
+     */
     suspend fun start()
 
     /** 符号化を止め、録画を閉じて [EngineState.Ready] に戻る。走っていなければ何もしない。 */

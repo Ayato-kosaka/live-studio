@@ -1,6 +1,7 @@
 package app.livecaster.media.overlay
 
 import android.graphics.Bitmap
+import android.util.Log
 import app.livecaster.media.gl.AndroidGl
 import app.livecaster.media.gl.ContentRect
 import java.util.concurrent.ExecutorService
@@ -63,7 +64,13 @@ internal class OverlayTextures(
         paintCount++
         try {
             worker.execute {
-                val painted = painter.paint(wanted)
+                val painted = try {
+                    painter.paint(wanted)
+                } catch (e: RuntimeException) {
+                    // 読めない画像など。この1枚を出さないだけで、配信は続ける。
+                    Log.w(TAG, "貼り付けを描けない", e)
+                    null
+                }
                 postToGl { finish(layerId, slot, wanted, painted) }
             }
         } catch (_: RejectedExecutionException) {
@@ -96,5 +103,9 @@ internal class OverlayTextures(
         closed = true
         worker.shutdownNow()
         retain(emptySet())
+    }
+
+    private companion object {
+        const val TAG = "OverlayTextures"
     }
 }

@@ -87,8 +87,11 @@ internal class EglCore : AutoCloseable {
         }
 
         override fun close() {
-            makeOffscreenCurrent()
-            EGL14.eglDestroySurface(display, surface)
+            try {
+                makeOffscreenCurrent()
+            } finally {
+                EGL14.eglDestroySurface(display, surface)
+            }
         }
     }
 

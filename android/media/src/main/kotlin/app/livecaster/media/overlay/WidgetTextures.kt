@@ -6,6 +6,7 @@ import android.view.Surface
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.SceneCodec
 import app.livecaster.media.engine.RateLimiter
+import app.livecaster.media.engine.takeImages
 import app.livecaster.media.gl.AndroidGl
 
 /** ウィジェットの絵を受け取る。ページが描き直したときだけ、上限の頻度までテクスチャに取り込む。GL のスレッドだけから使う。 */
@@ -40,7 +41,7 @@ internal class WidgetTextures(
         fun update(nowNs: Long, maxFps: Int) {
             widget.setMaxFps(maxFps)
             if (pending == 0 || !limiter.tryAcquire(nowNs, maxFps)) return
-            repeat(pending) { stream.updateTexImage() }
+            stream.takeImages(pending)
             pending = 0
             stream.getTransformMatrix(matrix)
             hasImage = true

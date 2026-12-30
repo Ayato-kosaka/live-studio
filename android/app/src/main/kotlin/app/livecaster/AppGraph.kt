@@ -95,7 +95,7 @@ open class LiveCasterApp : Application() {
     val graph: AppGraph by lazy { createGraph().also { it.start() } }
 
     protected open fun createGraph(): AppGraph {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1) + safetyNet("LiveCaster"))
         // 控えと機種変更の対象外の場所。
         val directory = noBackupFilesDir
         val auth = if (BuildConfig.GOOGLE_SIGN_IN) GoogleAuthSession(this, directory) else null

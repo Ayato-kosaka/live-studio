@@ -46,6 +46,9 @@ class FakeEngine(
 
     /** 試験で、次の準備を失敗させる。 */
     var nextPrepareFailure: EngineFailure? = null
+
+    /** 始めた直後に、これから何回失敗するか。 */
+    var failuresAfterStart = 0
     var config: EngineConfig? = null
         private set
     var scene: Scene? = null
@@ -62,6 +65,7 @@ class FakeEngine(
         private set
     val sinks = mutableListOf<EncodedFrameSink>()
     private var preview: Job? = null
+    private var shownOn: Surface? = null
 
     override suspend fun prepare(config: EngineConfig) {
         state.value = EngineState.Preparing
@@ -79,6 +83,7 @@ class FakeEngine(
 
     override fun attachPreview(surface: Surface, width: Int, height: Int) {
         preview?.cancel()
+        shownOn = surface
         preview = scope.launch {
             val paint = Paint()
             while (isActive && surface.isValid) {
@@ -96,9 +101,8 @@ class FakeEngine(
         }
     }
 
-    override fun detachPreview() {
-        preview?.cancel()
-        preview = null
+    override fun detachPreview(surface: Surface) {
+        if (surface === shownOn) close()
     }
 
     override fun addSink(sink: EncodedFrameSink) {
@@ -110,7 +114,13 @@ class FakeEngine(
     }
 
     override suspend fun start() {
+        if (state.value is EngineState.Failed) return
         check(state.value == EngineState.Ready)
+        if (failuresAfterStart > 0) {
+            failuresAfterStart--
+            state.value = EngineState.Failed(EngineFailure.GPU)
+            return
+        }
         state.value = EngineState.Running(clock.monotonicMs())
     }
 
@@ -157,7 +167,10 @@ class FakeEngine(
         if (recording.value is RecordingState.On) recording.value = RecordingState.Finished(listOfNotNull(recordingFile))
     }
 
-    override fun close() = detachPreview()
+    override fun close() {
+        preview?.cancel()
+        preview = null
+    }
 
     companion object {
         val DEFAULT_CAPABILITIES = EngineCapabilities(

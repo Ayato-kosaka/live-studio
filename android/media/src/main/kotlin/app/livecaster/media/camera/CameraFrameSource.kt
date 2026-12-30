@@ -103,6 +103,13 @@ internal class CameraFrameSource(
         }
     }
 
+    override fun restart() {
+        handler.post {
+            // 開く途中・空くのを待っている途中は、そちらに任せる。
+            if (!closed && device != null && session != null) onOpenFailed(EngineFailure.CAMERA, null)
+        }
+    }
+
     override fun close(onClosed: () -> Unit) {
         handler.post {
             if (closed) return@post

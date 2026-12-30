@@ -103,6 +103,24 @@ class TimingTest {
     }
 
     @Test
+    fun 数が進んでいるあいだは固まったと見ない() {
+        val stall = StallDetector(limitMs = 5_000)
+        assertFalse((0L..60_000L step 1_000).any { stall.isStalled(count = it, nowMs = it) })
+    }
+
+    @Test
+    fun 決めた長さ進まなければ固まったと見て数え直せる() {
+        val stall = StallDetector(limitMs = 5_000)
+        assertFalse(stall.isStalled(0, 100_000))
+        assertFalse(stall.isStalled(0, 104_999))
+        assertTrue(stall.isStalled(0, 105_000))
+        stall.reset()
+        assertFalse(stall.isStalled(0, 105_001))
+        assertTrue(stall.isStalled(0, 110_001))
+        assertFalse(stall.isStalled(1, 110_002))
+    }
+
+    @Test
     fun 直近だけの95パーセンタイルを返す() {
         val p = RollingPercentile(capacity = 100)
         assertNull(p.p95())

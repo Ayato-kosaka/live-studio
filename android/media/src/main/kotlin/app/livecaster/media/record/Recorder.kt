@@ -140,6 +140,10 @@ internal class Recorder(
         } catch (e: IOException) {
             Log.e(TAG, "録画に書けない", e)
             failure = if (freeBytes() < SAFETY_BYTES) RecordingFailure.NO_SPACE else RecordingFailure.WRITE_ERROR
+        } catch (e: RuntimeException) {
+            // 機種ごとの MP4 の書き手が、約束に無い例外を投げることがある。このスレッドで落ちると配信ごと終わる。
+            Log.e(TAG, "録画の失敗", e)
+            failure = RecordingFailure.WRITE_ERROR
         } finally {
             if (failure != null) closeAfterFailure()
             lock.withLock {
@@ -206,6 +210,8 @@ internal class Recorder(
         try {
             closePart()
         } catch (e: IOException) {
+            Log.w(TAG, "書きかけの録画を残せない", e)
+        } catch (e: RuntimeException) {
             Log.w(TAG, "書きかけの録画を残せない", e)
         }
     }

@@ -73,6 +73,9 @@ class FakePublisher(private val clock: Clock) : StreamPublisher {
     /** 次につなぐときの結果。null ならつながる。 */
     var nextFailure: PublishFailure? = null
 
+    /** これから何回続けて断るか。 */
+    var refusals = 0
+
     /** つながらないまま、試し続ける。 */
     var neverConnect = false
     var target: PublishTarget? = null
@@ -85,7 +88,11 @@ class FakePublisher(private val clock: Clock) : StreamPublisher {
         this.target = target
         val failure = nextFailure
         nextFailure = null
-        if (neverConnect) lose() else if (failure == null) connected() else state.value = PublishState.Failed(failure)
+        if (refusals > 0) {
+            refusals--
+            state.value = PublishState.Connecting
+            state.value = PublishState.Failed(PublishFailure.REJECTED)
+        } else if (neverConnect) lose() else if (failure == null) connected() else state.value = PublishState.Failed(failure)
     }
 
     fun connected(reconnects: Int = 0) {
@@ -127,9 +134,13 @@ class FakePersonalizer : Personalizer {
 }
 
 class FakeProfileStore(var profile: StreamProfile = StreamProfile()) : ProfileStore {
+    /** 端末の空きが無い。 */
+    var full = false
+
     override suspend fun load() = profile
 
     override suspend fun save(profile: StreamProfile) {
+        if (full) throw IOException("空きが無い")
         this.profile = profile
     }
 
@@ -252,6 +263,9 @@ class FakeLiveApi : LiveApi {
     val unbanned = mutableListOf<String>()
     val deleted = mutableListOf<String>()
 
+    /** 枠を作る直前に起きること。 */
+    var beforeCreate: () -> Unit = {}
+
     /** 次の要求を失敗させる。 */
     var nextError: LiveApiError? = null
     var viewers: Long? = null
@@ -278,6 +292,7 @@ class FakeLiveApi : LiveApi {
     }
 
     override suspend fun createBroadcast(request: NewBroadcast): Broadcast {
+        beforeCreate()
         failIfAsked()
         return put(
             Broadcast(

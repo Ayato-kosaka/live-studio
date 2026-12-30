@@ -136,6 +136,7 @@ internal class VideoPipeline(
     private val pacer = FramePacer(initial.quality.fps)
     private var latencyNs = 0L
     private val firstImage = CompletableDeferred<EngineFailure?>()
+    private val cameraStall = StallDetector(CAMERA_STALL_MS)
     private val gpuReady = CompletableDeferred<EngineFailure?>()
 
     private var session: Session? = null
@@ -215,7 +216,12 @@ internal class VideoPipeline(
             guarded { retireEncoder { done.complete(Unit) } }
             if (failed) done.complete(Unit)
         }
-        done.await()
+        awaitGl(done)
+    }
+
+    /** GPU か符号化器が固まっていると、GL のスレッドはもう戻らない。配信の終了まで道連れにしない。 */
+    private suspend fun awaitGl(done: CompletableDeferred<Unit>) {
+        if (withTimeoutOrNull(GL_WAIT_MS) { done.await() } == null) Log.e(TAG, "GL のスレッドが戻らない")
     }
 
     fun requestKeyFrame() {
@@ -247,14 +253,10 @@ internal class VideoPipeline(
     suspend fun close() {
         val done = CompletableDeferred<Unit>()
         glHandler.post {
-            try {
-                tearDown()
-            } catch (e: GlException) {
-                Log.w(TAG, "片づけの途中", e)
-            }
+            tearDown()
             done.complete(Unit)
         }
-        done.await()
+        awaitGl(done)
         glThread.quitSafely()
         encoderThread.quitSafely()
     }
@@ -306,26 +308,35 @@ internal class VideoPipeline(
         glHandler.removeCallbacksAndMessages(null)
         if (!::egl.isInitialized) return
         displays.unregisterDisplayListener(displayListener)
-        encoderWindow?.close()
+        closing { encoderWindow?.close() }
         encoderWindow = null
         encoder?.release()
         encoder = null
         retiring?.release()
         retiring = null
-        (sources.values + listOfNotNull(shown)).toSet().forEach { it.dispose() }
+        (sources.values + listOfNotNull(shown)).toSet().forEach { closing { it.dispose() } }
         sources.clear()
         shown = null
         if (::widgets.isInitialized) {
-            widgets.close()
-            overlays.close()
-            gpuTimer.close()
-            compositor.close()
+            closing { widgets.close() }
+            closing { overlays.close() }
+            closing { gpuTimer.close() }
+            closing { compositor.close() }
         }
-        composed?.let(gl::deleteTarget)
+        composed?.let { closing { gl.deleteTarget(it) } }
         composed = null
-        preview?.window?.close()
+        closing { preview?.window?.close() }
         preview = null
-        egl.close()
+        closing { egl.close() }
+    }
+
+    /** GPU が失われたあとの片づけでも、残りを続ける。途中でやめると、カメラと符号化器を握ったままになり、次が開けない。 */
+    private inline fun closing(step: () -> Unit) {
+        try {
+            step()
+        } catch (e: GlException) {
+            Log.w(TAG, "片づけの途中", e)
+        }
     }
 
     private fun apply(next: VideoSettings) {
@@ -389,6 +400,7 @@ internal class VideoPipeline(
                     glHandler,
                     encoderHandler,
                     inputs.createVideo(facing),
+                    onGl = ::post,
                     onFrame = { source, at, skipped -> guarded { onSourceFrame(source, at, skipped) } },
                     onProblem = { source, failure -> onSourceProblem(source, failure) },
                 ).also { it.open(request) }
@@ -454,7 +466,17 @@ internal class VideoPipeline(
 
     private fun renderHeld() {
         if (!isWatched()) return
+        reviveCamera()
         render(SystemClock.elapsedRealtimeNanos() - latencyNs, held = true)
+    }
+
+    /** 失敗の知らせも無いまま絵が来なくなることがある。待っていても戻らないので、開き直す。 */
+    private fun reviveCamera() {
+        val source = plan.main?.let { sources[it] } ?: return cameraStall.reset()
+        if (!cameraStall.isStalled(captured.get(), clock.monotonicMs())) return
+        Log.w(TAG, "カメラの絵が来ない")
+        cameraStall.reset()
+        source.restart()
     }
 
     /** カメラのコマが来なければ、[afterNs] 後に最後の画を描く。 */
@@ -750,6 +772,12 @@ internal class VideoPipeline(
         const val PLACE_ENCODER = "video-encoder"
         const val FIRST_IMAGE_WAIT_MS = 5_000L
         const val RETIRE_WAIT_MS = 500L
+
+        /** 暗い所での長い露出や、開き直しの途中と取り違えない長さ。 */
+        const val CAMERA_STALL_MS = 5_000L
+
+        /** [RETIRE_WAIT_MS] と、カメラを放す長さより長く。 */
+        const val GL_WAIT_MS = 5_000L
         const val DETACH_WAIT_MS = 2_000L
         const val REDUCED_PREVIEW_FPS = 10
         const val MAX_ENCODER_FAILURES = 5

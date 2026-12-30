@@ -126,6 +126,26 @@ internal class RollingPercentile(private val capacity: Int = 300) {
     fun clear() = values.clear()
 }
 
+/** 数が進まなくなったことを見つける。 */
+internal class StallDetector(private val limitMs: Long) {
+    private var last: Long? = null
+    private var movedAtMs = 0L
+
+    /** [count] が [limitMs] のあいだ変わっていなければ true。 */
+    fun isStalled(count: Long, nowMs: Long): Boolean {
+        if (count != last) {
+            last = count
+            movedAtMs = nowMs
+        }
+        return nowMs - movedAtMs >= limitMs
+    }
+
+    /** ここから数え直す。 */
+    fun reset() {
+        last = null
+    }
+}
+
 /** 続けて失敗したときに、間隔を延ばしながらやり直す。 */
 internal class Backoff(private val firstMs: Long, private val maxMs: Long) {
     private var nextMs = firstMs

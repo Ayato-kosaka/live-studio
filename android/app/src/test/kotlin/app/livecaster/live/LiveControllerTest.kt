@@ -191,6 +191,109 @@ class LiveControllerTest {
     }
 
     @Test
+    fun keepsRestartingWhileTheServerKeepsRefusing() = runTest {
+        val app = app()
+        liveWithKey(app)
+        val publisher = app.parts.publisher!!
+        // 始め直しても、すぐ同じ理由で断られる。値が変わらないので、状態の知らせは届かない。
+        publisher.refusals = 5
+        publisher.state.value = PublishState.Failed(PublishFailure.REJECTED)
+        advanceTimeBy(30_000)
+        assertIs<PublishState.Live>(publisher.state.value)
+        assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun publisherAndEngineFailingTogetherRecover() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.publisher!!.state.value = PublishState.Failed(PublishFailure.NETWORK)
+        advanceTimeBy(2_000)
+        app.parts.engine.state.value = EngineState.Failed(EngineFailure.GPU)
+        advanceTimeBy(20_000)
+        assertIs<EngineState.Running>(app.parts.engine.state.value)
+        assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
+    }
+
+    @Test
+    fun keepsRebuildingWhenTheEngineFailsAgainAtOnce() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.engine.failuresAfterStart = 4
+        app.parts.engine.state.value = EngineState.Failed(EngineFailure.GPU)
+        advanceTimeBy(120_000)
+        assertIs<EngineState.Running>(app.parts.engine.state.value)
+        assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
+        assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun recordingGoesOnAfterTheEngineIsRebuiltUnlessTheUserStoppedIt() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.controller.toggleRecording()
+        runCurrent()
+        fun breakEngine() {
+            // 作り直しでは、録っていた分は閉じられる。
+            app.parts.engine.recording.value = RecordingState.Finished(emptyList())
+            app.parts.engine.state.value = EngineState.Failed(EngineFailure.GPU)
+        }
+        breakEngine()
+        advanceTimeBy(20_000)
+        assertIs<RecordingState.On>(app.parts.engine.recording.value)
+
+        app.controller.toggleRecording()
+        runCurrent()
+        breakEngine()
+        advanceTimeBy(20_000)
+        assertIs<RecordingState.Finished>(app.parts.engine.recording.value)
+    }
+
+    @Test
+    fun cameraLostWhileAskingYouTubeIsReported() = runTest {
+        val app = app(signIn = true)
+        app.api!!.beforeCreate = { app.parts.engine.state.value = EngineState.Failed(EngineFailure.CAMERA) }
+        liveWithAccount(app)
+        assertEquals(StartFailure.CAMERA, app.status.startFailure)
+        assertEquals(Stage.PREPARING, app.status.stage)
+        assertFalse(app.foreground.running)
+        assertEquals(EngineState.Ready, app.parts.engine.state.value)
+    }
+
+    @Test
+    fun cameraLostWhileConnectingIsReported() = runTest {
+        val app = app()
+        app.parts.neverConnect = true
+        liveWithKey(app)
+        assertEquals(Stage.STARTING, app.status.stage)
+        app.parts.engine.state.value = EngineState.Failed(EngineFailure.GPU)
+        runCurrent()
+        assertEquals(StartFailure.ENCODER, app.status.startFailure)
+    }
+
+    @Test
+    fun unexpectedFailureWhileStartingIsReportedNotThrown() = runTest {
+        val app = app(signIn = true)
+        app.api!!.beforeCreate = { throw IllegalStateException("思わぬ失敗") }
+        liveWithAccount(app)
+        assertEquals(StartFailure.OTHER, app.status.startFailure)
+        assertFalse(app.foreground.running)
+    }
+
+    @Test
+    fun endsNormallyWhenTheProfileCannotBeSaved() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.profileStore.full = true
+        advanceTimeBy(5_000)
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertEquals(Stage.PREPARING, app.status.stage)
+        assertFalse(app.foreground.running)
+        assertEquals(1, app.graph.recaps.recaps.value.size)
+    }
+
+    @Test
     fun cancellingTheStartLeavesNothingRunning() = runTest {
         val app = app()
         app.graph.keys.save(Secret("abcd-efgh-1234"))
@@ -358,12 +461,17 @@ class LiveControllerTest {
             directory = first.directory.copyRecursivelyTo(createTempDir()),
         )
         second.parts.sessionLogs.logs.putAll(first.parts.sessionLogs.logs)
+        second.graph.recordingDirectory.mkdirs()
+        listOf("recording-1.mp4", "recording-2.mp4.part").forEach { java.io.File(second.graph.recordingDirectory, it).writeText("x") }
         val interrupted = assertNotNull(second.controller.interrupted())
         assertEquals("broadcast-1", interrupted.broadcastId)
         assertEquals("朝の散歩", interrupted.title)
         second.controller.keepInterrupted(interrupted)
         assertNull(second.controller.interrupted())
-        assertEquals("朝の散歩", second.graph.recaps.recaps.value.single().title)
+        val recap = second.graph.recaps.recaps.value.single()
+        assertEquals("朝の散歩", recap.title)
+        // 書きかけは再生できないので、見せない。
+        assertEquals(listOf("recording-1.mp4"), recap.recordings.map { java.io.File(it).name })
     }
 
     @Test
