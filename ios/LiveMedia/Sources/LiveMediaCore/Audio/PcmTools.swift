@@ -36,6 +36,21 @@ public final class PcmRing: PcmSource {
         return true
     }
 
+    /// 空きを待ちながら書くが、待つあいだも `giveUp` を見て、true ならやめる。やめた・閉じられたら false。
+    public func write(_ source: [Float], count: Int, giveUp: () -> Bool) -> Bool {
+        var done = 0
+        while done < count {
+            if giveUp() { return false }
+            let open = condition.withLock {
+                if storage.frames == capacity, !storage.closed { _ = condition.wait(until: Date(timeIntervalSinceNow: 0.05)) }
+                if !storage.closed, storage.frames < capacity { done += put(source, from: done, count: count) }
+                return !storage.closed
+            }
+            if !open { return false }
+        }
+        return true
+    }
+
     /// 待たずに書く。入りきらない分は、古い音から捨てる（いま届いている音を優先する）。
     public func push(_ source: [Float], count: Int) {
         condition.lock()

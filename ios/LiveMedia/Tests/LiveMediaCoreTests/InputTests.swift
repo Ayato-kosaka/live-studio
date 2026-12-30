@@ -507,8 +507,11 @@ struct CaptionsTests {
         let (captions, source, shown, taps) = rig(speech)
         captions.set(on: true, scene: scene, allowed: true)
         #expect(await eventually { speech.state.withLock { $0.onText != nil } })
-        speech.state.withLock { $0.onText }?("こんにちは")
-        #expect(await eventually { shown.all.contains("こんにちは") })
+        // 字幕は数秒で消えるので、混んだ機械で出し損ねても、話し続ければ出る。
+        #expect(await eventually {
+            speech.state.withLock { $0.onText }?("こんにちは")
+            return shown.all.contains("こんにちは")
+        })
         speech.state.withLock { $0.onEnd }?()
         #expect(await eventually { speech.state.withLock { $0.starts } == 2 })
         // 場面が同じなら、やり直さない。

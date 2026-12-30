@@ -537,6 +537,18 @@ struct CameraPlanTests {
         #expect(high.green == 1 && high.blue == 4)
     }
 
+    @Test func 広く撮るときだけ別のカメラを開く() {
+        #expect(CameraChoices.lens(zoom: 0.5, hasUltraWide: true) == (true, 1))
+        #expect(CameraChoices.lens(zoom: 0.75, hasUltraWide: true) == (true, 1.5))
+        #expect(CameraChoices.lens(zoom: 1, hasUltraWide: true) == (false, 1))
+        #expect(CameraChoices.lens(zoom: 0.5, hasUltraWide: false) == (false, 1))
+        #expect(CameraChoices.lens(zoom: 3, hasUltraWide: true) == (false, 3))
+    }
+
+    @Test func 裏に回ったための中断は知らせず_取り上げられたら知らせる() {
+        #expect((1...6).map { CameraInterruption.failure(reason: $0) } == [nil] + Array(repeating: .cameraBusy, count: 5))
+    }
+
     @Test func 熱の知らせを両OSと同じ段に直す() {
         #expect([0, 1, 2, 3, 4].map { ThermalMap.status(processState: $0) } == [.none, .light, .severe, .critical, .critical])
         let names = ["Nominal", "Fair", "Serious", "Critical", "Shutdown", "Unknown"].map { "AVCaptureSystemPressureLevel\($0)" }

@@ -43,6 +43,14 @@ public struct CameraRequest: Equatable, Sendable {
     public var controls: CameraControls
     /// `controls.focus` が、主のカメラの絵（届いたまま）のどこか。左上が (0, 0)、右下が (1, 1)。
     public var focusAt: FocusPoint?
+
+    public init(plan: CameraPlan, shortSide: Int, fps: Int, controls: CameraControls, focusAt: FocusPoint? = nil) {
+        self.plan = plan
+        self.shortSide = shortSide
+        self.fps = fps
+        self.controls = controls
+        self.focusAt = focusAt
+    }
 }
 
 public enum CameraEvent: Sendable {
