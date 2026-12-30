@@ -1,23 +1,30 @@
 package app.livecaster.core.encoded
 
+/** 映像の符号化方式。既定は H.264。HEVC は端末と送り先の両方が対応しているときだけ使う。 */
+enum class VideoCodec { H264, HEVC }
+
 /** 映像の符号化の形。解像度を変えたら作り直す（[EncodedFrameSink.onVideoFormat] がもう一度呼ばれる）。 */
 class VideoFormat(
     val width: Int,
     val height: Int,
     val fps: Int,
     val bitrateKbps: Int,
-    /** H.264 の SPS。開始符号（00 00 00 01）を含まない。 */
+    /** SPS。開始符号（00 00 00 01）を含まない。 */
     val sps: ByteArray,
-    /** H.264 の PPS。開始符号を含まない。 */
+    /** PPS。開始符号を含まない。 */
     val pps: ByteArray,
+    val codec: VideoCodec = VideoCodec.H264,
+    /** HEVC の VPS。開始符号を含まない。H.264 には無い。 */
+    val vps: ByteArray? = null,
 ) {
     init {
         require(width > 0 && height > 0 && fps > 0 && bitrateKbps > 0)
         require(sps.size >= 4) { "SPS が短すぎる" }
         require(pps.isNotEmpty()) { "PPS が空" }
+        require((codec == VideoCodec.HEVC) == (vps != null)) { "VPS は HEVC のときだけ要る" }
     }
 
-    override fun toString(): String = "H264 ${width}x$height@$fps ${bitrateKbps}kbps"
+    override fun toString(): String = "$codec ${width}x$height@$fps ${bitrateKbps}kbps"
 }
 
 /** 音の符号化の形。AAC-LC だけ。 */
@@ -40,7 +47,7 @@ class AudioFormat(
  * 符号化済みのひとかたまり。送信と録画で同じものを使い回す（仕様2章）。
  *
  * - [data] は作った後に書き換えない。受け手も書き換えない（複製せずに渡すため）
- * - 映像は H.264 の **Annex B**（開始符号 00 00 00 01 区切り）で1画面ぶん。SPS・PPS は [VideoFormat] で渡し、ここには入れない
+ * - 映像は H.264・HEVC の **Annex B**（開始符号 00 00 00 01 区切り）で1画面ぶん。SPS・PPS（・VPS）は [VideoFormat] で渡し、ここには入れない
  * - 音は AAC の1フレーム。ADTS の頭は付けない
  * - 時刻は配信の開始を 0 とするマイクロ秒。映像と音で同じ時計を使う。B フレームを使わないので、表示と復号の順は同じ
  */

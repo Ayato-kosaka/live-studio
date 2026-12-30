@@ -19,6 +19,9 @@ data class PublishTarget(
         require(streamKey.value.isNotBlank()) { "配信キーが空" }
     }
 
+    /** 配信キーを URL の後ろにつないで貼る人がいるので、URL もサーバーの名前までしか出さない。 */
+    override fun toString(): String = "PublishTarget(${runCatching { URI(url).host }.getOrNull() ?: "?"}, $streamKey)"
+
     companion object {
         const val YOUTUBE_RTMPS = "rtmps://a.rtmps.youtube.com:443/live2"
     }
@@ -66,7 +69,7 @@ sealed interface PublishState {
     /** 送れている。[reconnects] は、この配信でつなぎ直した回数。 */
     data class Live(val sinceMs: Long, val reconnects: Int = 0) : PublishState
 
-    /** 切れて、つなぎ直している。[nextAttemptAtMs] が null なら、いま試している。 */
+    /** 切れて（または最初の接続に失敗して）、つなぎ直している。[nextAttemptAtMs] が null なら、いま試している。 */
     data class Reconnecting(
         val lostAtMs: Long,
         val attempt: Int,
@@ -91,7 +94,8 @@ data class PublishStats(
  * 符号化済みのデータを YouTube へ送る（F-01）。[EncodedFrameSink] として LiveEngine につなぐ。
  *
  * 実装が守ること:
- * - 形とフレームの受け取りは**待たない**。送信待ちに入れてすぐ返る。[start] の前・[stop] の後に届いたものは捨てる
+ * - 形とフレームの受け取りは**待たない**。送信待ちに入れてすぐ返る。[start] の前・[stop] の後に届いたフレームは捨てる
+ *   （形だけは覚えておく。符号化が先に動き出していても送れるように）
  * - 送信待ちが長くなったら、古い映像を次のキーフレームの手前まで捨てる（途中だけ抜くと絵が崩れるため）。音は捨てない
  * - 切れているあいだは送信待ちを溜め続けない（復帰したら、古い映像ではなく今の映像から送る）
  * - つながるたびに、形 → キーフレームの順に送り直す。キーフレームが要るときは [keyFrameRequests] に流す
