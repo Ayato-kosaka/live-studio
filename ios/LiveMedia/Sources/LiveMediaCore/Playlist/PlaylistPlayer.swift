@@ -10,7 +10,7 @@ public protocol MediaReader: Sendable {
 
     /// `fromMs` から終わりまで、元の速さで流す。終わるまで戻らない。`stop` が true を返したら途中でやめる。
     /// 音は 48kHz・左右交互で `ring` に書く（一杯なら待たされる）。
-    /// - Returns: やめたときの位置（ミリ秒）。最後まで流したら nil。
+    /// - Returns: やめたとき・OS が復号を止めたときの位置（ミリ秒）。最後まで流したら nil。
     func play(
         _ file: URL, kind: MediaKind, fromMs: Int64, ring: PcmRing, onFrame: (any MediaImage, SourceShape) -> Void, stop: () -> Bool
     ) throws -> Int64?
@@ -18,6 +18,9 @@ public protocol MediaReader: Sendable {
     /// 短い音を全部読む。48kHz・左右交互。`maxFrames` で切る。
     func load(_ file: URL, maxFrames: Int) throws -> [Float]
 }
+
+/// 頼んでいないのに OS が復号を止めたとき、続きを試すまで待つ長さ（秒）。
+let mediaRetrySec = 0.3
 
 /// 動画・画像・曲を順に流す（F-22）。場面の `Layer.Playlist` が見えているあいだだけある。
 ///
@@ -136,6 +139,7 @@ final class PlaylistPlayer: PcmSource, @unchecked Sendable {
                     onFrame: { self.show(.video($0, $1)) },
                     stop: { self.condition.withLock { self.closed || self.pausedStorage } }
                 )
+                if position != nil { waitBeforeRetry() }
             }
         } catch {
             return false
@@ -157,6 +161,13 @@ final class PlaylistPlayer: PcmSource, @unchecked Sendable {
             _ = condition.wait(until: from.addingTimeInterval(left))
             left -= Date().timeIntervalSince(from)
         }
+    }
+
+    /// 裏に回ったときは、`paused` が立つより先に OS が復号を止めることがある。空回りしないように少し待つ。
+    private func waitBeforeRetry() {
+        condition.lock()
+        defer { condition.unlock() }
+        if !closed, !pausedStorage { _ = condition.wait(until: Date().addingTimeInterval(mediaRetrySec)) }
     }
 
     /// 続けてよければ true。閉じられていれば false。

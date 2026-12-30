@@ -247,6 +247,49 @@ class RtmpReceiverTest {
         assertTrue(heard.frames.isNotEmpty())
     }
 
+    /** 返事を読まずに、返事の要る知らせだけを送り続ける。こちらの書き込みが止まっても、決まった長さで切る。 */
+    @Test
+    fun 返事を読まずに居座る相手も_切る() {
+        val receiver = receive()
+        val started = System.nanoTime()
+        Socket().use { socket ->
+            socket.receiveBufferSize = 4_096
+            socket.connect(java.net.InetSocketAddress("127.0.0.1", receiver.port))
+            val ping = byteArrayOf(0x42, 0, 0, 0, 0, 0, 6, 4) + byteArrayOf(0, 6, 0, 0, 0, 0)
+            val burst = ByteArrayOutputStream().apply { repeat(4_000) { write(ping) } }.toByteArray()
+            assertTrue(
+                runCatching {
+                    socket.getOutputStream().write(ByteArray(1537 * 2 - 1) { i -> if (i == 0) 3 else 0 })
+                    while (System.nanoTime() - started < 15_000_000_000) socket.getOutputStream().write(burst)
+                }.isFailure,
+                "切られない",
+            )
+        }
+        assertTrue(System.nanoTime() - started < 10_000_000_000)
+    }
+
+    @Test
+    fun つなぎ続けるだけの相手がいても_空きを使い切られない() {
+        val receiver = receive()
+        val idle = List(12) { Socket("127.0.0.1", receiver.port) }
+        try {
+            waitUntil("断らない") {
+                idle.count { socket ->
+                    socket.soTimeout = 50
+                    try {
+                        socket.getInputStream().read() == -1
+                    } catch (_: java.net.SocketTimeoutException) {
+                        false
+                    } catch (_: IOException) {
+                        true
+                    }
+                } >= 10
+            }
+        } finally {
+            idle.forEach(Socket::close)
+        }
+    }
+
     @Test
     fun 閉じたら_送り手も切れて_番号も空く() {
         val clip = Clip.make(folder.root, VideoCodec.H264, "320x240", seconds = 10, kbps = 300)

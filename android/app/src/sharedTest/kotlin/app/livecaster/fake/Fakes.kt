@@ -218,6 +218,14 @@ class FakeSessionLogs : SessionLogs {
     override suspend fun delete(sessionId: String) {
         logs.remove(sessionId)
     }
+
+    /** 数を消すように頼まれた、いちばん新しい時刻。 */
+    var forgottenBeforeEpochMs: Long? = null
+        private set
+
+    override suspend fun forgetYouTube(startedBeforeEpochMs: Long) {
+        forgottenBeforeEpochMs = startedBeforeEpochMs
+    }
 }
 
 class FakeChatHub : ChatHub {

@@ -653,7 +653,9 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("110-live")
         press("ほか")
         rule.waitForIdle()
-        rule.onNodeWithText("入れない").performScrollTo()
+        shot("111-more")
+        press("広告")
+        rule.waitForIdle()
         shot("111-ads")
         rule.onNodeWithText("いま広告を入れる").performScrollTo().performClick()
         rule.onNodeWithText("30分").performScrollTo().performClick()
@@ -694,7 +696,6 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         liveWithComments()
         press("ほか")
         rule.waitForIdle()
-        rule.onNodeWithText("いま広告を入れる").assertDoesNotExist()
         rule.onNodeWithText("広告").assertDoesNotExist()
     }
 
@@ -717,7 +718,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("122-reading")
         press("ほか")
         rule.waitForIdle()
-        rule.onNodeWithText("コメントの一覧").performScrollTo().performClick()
+        press("コメント")
         shot("123-comments")
         comment("おはようございます")
         shot("124-comment-menu")

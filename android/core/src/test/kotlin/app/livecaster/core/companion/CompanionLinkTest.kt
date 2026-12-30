@@ -253,7 +253,7 @@ class CompanionLinkTest {
         val server = ServerSocket(0).also { open += it }
         thread(isDaemon = true) {
             val wire = CompanionWire(server.accept())
-            wire.writeJson(CompanionHello.serializer(), CompanionHello(COMPANION_VERSION, ByteArray(16).base64(), ByteArray(16).base64(), 1_000))
+            wire.writeJson(CompanionHello.serializer(), CompanionHello(COMPANION_VERSION, ByteArray(16).base64(), ByteArray(16).base64(), CompanionCrypto.ITERATIONS))
             wire.readJson(CompanionJoin.serializer())
             wire.writeJson(CompanionAnswer.serializer(), CompanionAnswer(ok = true, proof = ByteArray(32).base64()))
         }
@@ -261,6 +261,77 @@ class CompanionLinkTest {
         until("終わらない") { side.end != null }
         assertEquals<CompanionEnd?>(CompanionEnd.Impostor, side.end)
         assertFalse(client.send(CompanionCommand.EndLive))
+    }
+
+    @Test
+    fun 計算の回数を減らして合言葉を当てようとする相手には_証明を見せない() {
+        val server = ServerSocket(0).also { open += it }
+        val leaked = CopyOnWriteArrayList<Int>()
+        thread(isDaemon = true) {
+            server.accept().use { socket ->
+                CompanionWire(socket).writeJson(CompanionHello.serializer(), CompanionHello(COMPANION_VERSION, ByteArray(16).base64(), ByteArray(16).base64(), 1))
+                leaked += try {
+                    socket.getInputStream().read()
+                } catch (_: java.io.IOException) {
+                    -1
+                }
+            }
+        }
+        val (_, side) = connect(server.localPort, CompanionCredential.Code("ABCDEFGH"))
+        until("終わらない") { side.end != null && leaked.isNotEmpty() }
+        assertEquals<CompanionEnd?>(CompanionEnd.Lost, side.end)
+        assertEquals(listOf(-1), leaked.toList())
+    }
+
+    @Test
+    fun つなぎ続けるだけの相手がいても_ほかの端末はつながる() {
+        // 同じ1台から何本つながれても、合言葉を確かめる前のものは決まった本数まで。
+        val host = host()
+        val idle = List(20) { Socket("127.0.0.1", host.port) }
+        try {
+            until("断らない") {
+                idle.count { socket ->
+                    socket.soTimeout = 50
+                    try {
+                        socket.getInputStream().read() == -1
+                    } catch (_: java.net.SocketTimeoutException) {
+                        false
+                    } catch (_: java.io.IOException) {
+                        true
+                    }
+                } >= 18
+            }
+        } finally {
+            idle.forEach(Socket::close)
+        }
+        val (_, side) = connect(host.port, code(host))
+        until("つながらない") { side.ticket != null }
+    }
+
+    @Test
+    fun 電波が切れて戻った端末は_残った古いつながりと入れ替わる() {
+        val host = host()
+        val (_, first) = connect(host.port, code(host))
+        until("つながらない") { first.ticket != null }
+        repeat(CompanionHost.MAX_REMOTES - 1) { n ->
+            val (_, side) = connect(host.port, code(host), "$n")
+            until("つながらない") { side.ticket != null }
+        }
+        // 古い方は、まだ切れたと分かっていない。台数もいっぱい。
+        val (_, back) = connect(host.port, CompanionCredential.Ticket(assertNotNull(first.ticket)))
+        until("入れ替わらない") { first.end != null && hostSide.remotes.size == CompanionHost.MAX_REMOTES }
+        assertNull(back.end)
+    }
+
+    @Test
+    fun 大きすぎる様子は送らず_つながりは残る() {
+        val host = host()
+        val (_, side) = connect(host.port, code(host))
+        until("つながらない") { side.ticket != null }
+        host.publish(CompanionStatus(live = true, scenes = listOf(CompanionStatus.Item("s", "あ".repeat(40_000)))))
+        host.publish(CompanionStatus(live = true, sentKbps = 7))
+        until("届かない") { side.statuses.any { it.sentKbps == 7 } }
+        assertNull(side.end)
     }
 
     @Test

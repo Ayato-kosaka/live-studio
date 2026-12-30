@@ -70,7 +70,13 @@ class FakeDevice : DeviceMonitor {
 
     override fun headroom(): Float? = null
 
-    override fun processLoad() = ProcessLoad(40f, 180)
+    /** OS に断られ続ける端末。 */
+    var brokenLoad = false
+
+    override fun processLoad(): ProcessLoad {
+        if (brokenLoad) throw SecurityException("断られた")
+        return ProcessLoad(40f, 180)
+    }
 }
 
 class FakeForeground : ForegroundHost {

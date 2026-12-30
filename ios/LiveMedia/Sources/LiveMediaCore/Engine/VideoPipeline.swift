@@ -568,7 +568,7 @@ final class VideoPipeline: @unchecked Sendable {
         let (width, height) = (spec.width, spec.height)
         let job = composer.compose(.init(
             scene: settings.scene, overlay: settings.overlay, effects: settings.effects, pictures: pictures.mapValues(\.image),
-            beautyCap: quality.beauty, allowsMotion: allows(.motion), mainCamera: shown,
+            beautyCap: quality.beauty, allowsMotion: allows(.motion), animatesImages: config.animatedImages, mainCamera: shown,
             pipCamera: plan.pip.flatMap { facing in sources[facing].map { (facing, $0) } },
             standby: shown == nil ? settings.standby : nil,
             feeds: feeds.compactMapValues { $0.lost ? nil : $0.source }, playlist: playlist.shown, nowMs: nowMs, epochMs: parts.epochMs()

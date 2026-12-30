@@ -351,15 +351,17 @@ internal class WebpSequence(private val data: ByteArray) : FrameSequence {
     private fun draw(image: Image, canvas: IntArray) {
         val single = wrap(image)
         // 復号できないコマは、前のコマのまま進める。
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(single, 0, single.size, size)
+        // 入れ物と中の絵で大きさの違うファイルは壊れている。そのまま復号すると、メモリを使い切ることがある。
+        if (size.outWidth != image.width || size.outHeight != image.height) return
         val bitmap = BitmapFactory.decodeByteArray(single, 0, single.size) ?: return
         val row = IntArray(image.width * image.height)
-        if (bitmap.width == image.width && bitmap.height == image.height) {
-            bitmap.getPixels(row, 0, image.width, 0, 0, image.width, image.height)
-            for (y in 0 until image.height) for (x in 0 until image.width) {
-                val at = (image.y + y) * width + image.x + x
-                val color = row[y * image.width + x]
-                canvas[at] = if (image.blend) over(color, canvas[at]) else color
-            }
+        bitmap.getPixels(row, 0, image.width, 0, 0, image.width, image.height)
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val at = (image.y + y) * width + image.x + x
+            val color = row[y * image.width + x]
+            canvas[at] = if (image.blend) over(color, canvas[at]) else color
         }
         bitmap.recycle()
     }

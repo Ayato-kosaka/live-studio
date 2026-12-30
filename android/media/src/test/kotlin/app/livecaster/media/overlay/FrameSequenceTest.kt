@@ -64,6 +64,25 @@ class FrameSequenceTest {
     }
 
     @Test
+    fun 中の絵が入れ物の言う大きさと違うWebPは_そのコマを描かない() {
+        val lying = bytes("keep.webp")
+        val frame = "ANMF".toByteArray()
+        var found = 0
+        for (at in 0 until lying.size - 20) if (frame.indices.all { lying[at + it] == frame[it] }) {
+            // 名前4・長さ4・横位置3・縦位置3 のあとが、幅引く1。
+            lying[at + 14] = (lying[at + 14] - 2).toByte()
+            found++
+        }
+        assertTrue(found > 1)
+        val sequence = assertNotNull(FrameSequence.open(file("lying.webp", lying)))
+        val canvas = IntArray(sequence.width * sequence.height)
+        repeat(sequence.frameCount) {
+            sequence.next(canvas)
+            assertTrue(canvas.all { it == 0 })
+        }
+    }
+
+    @Test
     fun 壊れた絵と動かない絵は動かさず落ちもしない() {
         for (name in listOf("clear.gif", "diff.gif", "clear.webp", "keep.webp")) {
             val whole = bytes(name)

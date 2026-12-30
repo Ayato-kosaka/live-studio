@@ -93,7 +93,8 @@ internal class ChunkReader(
             when (message.type) {
                 MessageType.SET_CHUNK_SIZE -> {
                     val size = message.uint32()
-                    if (size !in 1..maxMessage) throw ProtocolException("chunk-size")
+                    // メッセージより大きくてもよい。まとめて送る機器は、とても大きな値を言う。場所は [maxMessage] までしか取らない。
+                    if (size !in 1..Int.MAX_VALUE) throw ProtocolException("chunk-size")
                     chunkSize = size.toInt()
                 }
                 MessageType.ABORT -> streams[message.uint32().toInt()]?.payload = null

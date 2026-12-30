@@ -221,7 +221,7 @@ internal class VideoPipeline(
         override fun onDisplayRemoved(displayId: Int) = Unit
 
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId == Display.DEFAULT_DISPLAY) readRotation()
+            if (displayId == Display.DEFAULT_DISPLAY) guarded { readRotation() }
         }
     }
     private val insetTick = object : Runnable {
@@ -243,7 +243,7 @@ internal class VideoPipeline(
             try {
                 setUp()
                 gpuReady.complete(null)
-            } catch (e: GlException) {
+            } catch (e: RuntimeException) {
                 Log.e(TAG, "GPU を用意できない", e)
                 failed = true
                 gpuReady.complete(EngineFailure.GPU)
@@ -350,8 +350,10 @@ internal class VideoPipeline(
         if (failed) return
         try {
             block()
-        } catch (e: GlException) {
-            Log.e(TAG, "GPU の失敗", e)
+        } catch (e: RuntimeException) {
+            // GPU の失敗のほか、機種ごとの OS の側が約束に無い例外を投げることがある。
+            // このスレッドで落とすとアプリごと終わるので、作り直しに回す。
+            Log.e(TAG, "映像の失敗", e)
             fatal(EngineFailure.GPU)
         }
     }
@@ -393,9 +395,9 @@ internal class VideoPipeline(
         displays.unregisterDisplayListener(displayListener)
         closing { encoderWindow?.close() }
         encoderWindow = null
-        encoder?.release()
+        closing { encoder?.release() }
         encoder = null
-        retiring?.release()
+        closing { retiring?.release() }
         retiring = null
         (sources.values + kept + listOfNotNull(shown)).toSet().forEach { closing { it.dispose() } }
         sources.clear()
@@ -423,7 +425,7 @@ internal class VideoPipeline(
     private inline fun closing(step: () -> Unit) {
         try {
             step()
-        } catch (e: GlException) {
+        } catch (e: RuntimeException) {
             Log.w(TAG, "片づけの途中", e)
         }
     }

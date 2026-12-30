@@ -33,6 +33,8 @@ internal object CodecItemPlayer : ItemPlayer {
             if (types.any { it.startsWith("audio/") }) return MediaKind.SOUND
         } catch (_: IOException) {
             // 画像は、ここでは読めないことが多い。下で確かめる。
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "素材の中身が分からない: ${e.javaClass.simpleName}")
         } finally {
             extractor.release()
         }
@@ -108,6 +110,8 @@ internal object CodecItemPlayer : ItemPlayer {
             throw IOException("動画を復号できない", e)
         } catch (e: IllegalArgumentException) {
             throw IOException("対応していない動画", e)
+        } catch (e: RuntimeException) {
+            throw IOException("動画を読めない", e)
         } finally {
             ended.set(true)
             started.countDown()
@@ -155,8 +159,13 @@ internal object CodecItemPlayer : ItemPlayer {
                 val first = positionUs == fromUs
                 positionUs = info.presentationTimeUs + 1
                 val showAtNs = startNs + (info.presentationTimeUs - fromUs) * 1_000
-                val waitMs = (showAtNs - System.nanoTime()) / 1_000_000
-                if (waitMs > 0) Thread.sleep(waitMs)
+                // 時刻の大きく飛んだ動画でも、止める頼みを聞き逃さない。
+                while (true) {
+                    val waitMs = (showAtNs - System.nanoTime()) / 1_000_000
+                    if (waitMs <= 0) break
+                    if (stop()) return positionUs / 1_000
+                    Thread.sleep(minOf(waitMs, 100))
+                }
                 val late = System.nanoTime() - showAtNs > LATE_NS
                 if (first) onFirst()
                 if (late && !first) decoder.releaseOutputBuffer(index, false) else decoder.releaseOutputBuffer(index, showAtNs)

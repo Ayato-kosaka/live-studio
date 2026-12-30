@@ -47,7 +47,7 @@ fun SoundPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit) 
     }
     BottomPanel("音", onClose) {
         // 選んだマイクが抜けているときも、端末のマイクだけになったことが分かるように出す。
-        if (microphones.size > 1 || sound.microphone != null) {
+        if (model.isOn(Feature.EXTERNAL_MIC) && (microphones.size > 1 || sound.microphone != null)) {
             val used = microphones.firstOrNull { it.key == sound.microphone } ?: microphones.firstOrNull { it.kind == MicDevice.Kind.BUILT_IN }
             Text("使うマイク", style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

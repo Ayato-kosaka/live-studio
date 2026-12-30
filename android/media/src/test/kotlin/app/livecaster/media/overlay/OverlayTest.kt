@@ -16,6 +16,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowLog
 import java.util.Locale
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -114,7 +115,9 @@ class OverlayTest {
         assertEquals("14:00", clock.format(Layer.Clock("c", frame, timeZone = "Europe/Sofia"), at))
         assertEquals("21:00:00", clock.format(Layer.Clock("c", frame, pattern = "HH:mm:ss", timeZone = "Asia/Tokyo"), at))
         assertEquals("12月30日(水)", clock.format(Layer.Clock("c", frame, pattern = "M月d日(E)", timeZone = "Asia/Tokyo"), at))
-        assertEquals("", clock.format(Layer.Clock("c", frame, pattern = "nn"), at))
+        ShadowLog.clear()
+        repeat(100) { assertEquals("", clock.format(Layer.Clock("c", frame, pattern = "nn"), at + it)) }
+        assertEquals(1, ShadowLog.getLogsForTag("ClockText").size, "使えない書式を、コマごとに試し直している")
     }
 
     private fun Bitmap.count(predicate: (Int) -> Boolean): Int {

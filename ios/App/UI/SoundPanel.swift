@@ -30,7 +30,7 @@ struct SoundPanel: View {
     /// 選んだマイクが抜けているときも、端末のマイクだけになったことが分かるように出す。
     @ViewBuilder
     private var microphones: some View {
-        if model.microphones.count > 1 || model.settings.microphoneId != nil {
+        if model.isOn(.externalMic), model.microphones.count > 1 || model.settings.microphoneId != nil {
             let used = model.microphones.first { $0.id == model.settings.microphoneId } ?? model.microphones.first(where: \.isBuiltIn)
             Text("使うマイク").font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
             FlowLayout {

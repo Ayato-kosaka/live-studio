@@ -233,13 +233,31 @@ struct CompanionTests {
             _ = Task {
                 try await channel.open()
                 let wire = CompanionWire(channel)
-                try await wire.writeJSON(CompanionHello(salt: CompanionCrypto.random(16), nonce: CompanionCrypto.random(16), iterations: 1))
+                try await wire.writeJSON(CompanionHello(salt: CompanionCrypto.random(16), nonce: CompanionCrypto.random(16), iterations: CompanionCrypto.iterations))
                 _ = try await wire.readJSON(CompanionJoin.self)
                 try await wire.writeJSON(CompanionAnswer(ok: true, proof: CompanionCrypto.random(32)))
             }
         }
         let remote = RemoteSide(port, .code("K7PMX4RT"), "端末", SystemLiveClock())
         await until("気づかない") { remote.end.withLock { $0 } == .impostor }
+    }
+
+    /// 計算の回数を減らして合言葉を当てようとする相手には、証明を見せない。
+    @Test func fewIterationsGetNoProof() async throws {
+        let server = PosixByteListener()
+        defer { server.close() }
+        let leaked = Mutex(false)
+        let port = try await server.start(port: 0) { channel in
+            _ = Task {
+                try await channel.open()
+                let wire = CompanionWire(channel)
+                try await wire.writeJSON(CompanionHello(salt: CompanionCrypto.random(16), nonce: CompanionCrypto.random(16), iterations: 1))
+                if (try? await wire.readJSON(CompanionJoin.self)) != nil { leaked.withLock { $0 = true } }
+            }
+        }
+        let remote = RemoteSide(port, .code("K7PMX4RT"), "端末", SystemLiveClock())
+        await until("切らない") { remote.end.withLock { $0 } == .lost }
+        #expect(!leaked.withLock { $0 })
     }
 
     /// 電波が切れると、相手からの知らせは来ない。黙ったままの相手は、こちらから切る。
@@ -251,9 +269,9 @@ struct CompanionTests {
                 try await channel.open()
                 let wire = CompanionWire(channel)
                 let nonce = CompanionCrypto.random(16)
-                try await wire.writeJSON(CompanionHello(salt: Data(), nonce: nonce, iterations: 1))
+                try await wire.writeJSON(CompanionHello(salt: Data(), nonce: nonce, iterations: CompanionCrypto.iterations))
                 let join = try await wire.readJSON(CompanionJoin.self)
-                let secret = TestCiphers().stretch("K7PMX4RT", salt: Data(), iterations: 1)
+                let secret = TestCiphers().stretch("K7PMX4RT", salt: Data(), iterations: CompanionCrypto.iterations)
                 try await wire.writeJSON(CompanionAnswer(ok: true, proof: CompanionKeys(secret: secret, hostNonce: nonce, remoteNonce: join.nonce, TestCiphers()).hostProof))
                 // 読むだけで、何も返さない。
                 while true { _ = try await wire.read() }

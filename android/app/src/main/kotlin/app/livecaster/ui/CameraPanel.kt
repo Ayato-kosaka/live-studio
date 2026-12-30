@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.updateLayer
@@ -55,7 +56,7 @@ fun CameraPanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, 
             null
         },
     ) {
-        if (!status.cameraOff && camera != null) Adjustments(model, camera, status.camera)
+        if (!status.cameraOff && camera != null && model.isOn(Feature.MANUAL_CAMERA)) Adjustments(model, camera, status.camera)
         if (camera?.hasTorch == true) {
             SwitchRow("ライト", checked = status.camera.torch, onChange = model.controller::setTorch, horizontalPadding = 0.dp)
         } else if (camera?.facing == CameraFacing.FRONT) {
@@ -144,6 +145,8 @@ private fun Adjustments(model: AppViewModel, camera: CameraCapabilities, control
 /** 自動か、手で決めるか。目盛りは倍々に効く（ISO もシャッターも、2倍で1段明るくなるため）。 */
 @Composable
 private fun ManualSlider(label: String, value: Long?, range: LongRange, onChange: (Long?) -> Unit, text: (Long) -> String) {
+    // 1つの値しか使えないカメラでは、決めるものが無い。
+    if (range.first >= range.last) return
     val low = ln(range.first.coerceAtLeast(1).toDouble())
     val high = ln(range.last.coerceAtLeast(2).toDouble())
     val at = if (value == null) 0.5f else ((ln(value.coerceAtLeast(1).toDouble()) - low) / (high - low)).toFloat()

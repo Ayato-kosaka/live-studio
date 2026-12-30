@@ -12,13 +12,16 @@ public struct EngineConfig: Equatable, Sendable {
     public let audioBitrateKbps: Int
     /// 端末が HEVC を符号化できなければ、H.264 で始める。
     public let codec: VideoCodec
+    /// 動く画像（GIF など）を動かす。false なら、最初の1枚だけを出す。
+    public let animatedImages: Bool
 
     public init(
         orientation: Orientation,
         quality: QualityState,
         keyFrameIntervalSec: Int = 2,
         audioBitrateKbps: Int = 128,
-        codec: VideoCodec = .h264
+        codec: VideoCodec = .h264,
+        animatedImages: Bool = true
     ) throws {
         guard (1...3).contains(keyFrameIntervalSec) else { throw ContractError("キーフレームの間隔は1〜3秒") }
         guard (32...320).contains(audioBitrateKbps) else { throw ContractError("音のビットレートは32〜320") }
@@ -27,6 +30,7 @@ public struct EngineConfig: Equatable, Sendable {
         self.keyFrameIntervalSec = keyFrameIntervalSec
         self.audioBitrateKbps = audioBitrateKbps
         self.codec = codec
+        self.animatedImages = animatedImages
     }
 }
 

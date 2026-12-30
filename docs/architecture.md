@@ -36,23 +36,14 @@ tools/e2e.sh        エミュレーター・端末での E2E を全部。tools/r
 - パッケージ名 `app.livecaster`（仮。正式名が決まれば公開前に変える）
 - iPhone の画面配信は、拡張 → 端末の中だけの RTMP（127.0.0.1）→ アプリ、とつなぐ。待ち合わせは App Group（`group.<アプリの識別子>`）に置く `screen-link.json` で、アプリが、場面に画面を出した配信のあいだだけ置く。拡張の識別子は `<アプリの識別子>.broadcast`。3つの名前は `ScreenShare`（LiveMediaCore）・`ios/Broadcast/broadcast.yml`・画面の側のボタンでそろえる
 
-## 並行して足すときの分担
+## 機能を足すときの決まり
 
-F-17・F-19〜F-36 を、Android 3人と iPhone 2人で同時に作るための決まり。全部入ったら、この節は消す。
-
-| 担当 | 機能 | 主に触る所 |
-|---|---|---|
-| media | F-22〜F-30・F-36 | `media/`（`input/` の新しいファイルを除く）、`ui/SceneEditorScreen`・`ui/ScenesScreen`・`scene/`・`store/AssetStore` |
-| input | F-17・F-19・F-20・F-21 | `stream/receive/`・`media/input/feed/`・`media/input/screen/`・core `companion/`、app の `input/`・`ui/InputScreens`・`ui/CompanionScreens`、`live/LiveService`・AndroidManifest |
-| service | F-31〜F-35、投げ銭の保持の上限（両 OS） | core `chat/`・`youtube/`、`auth/`、`live/Moderation`・`live/AlertQueue`、`ui/CommentsScreen`・`ui/RecapScreen`・`ui/PrepareScreen`、`tools/fakeyt`、`ios/LiveCore` の Chat・YouTube |
-| iPhone 映像 | F-01・04・05・08・11・12、F-17・20〜22・25・27〜30 | `ios/LiveStream`・`ios/LiveMedia` と、画面配信の拡張 `ios/Broadcast` |
-| iPhone 画面 | F-02・03・06・07・09・10・13〜16、F-19・23・24・26・31〜36 | `ios/App` の画面・進行・ログイン・保存、project.yml |
-
-- 機能は新しいファイルに書き、`live/LiveController`・`ui/Panels`・`ui/SettingsScreen`・`store/AppSettings`・`ui/icons/AppIcons`・`build.gradle.kts`・`NOTICE.md` のような共用のファイルには、つなぐ行だけを足す
-- `core` の `scene/`・`control/`・`remote/`・`companion/` と `testdata/` の型は、もう置いてある。形を変えるときは、両 OS と `testdata/` を同じ変更で直し、ほかの担当に知らせる
-- 外の映像と音は `LiveEngine.setFeed` に渡す。`FeedInput.createVideo` は場面に出したときだけ呼ばれ、`FeedAudio.read` は音のスレッドから呼ばれる（待たない）。合成の側は直さなくてよい
-- 熱で止めるものは `ThermalLevel.allows(OptionalLoad)` で決める。自分でしきい値を持たない
-- YouTube の新しい呼び出しは `LiveApi` に足さず、別の interface にする（いまの仮の部品と試験を、全員が直さずに済むように）
-- iPhone の画面は `LiveMediaCore` の `LiveEngine` と `LiveStream` の `StreamPublisher` だけを見て作る。本物は `DefaultLiveEngine(assets:clock:)` と `RtmpStreamPublisher(clock:)`、プレビューは `EnginePreviewView`（`UIView`）で、どれも `LiveMedia` にある
+- 機能は新しいファイルに書き、`live/LiveController`・`ui/Panels`・`store/AppSettings` のような共用のファイルには、つなぐ行だけを足す。`core` の `scene/`・`control/`・`remote/`・`companion/` と `testdata/` の型を変えるときは、両 OS を同じ変更で直す
+- **熱**: 止めるものは `ThermalLevel.allows(OptionalLoad)` で決める。自分でしきい値を持たない
+- **遠隔停止**: 止められる機能は `Feature`（両 OS で同じ名前）に足す。場面に貼るものは `Layer.feature` に1行足せば、配信の絵から外れ、記録にも残る。貼るもののほかは、`LiveController` がエンジンに渡す所と、画面の入口の両方で `isOn` を見る。保存した場面と設定は変えない
+- **記録**: 熱と電池に効く機能は `featuresInUse()` に足す。入切が時刻つきで残り（`FEATURE_ON`・`FEATURE_OFF`）、何を使っていて熱くなったかを後から引ける。鍵・コメント・名前は書かない
+- **YouTube から受け取った値**を保存するなら、30日とログアウトで消す道（`forgetYouTube`）に入れる
+- 外の映像と音は `LiveEngine.setFeed` に渡す。`FeedInput.createVideo` は場面に出したときだけ呼ばれ、`FeedAudio.read` は音のスレッドから呼ばれる（待たない）
+- YouTube の新しい呼び出しは `LiveApi`（始める・終える・読む）に足さず、`StudioApi` のような別の interface にする
+- iPhone の画面は `LiveMediaCore` の `LiveEngine` と `LiveStream` の `StreamPublisher` だけを見て作る。本物は `DefaultLiveEngine(assets:clock:)` と `RtmpStreamPublisher(clock:)`、プレビューは `EnginePreviewView`（`UIView`）
 - iPhone で、エンジンが自分で描くのは画像・文字・時計・固定コメント・通知・字幕・動画・外の映像・演出。ウィジェット・QR・重ねるコメント・お絵描きは、画面の側が描いて `LiveEngine.setPicture` で渡す（変わったときだけ）
-- リモコンのつなぎ方（見つけ方・合言葉の確かめ方・送る形）は input が決めて `testdata/companion/` に見本を置き、iPhone はそれに合わせる

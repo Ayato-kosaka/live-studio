@@ -28,6 +28,14 @@ class SceneEditsTest {
     private val scene = Scene("s", "縦", Orientation.PORTRAIT, layers = listOf(camera, text))
 
     @Test
+    fun 決まりに合わない変え方は_落とさずに元のままにする() {
+        val draft = SceneDraft().also { it.open(scene) }
+        assertFalse(draft.change { it.updateLayer("text") { l -> (l as Layer.Text).copy(opacity = 2f) } })
+        assertSame(scene, draft.scene)
+        assertFalse(draft.canUndo)
+    }
+
+    @Test
     fun flippingKeepsEverythingElse() {
         val flipped = scene.flippedCamera()
         assertEquals(CameraFacing.FRONT, flipped.camera?.facing)

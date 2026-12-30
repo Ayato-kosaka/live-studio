@@ -57,7 +57,12 @@ internal class EglCore : AutoCloseable {
     }
 
     fun createWindow(surface: Surface, width: Int, height: Int): Window {
-        val egl = EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+        val egl = try {
+            EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
+        } catch (e: IllegalArgumentException) {
+            // 確かめてから開くまでのあいだに、画面の側が面を片づけた。
+            throw GlException("eglCreateWindowSurface", e)
+        }
         if (egl == null || egl == EGL14.EGL_NO_SURFACE) fail("eglCreateWindowSurface")
         return Window(egl, width, height)
     }

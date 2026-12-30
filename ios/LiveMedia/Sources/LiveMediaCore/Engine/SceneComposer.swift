@@ -51,6 +51,8 @@ final class SceneComposer {
         var beautyCap = BeautyCap.full
         /// 熱で動きを止めているあいだは false。
         var allowsMotion = true
+        /// 動く画像（GIF など）を動かす。
+        var animatesImages = true
         var mainCamera: (facing: CameraFacing, source: Source)?
         var pipCamera: (facing: CameraFacing, source: Source)?
         /// 主のカメラの代わりに出す、待機の絵（カメラのオフ・戻る途中）。
@@ -136,7 +138,7 @@ final class SceneComposer {
                     items.append(canvas.picture(.init(image: image, content: .full), layer.frame, layer.opacity))
                 }
             case .image(let l):
-                if input.allowsMotion {
+                if input.allowsMotion, input.animatesImages {
                     animated.insert(l.id)
                     if let ready = animations.request(l.id, assetId: l.assetId, nowMs: input.nowMs) {
                         items.append(canvas.picture(ready, l.frame, l.opacity))

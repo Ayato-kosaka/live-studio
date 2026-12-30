@@ -16,7 +16,11 @@ extension LiveController {
         jobs.append(follow([device.state.changes, engine.stats.changes], {
             [$0.device.state.value.thermal, engine.stats.value.cameraStatus]
         }, skipsFirst: true) { me, _ in me.measureHeat() })
-        jobs.append(follow([scenes.collection.changes], { $0.scenes.value.activeSceneId }, skipsFirst: true) { me, _ in me.mark(.sceneChanged) })
+        jobs.append(follow([scenes.collection.changes], { $0.scenes.value.activeSceneId }, skipsFirst: true) { me, _ in
+            me.mark(.sceneChanged)
+            // 場面を選び直したら、オープニングを待たずに移る。
+            me.skipOpening()
+        })
         if let chat = parts.chat {
             let alerts = alerts, spam = spam
             job { _ in await alerts.run() }
@@ -44,6 +48,44 @@ extension LiveController {
     func mark(_ kind: MarkKind, _ detail: String = "") {
         guard let live = session else { return }
         live.log.mark(SessionMark(atMs: parts.clock.monotonicMs() - live.startedAtMs, kind: kind, detail: detail))
+    }
+
+    /// 熱と電池に効く機能の入切と、新しく起きた不調を記録する。毎秒呼ぶので、1秒より短い入切は残らない。
+    private func markChanges() {
+        guard let before = notes else { return }
+        let (features, problems) = (featuresInUse(), parts.engine.problems.value.active)
+        for feature in features.subtracting(before.features) { mark(.featureOn, feature.rawValue) }
+        for feature in before.features.subtracting(features) { mark(.featureOff, feature.rawValue) }
+        for problem in problems.subtracting(before.problems) { mark(.error, problem.rawValue) }
+        notes?.features = features
+        notes?.problems = problems
+    }
+
+    /// 熱と電池に効く機能のうち、いま動かしているもの。
+    private func featuresInUse() -> Set<Feature> {
+        let status = status.value
+        let audio = wantedAudio()
+        var used = shownScene()?.featuresInUse ?? []
+        if !usedEffects().isNeutral { used.insert(.beauty) }
+        if audio.bgm != nil { used.insert(.bgm) }
+        if audio.noiseReduction { used.insert(.noiseReduction) }
+        if audio.inputId != nil { used.insert(.externalMic) }
+        if status.camera != status.camera.resettingManual() { used.insert(.manualCamera) }
+        if status.isRecording { used.insert(.recording) }
+        if status.delayMs > 0 { used.insert(.streamDelay) }
+        if preparedFor?.codec == .hevc { used.insert(.hevc) }
+        if let quality = status.quality, quality.fps > 30 || quality.resolution > .p1080 { used.insert(.highQuality) }
+        return used
+    }
+
+    /// 途中で落ちても移り変わりが残るように、ときどき書いておく。変わっていなければ書かない。
+    func keepInsights(_ open: OpenSession) async {
+        var open = open
+        while (try? await parts.clock.sleep(ms: Timing.insightsEveryMs)) != nil {
+            guard let now = notes?.insights.snapshot(), !now.isEmpty, now != open.insights else { continue }
+            open.insights = now
+            await openSessions.write(open)
+        }
     }
 
     private func markConnection(_ live: LiveSession) async {
@@ -114,7 +156,7 @@ extension LiveController {
         guard let config = preparedFor, let quality = notes?.quality.state else { return nil }
         return try? EngineConfig(
             orientation: config.orientation, quality: quality, keyFrameIntervalSec: config.keyFrameIntervalSec,
-            audioBitrateKbps: config.audioBitrateKbps, codec: config.codec
+            audioBitrateKbps: config.audioBitrateKbps, codec: config.codec, animatedImages: config.animatedImages
         )
     }
 
@@ -132,6 +174,7 @@ extension LiveController {
             if !buffering { control(.network(network)) }
             notes?.sceneSeconds[scenes.value.activeSceneId, default: 0] += 1
             notes?.effectSeconds[usedEffects(), default: 0] += 1
+            markChanges()
             if !buffering, let sample = sample(live, now, network) { live.log.append(sample) }
             update { $0.sentKbps = network.sentKbps }
             count += 1
@@ -199,7 +242,8 @@ extension LiveController {
     }
 
     private func watchViewers(_ api: any LiveApi, _ id: String) async {
-        while (try? await parts.clock.sleep(ms: Timing.viewersEveryMs)) != nil {
+        // 割り当てが減ってきたら、コメントを読む分を残すために間を広げる。
+        while (try? await parts.clock.sleep(ms: pacer.statisticsPeriodMs(remaining: parts.chat?.state.value.quotaRemaining ?? .max))) != nil {
             do {
                 let now = if let studio = parts.studio {
                     try await studio.statistics(broadcastId: id)

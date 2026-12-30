@@ -45,6 +45,19 @@ enum class Feature {
 
     /** ログイン無しで、動画の URL からコメントを読む。 */
     PUBLIC_CHAT,
+
+    /** 映像の上に描く線。 */
+    DRAWING,
+    QR,
+
+    /** ピント・明るさ・ISO・シャッター・色を手で決める。止めると、全部自動。 */
+    MANUAL_CAMERA,
+
+    /** 1080p・30コマより上。止めると、そこまでに収める。 */
+    HIGH_QUALITY,
+
+    /** 端末のマイクの代わりに使うマイク。止めると、端末のマイク。 */
+    EXTERNAL_MIC,
 }
 
 @Serializable

@@ -16,6 +16,8 @@ import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.scene.CameraFacing
+import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.addLayer
@@ -25,12 +27,14 @@ import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
 import app.livecaster.media.EngineFailure
+import app.livecaster.media.EngineProblems
 import app.livecaster.media.EngineState
 import app.livecaster.media.RecordingFailure
 import app.livecaster.media.RecordingState
 import app.livecaster.scene.camera
 import app.livecaster.scene.withPip
 import app.livecaster.scene.withScene
+import app.livecaster.store.RecapStore
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.NewLayers
@@ -40,6 +44,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -104,6 +109,24 @@ class LiveControllerTest {
         assertEquals(6_100, recap.summary.averageKbps)
         assertNull(app.controller.interrupted())
         assertEquals(1, app.parts.profileStore.profile.outcomes.size)
+    }
+
+    @Test
+    fun 終える途中で部品が失敗しても_カメラを放して準備に戻り_記録は残る() = runTest {
+        val app = app()
+        liveWithKey(app)
+        advanceTimeBy(10_500)
+        app.parts.engine.breaksOnStop = true
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertEquals(Stage.PREPARING, app.status.stage)
+        assertFalse(app.foreground.running)
+        assertEquals(EngineState.Idle, app.parts.engine.state.value)
+        assertTrue(app.parts.engine.sinks.isEmpty())
+        assertNotNull(app.controller.interrupted())
+
+        liveWithKey(app)
+        assertEquals(Stage.LIVE, app.status.stage)
     }
 
     @Test
@@ -198,9 +221,39 @@ class LiveControllerTest {
         // 始め直しても、すぐ同じ理由で断られる。値が変わらないので、状態の知らせは届かない。
         publisher.refusals = 5
         publisher.state.value = PublishState.Failed(PublishFailure.REJECTED)
-        advanceTimeBy(30_000)
+        advanceTimeBy(60_000)
         assertIs<PublishState.Live>(publisher.state.value)
         assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun 断られ続けたら間を延ばし_回線が替わればすぐ送り直す() = runTest {
+        val app = app()
+        liveWithKey(app)
+        val publisher = app.parts.publisher!!
+        publisher.refusals = 1_000
+        publisher.state.value = PublishState.Failed(PublishFailure.REJECTED)
+        advanceTimeBy(10 * 60_000)
+        // 3秒ごとのままだと200回になる。
+        assertTrue(1_000 - publisher.refusals in 55..65, "${1_000 - publisher.refusals}回")
+
+        publisher.refusals = 0
+        app.device.networkChanges.tryEmit(Unit)
+        runCurrent()
+        assertIs<PublishState.Live>(publisher.state.value)
+    }
+
+    @Test
+    fun 端末の値を1つ読めなくても_1秒ごとの仕事は続く() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.device.brokenLoad = true
+        advanceTimeBy(20_000)
+        app.device.brokenLoad = false
+        val log = app.parts.sessionLogs.logs.values.single()
+        val before = log.samples.size
+        advanceTimeBy(10_500)
+        assertTrue(log.samples.size >= before + 9, "${log.samples.size - before}件")
     }
 
     @Test
@@ -225,6 +278,17 @@ class LiveControllerTest {
         assertIs<EngineState.Running>(app.parts.engine.state.value)
         assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
         assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    @Test
+    fun 作り直しの途中で部品が思わぬ失敗をしても_作り直しを続ける() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.engine.breaksOnStart = 2
+        app.parts.engine.state.value = EngineState.Failed(EngineFailure.GPU)
+        advanceTimeBy(60_000)
+        assertIs<EngineState.Running>(app.parts.engine.state.value)
+        assertIs<PublishState.Live>(app.parts.publisher!!.state.value)
     }
 
     @Test
@@ -309,6 +373,67 @@ class LiveControllerTest {
         assertNull(app.status.startFailure)
         assertFalse(app.foreground.running)
         assertEquals(EngineState.Ready, app.parts.engine.state.value)
+    }
+
+    /** 映りを開く途中で「始める」を押し、すぐやめる。順番を待っているだけなので、始める手順は1行も動いていない。 */
+    @Test
+    fun cancellingBeforeTheStartGetsItsTurnGoesBackToPreparing() = runTest {
+        val app = app()
+        app.graph.keys.save(Secret("abcd-efgh-1234"))
+        val opened = CompletableDeferred<Unit>()
+        app.parts.engine.whilePreparing = opened::await
+        app.controller.openPreview()
+        runCurrent()
+        app.controller.start(StartRequest.StreamKey)
+        runCurrent()
+        assertEquals(Stage.STARTING, app.status.stage)
+        app.controller.cancelStart()
+        runCurrent()
+        assertEquals(Stage.PREPARING, app.status.stage)
+        opened.complete(Unit)
+        runCurrent()
+        assertEquals(EngineState.Ready, app.parts.engine.state.value)
+        app.controller.start(StartRequest.StreamKey)
+        runCurrent()
+        assertEquals(Stage.LIVE, app.status.stage)
+    }
+
+    /** 何が動いていて熱くなったかを、記録から引けるようにする。 */
+    @Test
+    fun recordsWhatWasSwitchedOnAndWhichSettingsWereInForce() = runTest {
+        val app = app(remoteJson = """{"version": 1, "revision": "r7", "disable": [{"feature": "NO_SUCH"}]}""")
+        liveWithKey(app)
+        app.change { it.copy(effects = EffectSettings(smoothing = 0.5f)) }
+        app.graph.scenes.update { it.withScene(it.active.addLayer(Layer.Widget("w", Frame(0f, 0f, 0.5f, 0.5f), url = "https://example.invalid/"))) }
+        app.controller.setExposure(1f)
+        app.controller.toggleRecording()
+        advanceTimeBy(2_000)
+        app.controller.setExposure(0f)
+        app.parts.engine.problems.value = EngineProblems(setOf(EngineFailure.MICROPHONE))
+        advanceTimeBy(2_000)
+        val log = app.parts.sessionLogs.logs.values.single()
+        assertEquals("r7", log.header.remoteRevision)
+        fun marked(kind: MarkKind) = log.marks.filter { it.kind == kind }.map { it.detail }
+        assertEquals(setOf("BEAUTY", "WIDGET", "MANUAL_CAMERA", "RECORDING"), marked(MarkKind.FEATURE_ON).toSet())
+        assertEquals(4, marked(MarkKind.FEATURE_ON).size, "変わったときだけ書く")
+        assertEquals(listOf("MANUAL_CAMERA"), marked(MarkKind.FEATURE_OFF))
+        assertEquals(listOf("MICROPHONE"), marked(MarkKind.ERROR).filterNot { it.startsWith("remote:") })
+        assertEquals(1, marked(MarkKind.ERROR).count { it.startsWith("remote:") })
+    }
+
+    @Test
+    fun youTubeNumbersAreForgottenInTheRecordsToo() = runTest {
+        val app = app(signIn = true)
+        val now = app.parts.clock.epochMs()
+        assertEquals(now - RecapStore.KEEP_YOUTUBE_MS, app.parts.sessionLogs.forgottenBeforeEpochMs, "アプリを開いたとき")
+        liveWithAccount(app)
+        app.controller.forgetYouTube()
+        assertEquals(app.parts.sessionLogs.logs.values.single().header.startedAtEpochMs, app.parts.sessionLogs.forgottenBeforeEpochMs, "書いている途中の回には触らない")
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        app.controller.forgetYouTube()
+        assertEquals(Long.MAX_VALUE, app.parts.sessionLogs.forgottenBeforeEpochMs)
+        assertNull(app.graph.recaps.recaps.value.single().insights)
     }
 
     @Test

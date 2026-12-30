@@ -38,6 +38,7 @@ import app.livecaster.feedback.FeedbackKind
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.live.StreamDelay
+import app.livecaster.live.limitedBy
 import app.livecaster.media.EngineCapabilities
 import app.livecaster.media.VideoMode
 import app.livecaster.store.AppSettings
@@ -181,12 +182,14 @@ private fun QualityPanel(model: AppViewModel, settings: AppSettings, onClose: ()
         it.copy(quality = QualityTarget(resolution, fps, AppSettings.defaultBitrateKbps(resolution, fps)))
     }
     BottomPanel("解像度とコマ数", onClose) {
-        // この端末で始められない組は出さない。
+        // この端末で始められない組と、止めてある組は出さない。
         val capabilities = model.capabilities
-        val now = settings.quality
-        val resolutions = AppSettings.RESOLUTIONS.filter { it == now.resolution || capabilities.canSend(it, 30) }
+        val remote by model.remote.collectAsStateWithLifecycle()
+        val high = remote.isOn(Feature.HIGH_QUALITY)
+        val now = settings.limitedBy(remote).quality
+        val resolutions = AppSettings.RESOLUTIONS.filter { it == now.resolution || capabilities.canSend(it, 30) && (high || it <= Resolution.P1080) }
         Choice(resolutions, now.resolution, { set(it, if (capabilities.canSend(it, now.fps)) now.fps else 30) }, label = ::resolutionText)
-        val rates = listOf(30, 60).filter { it == now.fps || capabilities.canSend(now.resolution, it) }
+        val rates = listOf(30, 60).filter { it == now.fps || capabilities.canSend(now.resolution, it) && (high || it <= 30) }
         if (rates.size > 1) Choice(rates, now.fps, { set(now.resolution, it) }) { "${it}コマ" }
         Text(
             "熱くなったときや回線が細いときは、この画質から自動で下げて配信を続けます。",

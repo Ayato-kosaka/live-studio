@@ -93,14 +93,19 @@ class StudioModel(
 
     /** チャンネルが替わった。前のチャンネルのものを出さない。 */
     fun accountChanged() {
+        account++
         broadcastEnded()
         plannedState.value = Listing()
         draft = null
         pastState.value = Listing()
     }
 
+    /** 前のチャンネルで頼んだ返事を、替わったあとの一覧に入れないための番号。 */
+    private var account = 0
+
     private fun <T> load(into: MutableStateFlow<Listing<T>>, read: suspend () -> List<T>) {
         if (into.value.loading) return
+        val asked = account
         into.update { it.copy(loading = true, failed = false) }
         scope.launch {
             val read = try {
@@ -108,7 +113,7 @@ class StudioModel(
             } catch (_: LiveApiException) {
                 null
             }
-            into.update { if (it.loading) Listing(read ?: it.items, failed = read == null) else it }
+            into.update { if (it.loading && asked == account) Listing(read ?: it.items, failed = read == null) else it }
         }
     }
 
@@ -124,7 +129,7 @@ class StudioModel(
 
     fun loadPlanned() {
         val live = live ?: return
-        load(plannedState) { live.upcomingBroadcasts().sortedBy { it.scheduledStartMs ?: Long.MAX_VALUE } }
+        load(plannedState) { live.upcomingBroadcasts().distinctBy { it.id }.sortedBy { it.scheduledStartMs ?: Long.MAX_VALUE } }
     }
 
     fun chooseThumbnail(uri: Uri) {
@@ -160,7 +165,7 @@ class StudioModel(
             say(e.error.planProblem())
             return false
         }
-        plannedState.update { all -> all.copy(items = (all.items.orEmpty() + made.broadcast).sortedBy { it.scheduledStartMs ?: Long.MAX_VALUE }) }
+        plannedState.update { all -> all.copy(items = (all.items.orEmpty().filter { it.id != made.broadcast.id } + made.broadcast).sortedBy { it.scheduledStartMs ?: Long.MAX_VALUE }) }
         say(made.problems.text() ?: "予約しました")
         return true
     }
@@ -260,7 +265,7 @@ class StudioModel(
 
     fun loadPast() {
         val api = api ?: return
-        if (pastState.value.items == null) load(pastState) { api.pastBroadcasts() }
+        if (pastState.value.items == null) load(pastState) { api.pastBroadcasts().distinctBy { it.id } }
     }
 
     // ---- ログインなしのコメント（F-35）

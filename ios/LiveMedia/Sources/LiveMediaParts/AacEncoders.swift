@@ -18,7 +18,9 @@ package enum AacCodec {
 
     /// 1まとまりを渡し、出てきた分を `output` に受け取る。まだ出てこなければ、長さ 0 のまま。
     package static func convert(_ converter: AVAudioConverter, _ input: AVAudioBuffer, into output: AVAudioBuffer) throws {
-        var given = false
+        // `convert` は、戻る前に同じスレッドで入力を取りに来る。ほかのスレッドからは触られない。
+        nonisolated(unsafe) var given = false
+        nonisolated(unsafe) let input = input
         var error: NSError?
         let status = converter.convert(to: output, error: &error) { _, inputStatus in
             guard !given else {

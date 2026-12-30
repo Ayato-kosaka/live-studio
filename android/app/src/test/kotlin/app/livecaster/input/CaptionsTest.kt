@@ -97,7 +97,7 @@ class CaptionsTest {
         assertEquals(4, app.speech.sessions.size)
         repeat(20) {
             app.session.listener.onEnd()
-            advanceTimeBy(20_000)
+            advanceTimeBy(9_000)
         }
         assertEquals(8, app.speech.sessions.size)
         assertTrue(app.state.failed)
@@ -107,6 +107,18 @@ class CaptionsTest {
         app.graph.captions.retry()
         runCurrent()
         assertEquals(9, app.speech.sessions.size)
+        assertTrue(app.state.running)
+    }
+
+    @Test
+    fun 長く黙っていただけなら_やめない() = runTest {
+        val app = app()
+        repeat(20) {
+            advanceTimeBy(30_000)
+            app.session.listener.onEnd()
+            advanceTimeBy(600)
+        }
+        assertFalse(app.state.failed)
         assertTrue(app.state.running)
     }
 

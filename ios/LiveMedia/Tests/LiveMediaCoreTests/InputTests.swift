@@ -276,6 +276,17 @@ struct PlaylistTests {
         #expect(await eventually { playing.isClosed })
     }
 
+    @Test func OSに復号を止められても_次へ飛ばさず続きから流す() async {
+        let media = FakeMedia()
+        let playing = player(media, ["taken.mp4", "a.mp4"])
+        #expect(await eventually { playing.isClosed })
+        #expect(media.played.all == ["taken.mp4@0", "taken.mp4@40", "a.mp4@0"])
+        let songs = FakeMedia()
+        let bgm = BgmPlayer(["taken.m4a", "a.m4a"].map { URL(fileURLWithPath: "/\($0)") }, loop: false, media: songs) {}
+        #expect(await eventually { songs.played.all == ["taken.m4a@0", "taken.m4a@40", "a.m4a@0"] })
+        bgm.close()
+    }
+
     @Test func 音量は急に上げず_閉じたら待たずに終わる() async {
         let media = FakeMedia()
         let playing = player(media, ["c.m4a"], loop: true)

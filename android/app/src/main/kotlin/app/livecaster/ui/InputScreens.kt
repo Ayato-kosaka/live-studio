@@ -10,12 +10,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -61,33 +61,6 @@ import app.livecaster.store.AppSettings
 import app.livecaster.stream.receive.ReceiveProblem
 import app.livecaster.ui.icons.AppIcons
 import kotlinx.coroutines.delay
-
-/** ほかの機器とつなぐ画面への入口。止めてあるものは出さない。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ConnectButtons(model: AppViewModel, onClose: () -> Unit) {
-    val remote by model.remote.collectAsStateWithLifecycle()
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (remote.isOn(Feature.EXTERNAL_CAMERA)) {
-            SecondaryButton("外部カメラ", icon = AppIcons.Videocam, onClick = {
-                onClose()
-                model.open(Screen.ExternalCamera)
-            })
-        }
-        if (remote.isOn(Feature.SCREEN_SHARE)) {
-            SecondaryButton("画面の配信", icon = AppIcons.StayCurrentPortrait, onClick = {
-                onClose()
-                model.open(Screen.ScreenShare)
-            })
-        }
-        if (remote.isOn(Feature.COMPANION)) {
-            SecondaryButton("リモコン", icon = AppIcons.Tune, onClick = {
-                onClose()
-                model.open(Screen.Companion)
-            })
-        }
-    }
-}
 
 /** 「音」の操作と同じ値を動かす。 */
 @Composable
@@ -192,7 +165,14 @@ fun ScreenShareScreen(model: AppViewModel, status: LiveStatus) {
             SwitchRow(
                 "ほかのアプリの上に操作ボタンを出す",
                 floats,
-                { context.startActivity(FloatingControls.permissionIntent(context)) },
+                {
+                    try {
+                        context.startActivity(FloatingControls.permissionIntent(context))
+                    } catch (_: ActivityNotFoundException) {
+                        // 小さい端末向けの Android には、この許可の画面が無い。
+                        model.say("この端末では使えません")
+                    }
+                },
                 description = "消音と画面を隠すボタンです。配信にも映ります",
                 horizontalPadding = 0.dp,
             )
@@ -211,6 +191,7 @@ fun ExternalCameraScreen(model: AppViewModel) {
     val state by model.graph.externalCamera.state.collectAsStateWithLifecycle()
     val scenes by model.scenes.collectAsStateWithLifecycle()
     val shown = scenes.active.showsFeed(FeedSource.EXTERNAL_CAMERA)
+    HideWhileSharing(model)
     Page("外部カメラ", model::back) {
         Column(
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -271,6 +252,18 @@ internal fun ConnectionLine(connected: Boolean, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(if (connected) AppIcons.Check else AppIcons.HourglassEmpty, contentDescription = null, tint = if (connected) Palette.Good else Palette.TextMuted)
         Text(text, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** この端末の画面を配信しているあいだ、合言葉の出る画面を黒くして配信に出す。手元では、ふつうに見える。 */
+@Composable
+internal fun HideWhileSharing(model: AppViewModel) {
+    val sharing by model.graph.screenShare.state.collectAsStateWithLifecycle()
+    val window = LocalContext.current.findActivity()?.window ?: return
+    if (!sharing.running) return
+    DisposableEffect(window) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }
 

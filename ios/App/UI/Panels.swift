@@ -259,7 +259,7 @@ private struct EffectsPanel: View {
 
 // MARK: ほか
 
-/// たまに使う操作の入口と、入切だけで済むもの。
+/// たまに使う操作。よく使う順に並べ、どれも1回で開くか入切できる。
 private struct MorePanel: View {
     @Binding var panel: PanelKind?
     let startDrawing: (() -> Void)?
@@ -277,31 +277,8 @@ private struct MorePanel: View {
         let status = model.status
         let live = status.stage == .live
         Panel(title: "ほか", onClose: close) {
-            HStack(alignment: .top, spacing: 4) {
-                ToolButton(icon: "video.fill", label: "カメラ", active: status.camera.isManual || status.camera.off) { panel = .camera }
-                ToolButton(icon: "speaker.wave.2.fill", label: "音") { panel = .sound }
-                if live, model.isOn(.motion) { ToolButton(icon: "party.popper.fill", label: "演出") { panel = .reactions } }
-                if let startDrawing {
-                    ToolButton(icon: "scribble", label: "描く", active: model.scenes.active?.drawing?.strokes.isEmpty == false) {
-                        close()
-                        startDrawing()
-                    }
-                }
-            }
-            if live, model.isOn(.recording) {
-                SwitchRow(title: "録画", note: recordingNote, isOn: status.isRecording) { model.setRecording($0) }
-            }
-            SwitchRow(title: "カメラを隠す", note: "代わりの絵を出します。声はそのまま入ります", isOn: status.camera.off) { model.setCameraOff($0) }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 6) { tiles }
             CaptionsRow()
-            FlowLayout(spacing: 10) {
-                if model.isOn(.externalCamera) { SecondaryButton(title: "外部カメラ", icon: "web.camera") { open(.externalCamera) }.fixedSize() }
-                if model.isOn(.screenShare) { SecondaryButton(title: "画面の配信", icon: "iphone") { open(.screenShare) }.fixedSize() }
-                if model.canUseCompanion { SecondaryButton(title: "リモコン", icon: "slider.horizontal.3") { open(.companion) }.fixedSize() }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if live, status.broadcast != nil, status.ads != nil, model.isOn(.ads) {
-                SecondaryButton(title: "広告", icon: "megaphone.fill") { panel = .ads }
-            }
             if live, status.broadcast == nil, model.canReadPublicChat {
                 SecondaryButton(title: status.publicLive == nil ? "配信の URL からコメントを読む" : "読んでいる配信", icon: "text.bubble") { panel = .publicChat }
             }
@@ -309,14 +286,37 @@ private struct MorePanel: View {
                 SwitchRow(title: "この画面にコメントを重ねる", note: "配信には出ません", isOn: model.settings.showComments) { on in
                     model.change { $0.showComments = on }
                 }
-                SecondaryButton(title: "コメントの一覧", icon: "text.bubble") { open(.comments) }
             }
         }
     }
 
-    private var recordingNote: String {
-        guard case .on(_, let bytes, _, let remainingSec) = model.status.recording else { return "この端末に保存します" }
-        return "\(sizeText(bytes: bytes))・残り 約\(durationText(ms: remainingSec * 1_000))"
+    @ViewBuilder
+    private var tiles: some View {
+        let status = model.status
+        let live = status.stage == .live
+        if live, model.isReadingChat {
+            ToolButton(icon: "text.bubble", label: "コメント") { open(.comments) }.accessibilityLabel("コメントの一覧")
+        }
+        if live, model.isOn(.recording) {
+            let on = status.isRecording
+            ToolButton(icon: "record.circle", label: on ? "録画中" : "録画", alert: on, state: on ? "入" : "切") { model.setRecording(!on) }
+        }
+        ToolButton(icon: "video.fill", label: "カメラ", active: status.camera.isManual) { panel = .camera }
+        ToolButton(icon: "speaker.wave.2.fill", label: "音") { panel = .sound }
+        ToolButton(icon: "video.slash.fill", label: "隠す", active: status.camera.off, state: status.camera.off ? "カメラを隠しています" : "カメラを映しています") {
+            model.setCameraOff(!status.camera.off)
+        }
+        if live, model.isOn(.motion) { ToolButton(icon: "party.popper.fill", label: "演出") { panel = .reactions } }
+        if let startDrawing, model.isOn(.drawing) {
+            ToolButton(icon: "scribble", label: "描く", active: model.scenes.active?.drawing?.strokes.isEmpty == false) {
+                close()
+                startDrawing()
+            }
+        }
+        if live, status.broadcast != nil, status.ads != nil, model.isOn(.ads) { ToolButton(icon: "megaphone.fill", label: "広告") { panel = .ads } }
+        if model.isOn(.externalCamera) { ToolButton(icon: "web.camera", label: "外部カメラ") { open(.externalCamera) } }
+        if model.isOn(.screenShare) { ToolButton(icon: "iphone", label: "画面の配信") { open(.screenShare) } }
+        if model.canUseCompanion { ToolButton(icon: "slider.horizontal.3", label: "リモコン") { open(.companion) } }
     }
 }
 
@@ -361,7 +361,7 @@ private struct CameraPanel: View {
             if status.camera.isManual {
                 SecondaryButton(title: "自動に戻す", icon: "arrow.counterclockwise") { model.adjustCamera { $0 = $0.resettingManual() } }
             }
-            if !status.camera.off, let camera = model.activeCamera { CameraAdjustments(camera: camera, controls: status.camera) }
+            if !status.camera.off, model.isOn(.manualCamera), let camera = model.activeCamera { CameraAdjustments(camera: camera, controls: status.camera) }
             if model.activeCamera?.hasTorch == true {
                 SwitchRow(title: "ライト", isOn: status.camera.torch) { model.setTorch($0) }
             } else if model.activeCamera?.facing == .front {

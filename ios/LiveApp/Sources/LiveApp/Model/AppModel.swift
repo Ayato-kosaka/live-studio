@@ -142,6 +142,7 @@ public final class AppModel {
                 }
             }
         }
+        mirrors.append(Task { await services.remote.keepFresh(clock: parts.clock) })
         Task { interrupted = await controller.interrupted() }
     }
 
@@ -236,7 +237,6 @@ public final class AppModel {
         guard on else { return closePreview() }
         // リモコンにしているあいだは、手元のカメラを開かない。
         if camera, path.last != .companionRemote { openPreview() }
-        refreshRemote()
     }
 
     /// リモコンにする画面を開いた・閉じた。手元のカメラは要らない。開いたままだと、電池と熱を使う。
@@ -488,8 +488,6 @@ public final class AppModel {
     }
 
     // MARK: お知らせと要望
-
-    public func refreshRemote() { Task { await services.remote.refresh() } }
 
     public func markNoticesRead() {
         let ids = Set(remote.notices.map(\.id))

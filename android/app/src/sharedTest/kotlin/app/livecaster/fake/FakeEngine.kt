@@ -81,8 +81,12 @@ class FakeEngine(
     private var preview: Job? = null
     private var shownOn: Surface? = null
 
+    /** 準備の途中で起きること。 */
+    var whilePreparing: suspend () -> Unit = { }
+
     override suspend fun prepare(config: EngineConfig) {
         state.value = EngineState.Preparing
+        whilePreparing()
         this.config = config
         quality = config.quality
         val failure = nextPrepareFailure
@@ -127,9 +131,16 @@ class FakeEngine(
         sinks -= sink
     }
 
+    /** 始めるときに、あと何回思わぬ失敗をするか。 */
+    var breaksOnStart = 0
+
     override suspend fun start() {
         if (state.value is EngineState.Failed) return
         check(state.value == EngineState.Ready)
+        if (breaksOnStart > 0) {
+            breaksOnStart--
+            throw IllegalStateException("部品の失敗")
+        }
         if (failuresAfterStart > 0) {
             failuresAfterStart--
             state.value = EngineState.Failed(EngineFailure.GPU)
@@ -138,7 +149,14 @@ class FakeEngine(
         state.value = EngineState.Running(clock.monotonicMs())
     }
 
+    /** 次に止めるときに、思わぬ失敗をする。 */
+    var breaksOnStop = false
+
     override suspend fun stop() {
+        if (breaksOnStop) {
+            breaksOnStop = false
+            throw IllegalStateException("部品の失敗")
+        }
         if (state.value !is EngineState.Running) return
         stopRecording()
         state.value = EngineState.Ready

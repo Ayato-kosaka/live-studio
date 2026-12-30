@@ -101,9 +101,10 @@ class ScreenShare(
         val opened = capture.open(resultCode, data, withAudio) {
             scope.launch { end(interrupted = true) }
         } ?: return false
-        useScene()
+        // 場面を替えているあいだに止められても気づけるように、先に覚える。
         session.value = opened
         current.value = ScreenShareState(running = true)
+        useScene()
         return true
     }
 

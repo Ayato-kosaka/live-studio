@@ -55,17 +55,18 @@ struct SettingsScreen: View {
     @ViewBuilder
     private var quality: some View {
         let (now, able) = (settings.quality, model.capabilities)
-        // この端末で始められない組は出さない。
-        let resolutions = [Resolution.p480, .p720, .p1080, .p1440].filter { $0 == now.resolution || $0 <= able.maxResolution }
+        // この端末で始められない組と、止めてある組は出さない。
+        let high = model.isOn(.highQuality)
+        let resolutions = [Resolution.p480, .p720, .p1080, .p1440].filter { $0 == now.resolution || ($0 <= able.maxResolution && (high || $0 <= .p1080)) }
         Picker("解像度", selection: Binding(get: { now.resolution }, set: { model.setQuality(resolution: $0, fps: now.fps) })) {
             ForEach(resolutions, id: \.self) { Text(resolutionText($0)).tag($0) }
         }
-        if able.maxFps >= 60 || now.fps > 30 {
+        if (able.maxFps >= 60 && high) || now.fps > 30 {
             Picker("コマ数", selection: Binding(get: { now.fps }, set: { model.setQuality(resolution: now.resolution, fps: $0) })) {
                 ForEach([30, 60], id: \.self) { Text("\($0)コマ").tag($0) }
             }
         }
-        Picker("ビットレート", selection: Binding(get: { now.videoBitrateKbps }, set: model.setBitrate)) {
+        Picker("ビットレート", selection: Binding(get: { now.videoBitrateKbps }, set: { model.setBitrate($0) })) {
             let choices = AppSettings.bitrateChoices(for: now)
             ForEach(choices.contains(now.videoBitrateKbps) ? choices : (choices + [now.videoBitrateKbps]).sorted(), id: \.self) { kbps in
                 Text(speedText(kbps: kbps) + (kbps == AppSettings.defaultBitrateKbps(now.resolution, fps: now.fps) ? "（おすすめ）" : "")).tag(kbps)

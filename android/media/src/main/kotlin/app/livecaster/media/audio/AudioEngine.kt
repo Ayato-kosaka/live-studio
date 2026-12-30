@@ -104,7 +104,15 @@ internal class AudioEngine(
     private fun run() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         try {
-            while (running) step()
+            while (running) {
+                try {
+                    step()
+                } catch (e: RuntimeException) {
+                    // 機種ごとの OS の側が、約束に無い例外を投げることがある。ここで落ちるとアプリごと終わるので、全部を開き直す。
+                    Log.e(TAG, "音の失敗", e)
+                    startOver()
+                }
+            }
         } finally {
             micOpen = false
             mic.close()
@@ -112,6 +120,16 @@ internal class AudioEngine(
             bgm?.close()
             alerts.stop()
         }
+    }
+
+    private fun startOver() {
+        micOpen = false
+        mic.close()
+        micFailed(null)
+        closeEncoder()
+        encoderRetryAtNs = micRetryAtNs
+        // 同じ失敗がすぐ続いても、空回りさせない。
+        Thread.sleep(RETRY_MS)
     }
 
     private fun step() {
@@ -244,5 +262,6 @@ internal class AudioEngine(
 
     private companion object {
         const val TAG = "AudioEngine"
+        const val RETRY_MS = 200L
     }
 }

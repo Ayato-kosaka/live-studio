@@ -272,6 +272,19 @@ final class LockedBox<Value>: @unchecked Sendable {
     func update(_ change: (inout Value) -> Void) { lock.withLock { change(&stored) } }
 }
 
+extension ThermalStatus {
+    /// 知らない段は、熱いとはみなさない。
+    fileprivate init(_ level: AVCaptureDevice.SystemPressureState.Level) {
+        self = switch level {
+        case .fair: .light
+        case .serious: .severe
+        case .critical: .critical
+        case .shutdown: .shutdown
+        default: .none
+        }
+    }
+}
+
 extension CameraFormat {
     init(_ format: AVCaptureDevice.Format) {
         let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
@@ -338,7 +351,7 @@ private final class Eye {
                 receiver.levelAngle.value = Int(level.videoRotationAngleForHorizonLevelCapture)
             },
             device.observe(\.systemPressureState, options: [.initial, .new]) { device, _ in
-                onEvent(.pressure(ThermalMap.status(cameraLevel: device.systemPressureState.level.rawValue)))
+                onEvent(.pressure(ThermalStatus(device.systemPressureState.level)))
             },
         ]
     }
@@ -434,7 +447,9 @@ private final class Eye {
             controls, isoRange: format.minISO...format.maxISO, shutterRange: range, currentIso: device.iso,
             currentShutterSec: CMTimeGetSeconds(device.exposureDuration), fps: fps
         ) {
-            let duration = CMTime(seconds: manual.shutterSec, preferredTimescale: 1_000_000_000)
+            // 秒に直して戻した値は、端の1目盛りぶん範囲を外れうる。外れた値を渡すと、枠組みはアプリごと落とす。
+            let asked = CMTime(seconds: manual.shutterSec, preferredTimescale: 1_000_000_000)
+            let duration = CMTimeMinimum(CMTimeMaximum(asked, format.minExposureDuration), format.maxExposureDuration)
             return device.setExposureModeCustom(duration: duration, iso: manual.iso, completionHandler: nil)
         }
         if device.exposureMode == .custom, device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }

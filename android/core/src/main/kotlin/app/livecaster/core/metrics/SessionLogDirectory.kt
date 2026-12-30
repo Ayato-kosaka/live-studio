@@ -46,6 +46,22 @@ class SessionLogDirectory(
         }
     }
 
+    /**
+     * [startedBeforeEpochMs] より前に始まった回から、YouTube から受け取った数を消す（仕様8章）。熱や回線の計測は残す。
+     * 書いている途中の回には使わない。
+     */
+    suspend fun forgetYouTube(startedBeforeEpochMs: Long) = withContext(io) {
+        for ((header, file) in entries()) {
+            if (header.withoutYouTube || header.startedAtEpochMs >= startedBeforeEpochMs) continue
+            try {
+                SessionLogFile.removeYouTube(file)
+            } catch (_: IOException) {
+                // 書き直す空きが無い。持ち続けるより、その回の記録を手放す。
+                file.delete()
+            }
+        }
+    }
+
     private fun entries(): List<Pair<SessionHeader, File>> =
         directory.listFiles { f -> f.name.endsWith(SUFFIX) }.orEmpty()
             .mapNotNull { file ->

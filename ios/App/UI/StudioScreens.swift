@@ -18,8 +18,9 @@ struct SetupScreen: View {
                 SectionLabel(title: "サムネイル")
                 thumbnail
                 HStack(spacing: 10) {
+                    let title = model.settings.thumbnailAssetId == nil ? "画像を選ぶ" : "替える"
                     PhotosPicker(selection: $photo, matching: .images) {
-                        SecondaryLabel(title: model.settings.thumbnailAssetId == nil ? "画像を選ぶ" : "替える", icon: "photo")
+                        SecondaryLabel(title: title, icon: "photo")
                     }
                     .buttonStyle(.plain)
                     if model.settings.thumbnailAssetId != nil {

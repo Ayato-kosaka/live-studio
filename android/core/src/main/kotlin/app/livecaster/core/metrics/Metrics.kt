@@ -22,6 +22,10 @@ data class SessionHeader(
     val deviceModel: String,
     val osVersion: String,
     val appVersion: String,
+    /** 効いていた遠隔の設定の名前（`RemoteDecision.revision`）。 */
+    val remoteRevision: String? = null,
+    /** YouTube から受け取った数（視聴者数とコメントの件数）を消した後の記録。 */
+    val withoutYouTube: Boolean = false,
 ) : LogRecord {
     companion object {
         const val VERSION = 1
@@ -75,6 +79,10 @@ enum class MarkKind {
     CAMERA_SWITCHED,
     SCENE_CHANGED,
     CHAT_STOPPED,
+
+    /** 熱と電池に効く機能を使い始めた・使い終えた。[SessionMark.detail] はその名前。何が動いていて熱くなったかを、後から引くため。 */
+    FEATURE_ON,
+    FEATURE_OFF,
     ERROR,
 }
 

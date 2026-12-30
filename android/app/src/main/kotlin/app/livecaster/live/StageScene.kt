@@ -1,12 +1,14 @@
 package app.livecaster.live
 
+import app.livecaster.core.control.QualityTarget
+import app.livecaster.core.control.Resolution
 import app.livecaster.core.encoded.AudioFormat
 import app.livecaster.core.encoded.EncodedFrame
 import app.livecaster.core.encoded.EncodedFrameSink
 import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.encoded.VideoFormat
 import app.livecaster.core.remote.Feature
-import app.livecaster.core.scene.FeedSource
+import app.livecaster.core.remote.feature
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
@@ -47,25 +49,13 @@ fun SceneCollection.shown(now: StageNow, standbyImageId: String?, config: Remote
                 else -> add(layer)
             }
         }
-        if (now.drawing.isNotEmpty()) add(Layer.Drawing(id = LIVE_DRAWING, strokes = now.drawing))
+        if (now.drawing.isNotEmpty() && config.isOn(Feature.DRAWING)) add(Layer.Drawing(id = LIVE_DRAWING, strokes = now.drawing))
     }
     return base.copy(layers = layers)
 }
 
-private fun Layer.isAllowed(config: RemoteConfig, capabilities: EngineCapabilities): Boolean = when (this) {
-    is Layer.Widget -> config.isOn(Feature.WIDGET)
-    is Layer.Feed -> config.isOn(
-        when (source) {
-            FeedSource.EXTERNAL_CAMERA -> Feature.EXTERNAL_CAMERA
-            FeedSource.SCREEN -> Feature.SCREEN_SHARE
-        },
-    )
-    is Layer.Playlist -> config.isOn(Feature.PLAYLIST)
-    is Layer.Comments -> config.isOn(Feature.COMMENT_OVERLAY)
-    is Layer.Captions -> config.isOn(Feature.CAPTIONS)
-    is Layer.CameraPip -> config.isOn(Feature.DUAL_CAMERA) && capabilities.hasFrontAndBack
-    else -> true
-}
+private fun Layer.isAllowed(config: RemoteConfig, capabilities: EngineCapabilities): Boolean =
+    feature?.let(config::isOn) != false && (this !is Layer.CameraPip || capabilities.hasFrontAndBack)
 
 /** カメラの代わりの絵。画像を選んでいなければ、真ん中に文字を出す。 */
 private fun standby(camera: Layer.Camera, imageId: String?): Layer = if (imageId != null) {
@@ -87,6 +77,16 @@ private const val LIVE_DRAWING = "live-drawing"
 fun AppSettings.codecFor(config: RemoteConfig, capabilities: EngineCapabilities): VideoCodec {
     val wanted = VideoMode(VideoCodec.HEVC, quality.resolution, quality.fps)
     return if (hevc && config.isOn(Feature.HEVC) && wanted in capabilities.videoModes) VideoCodec.HEVC else VideoCodec.H264
+}
+
+/** 遠隔設定で高い画質が止められていたら、1080p・30コマまでに収める（F-27）。残してある設定は変えない。 */
+fun AppSettings.limitedBy(config: RemoteConfig): AppSettings {
+    if (config.isOn(Feature.HIGH_QUALITY)) return this
+    val resolution = minOf(quality.resolution, Resolution.P1080)
+    val fps = minOf(quality.fps, 30)
+    if (resolution == quality.resolution && fps == quality.fps) return this
+    val kbps = minOf(quality.videoBitrateKbps, AppSettings.defaultBitrateKbps(resolution, fps))
+    return copy(quality = QualityTarget(resolution, fps, kbps))
 }
 
 /** 使うオープニング。向きが違う・場面が消えているときは流さない。 */

@@ -7,6 +7,7 @@ import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.SceneCollection
 import app.livecaster.core.scene.setLayerVisible
 import app.livecaster.live.LiveController
@@ -51,7 +52,7 @@ class CompanionControl(
             }
             is CompanionCommand.ShowLayer -> scope.launch {
                 scenes.update { all ->
-                    if (all.active.layers.any { it.id == command.layerId }) all.withScene(all.active.setLayerVisible(command.layerId, command.visible)) else all
+                    if (all.active.pasted().any { it.id == command.layerId }) all.withScene(all.active.setLayerVisible(command.layerId, command.visible)) else all
                 }
             }
             CompanionCommand.UnpinComment -> unpin()
@@ -92,12 +93,17 @@ fun companionStatus(
     bgmVolume = settings.bgm.volume.takeIf { settings.bgm.tracks.isNotEmpty() } ?: 0f,
     commentPinned = commentPinned,
     activeSceneId = scenes.activeSceneId,
-    scenes = scenes.scenes.filter { it.orientation == scenes.active.orientation }.map { CompanionStatus.Item(it.id, it.name) },
-    // 全面のカメラは貼り付けではない。消すと真っ黒になる。
-    layers = scenes.active.layers.filterNot { it is Layer.Camera && it.frame == Frame.FULL }.map { CompanionStatus.LayerItem(it.id, layerName(it), it.visible) },
+    scenes = scenes.scenes.filter { it.orientation == scenes.active.orientation }.map { CompanionStatus.Item(it.id, it.name.take(MAX_NAME)) },
+    layers = scenes.active.pasted().map { CompanionStatus.LayerItem(it.id, layerName(it).take(MAX_NAME), it.visible) },
     thermalLevel = status.quality?.thermalLevel ?: ThermalLevel.NORMAL,
     batteryPercent = batteryPercent,
     sentKbps = status.sentKbps,
     fps = Math.round(encodedFps),
     viewers = status.viewers,
 )
+
+/** 全面のカメラは貼り付けではない。消すと真っ黒になる。 */
+private fun Scene.pasted(): List<Layer> = layers.filterNot { it is Layer.Camera && it.frame == Frame.FULL }
+
+/** 長い文字の貼り付けを、1秒ごとに丸ごと送らない。 */
+private const val MAX_NAME = 40

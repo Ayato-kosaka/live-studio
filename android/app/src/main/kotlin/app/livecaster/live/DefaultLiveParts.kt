@@ -74,7 +74,7 @@ class DefaultLiveParts(
 
     init {
         val user = auth?.let(ApiCredential::User)
-        val key = apiKey.takeIf(String::isNotBlank)?.let { ApiCredential.Key(Secret(it), context.apiKeyHeaders()) }
+        val key = apiKey.takeIf(String::isNotBlank)?.let { ApiCredential.Key(Secret(it), appSignatureHeaders(context)) }
         if (user == null && key == null) {
             liveApi = null
             studio = null
@@ -129,6 +129,8 @@ private class StoredSessionLogs(private val directory: SessionLogDirectory, priv
     override suspend fun export(sessionId: String, out: OutputStream) = directory.export(sessionId, out)
 
     override suspend fun delete(sessionId: String) = directory.delete(sessionId)
+
+    override suspend fun forgetYouTube(startedBeforeEpochMs: Long) = directory.forgetYouTube(startedBeforeEpochMs)
 }
 
 private object DeviceClock : Clock {

@@ -4,6 +4,8 @@ import app.livecaster.core.LiveCasterJson
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * 記録のファイル（JSON Lines）の読み書きの形。1行目が [SessionHeader]。
@@ -45,6 +47,28 @@ internal object SessionLogFile {
         writer.write("\n]}\n")
         // out は呼ぶ側のものなので閉じない。
         writer.flush()
+    }
+
+    /** YouTube から受け取った数を除いて書き直す。途中で失敗したら、元のまま残る。 */
+    fun removeYouTube(file: File) {
+        val rewritten = File(file.path + ".tmp")
+        try {
+            rewritten.bufferedWriter().use { writer ->
+                forEachRecord(file) { line, record ->
+                    writer.write(
+                        when (record) {
+                            is SessionHeader -> encode(record.copy(withoutYouTube = true))
+                            is MetricSample -> encode(record.copy(viewers = null, chatReceived = 0))
+                            is SessionMark -> line
+                        },
+                    )
+                    writer.write("\n")
+                }
+            }
+            Files.move(rewritten.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            rewritten.delete()
+        }
     }
 
     private inline fun forEachRecord(file: File, action: (line: String, record: LogRecord) -> Unit) {

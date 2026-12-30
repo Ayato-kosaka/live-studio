@@ -102,7 +102,8 @@ struct ToolButton: View {
                 Text(label)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Palette.text)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
@@ -299,7 +300,8 @@ struct SwitchRow: View {
     let onChange: (Bool) -> Void
 
     var body: some View {
-        Toggle(isOn: Binding(get: { isOn }, set: onChange)) {
+        // 関数をそのまま渡さず、必ず { } で包む。Xcode 26.6 の Swift 6.3.3 は、`Binding` へ関数を渡すと落ちる（docs/decisions.md）。
+        Toggle(isOn: Binding(get: { isOn }, set: { onChange($0) })) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 if let note { Text(note).font(.subheadline).foregroundStyle(Palette.textMuted) }

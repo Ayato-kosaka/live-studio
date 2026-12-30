@@ -199,7 +199,7 @@ class AppGraph(
             scenes.load()
             assets.load()
         }
-        scope.launch { recaps.load() }
+        scope.launch { controller.loadRecaps() }
         scope.launch {
             remote.loadSaved()
             while (true) {

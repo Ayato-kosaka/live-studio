@@ -58,6 +58,41 @@ enum SessionLogFile {
         }
     }
 
+    /// YouTube から受け取った数を除いて書き直す。途中で失敗したら、元のまま残る。
+    static func removeYouTube(_ file: URL) throws {
+        let files = FileManager.default
+        let rewritten = file.appendingPathExtension("tmp")
+        guard files.createFile(atPath: rewritten.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        defer { try? files.removeItem(at: rewritten) }
+        let out = try FileHandle(forWritingTo: rewritten)
+        do {
+            var pending = Data()
+            try forEachRecord(file) { line, record in
+                switch record {
+                case .header(var header):
+                    header.withoutYouTube = true
+                    pending += try encode(.header(header))
+                case .sample(var sample):
+                    sample.viewers = nil
+                    sample.chatReceived = 0
+                    pending += try encode(.sample(sample))
+                case .mark: pending += line
+                }
+                pending.append(UInt8(ascii: "\n"))
+                if pending.count >= 64 * 1024 {
+                    try out.write(contentsOf: pending)
+                    pending.removeAll(keepingCapacity: true)
+                }
+            }
+            try out.write(contentsOf: pending)
+            try out.close()
+        } catch {
+            try? out.close()
+            throw error
+        }
+        _ = try files.replaceItemAt(file, withItemAt: rewritten)
+    }
+
     private static func forEachRecord(_ file: URL, _ body: (Data, LogRecord) throws -> Void) throws {
         var lines = try LineReader(file)
         defer { lines.close() }

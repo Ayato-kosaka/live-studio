@@ -15,6 +15,7 @@ import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityController
 import app.livecaster.core.control.QualityState
+import app.livecaster.core.control.Resolution
 import app.livecaster.core.control.ThermalInput
 import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.metrics.MarkKind
@@ -27,6 +28,7 @@ import app.livecaster.core.profile.StartContext
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.remote.Feature
+import app.livecaster.core.remote.featuresInUse
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
@@ -86,7 +88,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -213,6 +217,8 @@ class LiveController(
                 engine.setEffects(it)
             }
         }
+        // 手で決めるのを止められたら、いまの分も自動に戻す。
+        scope.launch { remote.collect { if (!it.isOn(Feature.MANUAL_CAMERA)) changeCamera { now -> now } } }
         scope.launch {
             settings.map { it.stabilization }.distinctUntilChanged().collect { on -> changeCamera { it.copy(stabilization = on) } }
         }
@@ -227,8 +233,12 @@ class LiveController(
             }
         }
         scope.launch {
-            combine(settings.map { it.sound }, remote) { sound, config -> if (config.isOn(Feature.NOISE_REDUCTION)) sound else sound.copy(noiseReduction = false) }
-                .distinctUntilChanged().collect(::showSound)
+            combine(settings.map { it.sound }, remote) { sound, config ->
+                sound.copy(
+                    noiseReduction = sound.noiseReduction && config.isOn(Feature.NOISE_REDUCTION),
+                    microphone = sound.microphone.takeIf { config.isOn(Feature.EXTERNAL_MIC) },
+                )
+            }.distinctUntilChanged().collect(::showSound)
         }
         scope.launch {
             combine(parts.chat?.pinned ?: flowOf(null), alerts.current, flowingComments(), caption, reaction) { pinned, alert, comments, words, reaction ->
@@ -280,7 +290,7 @@ class LiveController(
 
     private suspend fun prepareEngine(): Boolean {
         if (!device.hasCameraAndMicrophone()) return false
-        val setting = settings.first()
+        val setting = settings.first().limitedBy(remote.value)
         scenes.update { it.activeFor(setting.orientation) }
         val suggestion = suggest(setting)
         val config = EngineConfig(
@@ -367,7 +377,15 @@ class LiveController(
     fun start(request: StartRequest) {
         if (current.value.isOnAir || startJob?.isActive == true) return
         current.update { it.copy(stage = Stage.STARTING, startFailure = null, apiProblem = false) }
-        startJob = scope.launch { transition.withLock { startLocked(request) } }
+        startJob = scope.launch { transition.withLock { startLocked(request) } }.also { job ->
+            // 準備の順番を待っているあいだにやめると、上の中身は1行も動かない。
+            job.invokeOnCompletion { if (current.value.stage == Stage.STARTING) leaveUnstarted() }
+        }
+    }
+
+    private fun leaveUnstarted() {
+        current.update { it.copy(stage = Stage.PREPARING) }
+        scope.launch { transition.withLock { if (!current.value.isOnAir) afterStop() } }
     }
 
     /** 始まる前にやめる。 */
@@ -396,9 +414,30 @@ class LiveController(
         scope.launch {
             transition.withLock {
                 val live = session ?: return@withLock
-                endLocked(live, completeBroadcast, sendRest)
+                try {
+                    endLocked(live, completeBroadcast, sendRest)
+                } catch (e: RuntimeException) {
+                    currentCoroutineContext().ensureActive()
+                    Log.e(TAG, "終える途中の失敗: ${e.javaClass.name}")
+                    letGo(live)
+                }
             }
         }
+    }
+
+    /**
+     * 終える途中で部品が思わぬ失敗をした。終わらない「終えています」とカメラを残さないように、全部を手放す。
+     * 記録は消さないので、まとめは、次に開いたときの「途中で止まっています」から作られる。
+     */
+    private suspend fun letGo(live: Session) {
+        live.stopJobs()
+        parts.chat?.stop()
+        engine.removeSink(live.publisher)
+        live.publisher.close()
+        session = null
+        foreground.leave()
+        leaveStage(recapId = null)
+        releaseEngine()
     }
 
     /** 残りを送り切るのをやめて、すぐ終える。 */
@@ -472,6 +511,7 @@ class LiveController(
                     deviceModel = Build.MODEL,
                     osVersion = "Android ${Build.VERSION.RELEASE}",
                     appVersion = BuildConfig.VERSION_NAME,
+                    remoteRevision = remote.value.decision.revision,
                 ),
             ),
             outcome = OutcomeRecorder(parts.clock.monotonicMs(), parts.clock.epochMs(), config.target, charging = nowDevice.charging == true),
@@ -521,6 +561,7 @@ class LiveController(
         openSessions.write(open)
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
+        remote.value.decision.ignored.takeIf { it.isNotEmpty() }?.let { live.mark(MarkKind.ERROR, "remote: ${it.joinToString()}") }
         run(live, broadcast)
         if (parts.chat != null) live.jobs.launch { keepInsights(live, open) }
         if (request is StartRequest.NewBroadcast && broadcast != null) live.jobs.launch { finishSetup(broadcast.id, request) }
@@ -688,11 +729,16 @@ class LiveController(
         )
         recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
         if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
+        session = null
+        foreground.leave()
+        leaveStage(recap.id)
+        releaseEngine()
+    }
+
+    private fun leaveStage(recapId: String?) {
         spam.clear()
         clearStage()
-        session = null
         ignoreSuggestion = false
-        foreground.leave()
         current.update {
             it.copy(
                 stage = Stage.PREPARING,
@@ -705,12 +751,12 @@ class LiveController(
                 setupProblems = emptySet(),
                 sentKbps = 0,
                 micMuted = false,
-                finishedRecapId = recap.id,
+                finishedRecapId = recapId,
                 apiProblem = false,
+                sendingRest = false,
             )
         }
         pushAudio()
-        releaseEngine()
     }
 
     /** 終えるときに閉じられなかった配信枠を、もう一度閉じに行く。閉じられたら true。 */
@@ -745,6 +791,20 @@ class LiveController(
                 insights = interrupted.insights,
             ),
         ).forEach { parts.sessionLogs.delete(it.id) }
+    }
+
+    /** 受け取ってから30日を過ぎた、YouTube の数を消す（仕様8章）。アプリを開いたときに、まとめを読むのと一緒に行う。 */
+    suspend fun loadRecaps() {
+        recaps.load()
+        parts.sessionLogs.forgetYouTube(parts.clock.epochMs() - RecapStore.KEEP_YOUTUBE_MS)
+    }
+
+    /** YouTube から受け取ったものを、終わった回の全部から消す。ログアウトして、許可を取り消したとき。 */
+    suspend fun forgetYouTube() {
+        recaps.forgetYouTube()
+        val live = session
+        if (live == null) openSessions.read()?.let { openSessions.write(it.copy(title = "", insights = null)) }
+        parts.sessionLogs.forgetYouTube(live?.log?.header?.startedAtEpochMs ?: Long.MAX_VALUE)
     }
 
     private suspend fun complete(api: LiveApi, id: String): Boolean {
@@ -801,9 +861,15 @@ class LiveController(
      * 届いた値で動かず、毎回いまの状態を見る。
      */
     private suspend fun keepSending(live: Session) {
+        var wait = RESTART_DELAY_MS
+        var startedAtMs = parts.clock.monotonicMs()
         while (true) {
             live.publisher.state.first { it is PublishState.Failed }
-            delay(RESTART_DELAY_MS)
+            // 断られ続けているあいだは間を延ばす。しばらく送れていたあとと、回線が替わったときは、すぐやり直す。
+            if (parts.clock.monotonicMs() - startedAtMs >= STEADY_MS) wait = RESTART_DELAY_MS
+            withTimeoutOrNull(wait) { device.networkChanges.first() }
+            wait = (wait * 2).coerceAtMost(MAX_RESEND_DELAY_MS)
+            startedAtMs = parts.clock.monotonicMs()
             live.sending.withLock {
                 if (live.publisher.state.value is PublishState.Failed) live.publisher.start(live.target)
             }
@@ -813,19 +879,23 @@ class LiveController(
     /** カメラや符号化器が続けられなくなったら、同じ送り先のまま作り直す。動き出してすぐまた失敗しても、続ける。 */
     private suspend fun watchEngine(live: Session) {
         var wait = RESTART_DELAY_MS
+        var broken = false
         while (true) {
-            val failed = engine.state.first { it is EngineState.Failed } as EngineState.Failed
-            live.mark(MarkKind.ERROR, failed.cause.name)
-            engine.release()
-            engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
-            if (engine.state.value == EngineState.Ready) {
-                live.sending.withLock {
-                    // 映像の時刻が 0 に戻るので、送信も始め直す。遅らせているときは、溜めた分が消えるので止めない（時刻は中で続きにする）。
-                    if (live.delayed == null) live.publisher.stop()
-                    engine.start()
-                    if (engine.state.value is EngineState.Running && live.publisher.state.value == PublishState.Idle) live.publisher.start(live.target)
-                }
-                if (live.wantsRecording && engine.state.value is EngineState.Running) startRecording()
+            // 作り直しの途中で思わぬ失敗をすると、「失敗した」にもならずに止まっている。知らせを待たずに作り直す。
+            if (!broken) {
+                val failed = engine.state.first { it is EngineState.Failed } as EngineState.Failed
+                live.mark(MarkKind.ERROR, failed.cause.name)
+            }
+            try {
+                broken = false
+                remake(live)
+            } catch (e: RuntimeException) {
+                currentCoroutineContext().ensureActive()
+                // 見張りが終わると、映像は二度と戻らない。間を空けて、もう一度作り直す。
+                Log.w(TAG, "映像の作り直しの失敗: ${e.javaClass.name}")
+                broken = true
+            }
+            if (!broken && engine.state.value is EngineState.Running) {
                 // しばらく続けて動いたら、次に失敗したときはすぐ作り直す。
                 withTimeoutOrNull(STEADY_MS) { engine.state.first { it is EngineState.Failed } }
                 if (engine.state.value !is EngineState.Failed) {
@@ -838,22 +908,62 @@ class LiveController(
         }
     }
 
+    private suspend fun remake(live: Session) {
+        engine.release()
+        engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
+        if (engine.state.value != EngineState.Ready) return
+        live.sending.withLock {
+            // 映像の時刻が 0 に戻るので、送信も始め直す。遅らせているときは、溜めた分が消えるので止めない（時刻は中で続きにする）。
+            if (live.delayed == null) live.publisher.stop()
+            engine.start()
+            if (engine.state.value is EngineState.Running && live.publisher.state.value == PublishState.Idle) live.publisher.start(live.target)
+        }
+        if (live.wantsRecording && engine.state.value is EngineState.Running) startRecording()
+    }
+
     private suspend fun everySecond(live: Session) {
         var count = 0L
         while (true) {
-            if (count % HEAT_EVERY_SEC == 0L) measureHeat(live)
-            if (count % LOAD_EVERY_SEC == 0L) live.load = device.processLoad()
-            val now = parts.clock.monotonicMs()
-            val publish = live.publisher.stats.value
-            val network = publish.network.copy(atMs = now, connected = publish.network.connected && current.value.publish is PublishState.Live)
-            control(live, network)
-            live.sceneUse.tick(scenes.collection.value.activeSceneId)
-            live.effectUse.tick(shownEffects)
-            live.log.append(sample(live, now, network))
-            current.update { it.copy(sentKbps = network.sentKbps) }
+            try {
+                tick(live, count)
+            } catch (e: RuntimeException) {
+                // ここが止まると、熱と回線に合わせて画質を下げる人がいなくなる。1回ぶんだけを諦める。
+                Log.w(TAG, "1秒ごとの仕事の失敗: ${e.javaClass.name}")
+            }
             count++
             delay(1_000)
         }
+    }
+
+    private fun tick(live: Session, count: Long) {
+        if (count % HEAT_EVERY_SEC == 0L) measureHeat(live)
+        if (count % LOAD_EVERY_SEC == 0L) live.load = device.processLoad()
+        val now = parts.clock.monotonicMs()
+        val publish = live.publisher.stats.value
+        val network = publish.network.copy(atMs = now, connected = publish.network.connected && current.value.publish is PublishState.Live)
+        control(live, network)
+        live.sceneUse.tick(scenes.collection.value.activeSceneId)
+        live.effectUse.tick(shownEffects)
+        live.markChanges(featuresInUse(live), engine.problems.value.active)
+        live.log.append(sample(live, now, network))
+        current.update { it.copy(sentKbps = network.sentKbps) }
+    }
+
+    /** 熱と電池に効く機能のうち、いま動かしているもの。 */
+    private fun featuresInUse(live: Session): Set<Feature> {
+        val now = current.value
+        val prepared = checkNotNull(preparedFor)
+        return shown.value.featuresInUse() + setOfNotNull(
+            Feature.BEAUTY.takeUnless { shownEffects.isNeutral },
+            Feature.BGM.takeIf { now.audio.bgm != null },
+            Feature.NOISE_REDUCTION.takeIf { now.audio.noiseReduction },
+            Feature.EXTERNAL_MIC.takeIf { now.audio.microphone != null },
+            Feature.MANUAL_CAMERA.takeIf { now.camera.isManual },
+            Feature.RECORDING.takeIf { now.recording is RecordingState.On },
+            Feature.STREAM_DELAY.takeIf { live.delayed != null },
+            Feature.HEVC.takeIf { prepared.codec == VideoCodec.HEVC },
+            Feature.HIGH_QUALITY.takeIf { live.quality.state.run { fps > 30 || resolution > Resolution.P1080 } },
+        )
     }
 
     private fun measureHeat(live: Session) {
@@ -1144,7 +1254,8 @@ class LiveController(
     }
 
     private fun changeCamera(change: (CameraControls) -> CameraControls) {
-        current.update { it.copy(camera = change(it.camera)) }
+        val manual = remote.value.isOn(Feature.MANUAL_CAMERA)
+        current.update { it.copy(camera = change(it.camera).run { if (manual) this else automatic() }) }
         engine.setCameraControls(current.value.camera)
     }
 
@@ -1192,6 +1303,9 @@ class LiveController(
         const val STEADY_MS = 10_000L
         const val LINGER_MS = 5_000L
         const val MAX_RESTART_DELAY_MS = 30_000L
+
+        /** 送り直しは、前の接続が相手に残っているだけのことが多いので、長くは待たない。 */
+        const val MAX_RESEND_DELAY_MS = 10_000L
         const val HEAT_EVERY_SEC = 10L
 
         /** メモリの測定は重いので、毎秒は測らない。 */

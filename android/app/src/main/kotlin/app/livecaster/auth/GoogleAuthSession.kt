@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
+import android.util.Log
 import app.livecaster.core.youtube.AuthSession
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.LiveApiError
@@ -17,6 +18,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import com.google.android.gms.common.api.Status
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -165,12 +167,23 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
         val value = result.accessToken ?: return false
         // 同意の画面で YouTube の許可だけ外せるので、戻ってきた範囲を見る。
         if (SCOPE !in result.grantedScopes) return false
-        marker.parentFile?.mkdirs()
-        // 画面を出さずに取り直すとき、切り替えたあとのアカウントを使うため。分からなければ端末の選び方に任せる。
-        marker.writeText(accountOf(result).orEmpty())
+        remember(accountOf(result).orEmpty())
         token = Secret(value)
         current.value = AuthState.SIGNED_IN
         return true
+    }
+
+    /** 画面を出さずに取り直すとき、切り替えたあとのアカウントを使うため。分からなければ端末の選び方に任せる。 */
+    private fun remember(name: String) {
+        try {
+            // 認可は約1時間ごとに取り直す。同じ名前を何度も書かない。
+            if (marker.exists() && marker.readText() == name) return
+            marker.parentFile?.mkdirs()
+            marker.writeText(name)
+        } catch (e: IOException) {
+            // 録画で空きが尽きたときなど。次に開いたときにログインし直してもらうだけで、いまの配信は続けられる。
+            Log.w("GoogleAuthSession", "ログインを覚えられない: ${e.javaClass.simpleName}")
+        }
     }
 
     @Suppress("DEPRECATION") // ほかに、選ばれたアカウントを受け取る口が無い。
@@ -220,7 +233,8 @@ private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { conti
         val error = task.exception
         when {
             task.isCanceled -> continuation.cancel()
-            error != null -> continuation.resumeWithException(error)
+            // 約束は ApiException だけだが、開発者サービスの中の失敗がそのまま届くことがある。
+            error != null -> continuation.resumeWithException(error as? ApiException ?: ApiException(Status(CommonStatusCodes.INTERNAL_ERROR)))
             else -> continuation.resume(task.result)
         }
     }

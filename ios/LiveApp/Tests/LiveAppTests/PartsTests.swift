@@ -133,6 +133,20 @@ struct StoreTests {
         #expect(AssetLibrary(directory: place, clock: SystemLiveClock()).assets.value.isEmpty)
     }
 
+    @Test func bigAssetsLeaveRoomForRecording() async throws {
+        let video = directory().appendingPathExtension("mov")
+        #expect(FileManager.default.createFile(atPath: video.path, contents: nil))
+        let file = try FileHandle(forWritingTo: video)
+        try file.truncate(atOffset: 20_000_000)
+        try file.close()
+        func library(_ free: Int64) -> AssetLibrary { AssetLibrary(directory: directory(), clock: SystemLiveClock(), freeBytes: { _ in free }) }
+        #expect(await library(1_520_000_000).hasRoom(for: video))
+        #expect(await !library(1_519_999_999).hasRoom(for: video), "写したあとに録画が止まる")
+        let small = directory().appendingPathExtension("mp3")
+        try Data([1]).write(to: small)
+        #expect(await library(0).hasRoom(for: small), "小さいものは空きを見ない")
+    }
+
     @Test func assetsWhoseFileIsGoneAreNotListed() async throws {
         let place = directory()
         let library = AssetLibrary(directory: place, clock: SystemLiveClock())
@@ -259,6 +273,25 @@ struct RemoteTests {
         let offline = RemoteConfigRepository(url: "https://example.com/c.json", directory: place, context: context, downloader: NoNetwork())
         await offline.refresh()
         #expect(offline.config.value.recommendedBuild == 7)
+    }
+
+    @Test func fetchesAgainEveryHourWhileTheAppStaysOpen() {
+        let time = VirtualTime()
+        let answers = Answers(.fresh(Data(#"{"version":1,"recommendedIosBuild":7}"#.utf8), etag: "e1"), .notModified)
+        let remote = RemoteConfigRepository(
+            url: "https://example.com/c.json", directory: directory(), context: context, downloader: answers, lane: InlineLane()
+        )
+        let run = time.launch { await remote.keepFresh(clock: time) }
+        time.runCurrent()
+        #expect(answers.etags.withLock { $0 } == [nil])
+        time.advance(ms: 59 * 60_000)
+        #expect(answers.etags.withLock { $0 } == [nil])
+        time.advance(ms: 2 * 60 * 60_000)
+        #expect(answers.etags.withLock { $0 } == [nil, "e1", "e1"], "圏外でも、次の1時間にまた取りに行く")
+        #expect(remote.config.value.recommendedBuild == 7)
+        run.cancel()
+        time.advance(ms: 60 * 60_000)
+        #expect(answers.etags.withLock { $0.count } == 3)
     }
 
     @Test func aVersionWithoutAnAddressNeverConnects() async {

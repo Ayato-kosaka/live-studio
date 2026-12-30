@@ -227,10 +227,12 @@ private struct LayerList: View {
         if model.isOn(.playlist), scene.playlist == nil { button("動画・曲", "play.rectangle.on.rectangle") { picking = Picking(kinds: [.video, .audio]) } }
         if !model.assets.isEmpty { button("素材から", "photo.on.rectangle") { picking = Picking(kinds: AssetKind.allCases) } }
         if !model.remote.materials.isEmpty { button("配布の素材", "sparkles") { materials.toggle() } }
-        button("QRコード", "qrcode") { entering = .qr }
-        button("お絵描き", "scribble") {
-            if scene.drawing == nil { add(NewLayers.drawing()) }
-            if model.draft?.scene.drawing != nil { onDraw() }
+        if model.isOn(.qr) { button("QRコード", "qrcode") { entering = .qr } }
+        if model.isOn(.drawing) {
+            button("お絵描き", "scribble") {
+                if scene.drawing == nil { add(NewLayers.drawing()) }
+                if model.draft?.scene.drawing != nil { onDraw() }
+            }
         }
         button("時計", "clock") { add(NewLayers.clock(scene.orientation)) }
         if model.canSignIn || model.canReadPublicChat {

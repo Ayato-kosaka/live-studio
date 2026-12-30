@@ -52,6 +52,21 @@ public final class SessionLogDirectory: Sendable {
         }
     }
 
+    /// `startedBeforeEpochMs` より前に始まった回から、YouTube から受け取った数を消す（仕様8章）。熱や回線の計測は残す。
+    /// 書いている途中の回には使わない。
+    public func forgetYouTube(startedBeforeEpochMs: Int64) async {
+        await lane.run { [self] in
+            for entry in entries() where !entry.header.withoutYouTube && entry.header.startedAtEpochMs < startedBeforeEpochMs {
+                do {
+                    try SessionLogFile.removeYouTube(entry.file)
+                } catch {
+                    // 書き直す空きが無い。持ち続けるより、その回の記録を手放す。
+                    try? FileManager.default.removeItem(at: entry.file)
+                }
+            }
+        }
+    }
+
     private struct Entry {
         let header: SessionHeader
         let file: URL

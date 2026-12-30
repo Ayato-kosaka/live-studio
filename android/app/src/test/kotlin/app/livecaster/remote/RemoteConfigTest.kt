@@ -72,6 +72,15 @@ class RemoteConfigTest {
     }
 
     @Test
+    fun 同じ印のお知らせは1つにまとめる() = runTest {
+        val notice = """{"id":"a","date":"2027-01-05","title":"題"}"""
+        answer = { fresh("""{"version":1,"notices":[$notice,$notice]}""") }
+        val repository = repository()
+        repository.refresh()
+        assertEquals(1, repository.config.value.notices.size)
+    }
+
+    @Test
     fun savedConditionsAreReadAgainAfterAnUpdate() = runTest {
         answer = { fresh("""{"version":1,"disable":[{"feature":"BEAUTY","maxAppVersion":"1.4.0"}]}""") }
         val old = repository()

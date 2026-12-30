@@ -174,21 +174,23 @@ internal class PublisherSession(
         output.write(chunks.array, 0, chunks.size)
     }
 
-    private companion object {
-        const val RTMP_VERSION: Byte = 3
-        const val HANDSHAKE_BYTES = 1536
+    companion object {
+        /** 合言葉を言うまでの長さ。 */
         const val HANDSHAKE_MS = 5_000L
 
+        private const val RTMP_VERSION: Byte = 3
+        private const val HANDSHAKE_BYTES = 1536
+
         /** これだけ何も届かなければ切れたとみなす。電波の切れは、相手からの知らせが来ないため。 */
-        const val SILENCE_MS = 5_000
-        const val DEFAULT_ACK_WINDOW = 2_500_000L
-        const val MAX_MESSAGE_BEFORE_PUBLISH = 64 * 1024
+        private const val SILENCE_MS = 5_000
+        private const val DEFAULT_ACK_WINDOW = 2_500_000L
+        private const val MAX_MESSAGE_BEFORE_PUBLISH = 64 * 1024
 
         /** 1080p の最初の1枚が収まる大きさ。 */
-        const val MAX_MESSAGE = 4 shl 20
-        const val STREAM_ID = 1
-        const val STREAM_BEGIN = 0
-        const val PING = 6
-        const val PONG = 7
+        private const val MAX_MESSAGE = 4 shl 20
+        private const val STREAM_ID = 1
+        private const val STREAM_BEGIN = 0
+        private const val PING = 6
+        private const val PONG = 7
     }
 }

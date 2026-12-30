@@ -67,4 +67,20 @@ class AlertQueueTest {
         advanceTimeBy(1_000)
         assertEquals(listOf("new"), seen)
     }
+
+    @Test
+    fun 出し切れなかった通知を_次の配信に持ち越さない() = runTest {
+        val queue = AlertQueue { layer }
+        val seen = mutableListOf<String>()
+        backgroundScope.launch { queue.current.collect { event -> event?.let { seen += it.id } } }
+        val first = backgroundScope.launch { queue.run() }
+        queue.offer((1..10).map { superChat("前$it") })
+        advanceTimeBy(1_000)
+        first.cancel()
+        advanceTimeBy(1_000)
+        backgroundScope.launch { queue.run() }
+        queue.offer(listOf(superChat("次")))
+        advanceTimeBy(1_000)
+        assertEquals(listOf("前1", "次"), seen)
+    }
 }

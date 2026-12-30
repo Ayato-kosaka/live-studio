@@ -50,6 +50,8 @@ class StandFlow(
         endAndCheckTheRecap(size)
     }
 
+    private var startedNs = 0L
+
     private fun startWithANewBroadcast() {
         press("配信先を決める")
         waitFor("決める")
@@ -59,6 +61,7 @@ class StandFlow(
         press("決める")
         // 板の「決める」は「配信を始める」の真上に重なる。閉じる前に押すと、板の方を押してしまう。
         waitUntil("板が閉じる") { rule.onAllNodesWithText("決める").fetchSemanticsNodes().isEmpty() }
+        startedNs = System.nanoTime()
         press("配信を始める")
         waitFor("終了")
         waitUntil("映像が届いて、配信枠が始まる") { stand.state().let { it.receiving && it.broadcasts == listOf("live") } }
@@ -71,8 +74,7 @@ class StandFlow(
         stand.support("視聴者B", "応援しています")
         waitFor(COMMENT)
         press("ほか")
-        waitFor("コメントの一覧")
-        rule.onNodeWithText("コメントの一覧").performScrollTo().performClick()
+        press("コメント")
         waitFor("応援しています")
         rule.onNode(hasText(COMMENT, substring = true)).performClick()
         press("配信に固定する")
@@ -106,6 +108,7 @@ class StandFlow(
     private fun endAndCheckTheRecap(size: String) {
         press("終了")
         press("配信を終える")
+        val spentMs = (System.nanoTime() - startedNs) / 1_000_000
         waitFor("配信のまとめ")
         waitFor(TITLE)
         assertEquals(listOf("complete"), stand.state().broadcasts)
@@ -121,12 +124,12 @@ class StandFlow(
         assertTrue(json.isNotEmpty())
         for (secret in listOf(stand.state().accessToken, "fake-key-", COMMENT, "視聴者A")) assertTrue(secret !in exported, "書き出しに $secret が入っている")
 
-        checkTheVideo(stand.report(), size)
+        checkTheVideo(stand.report(), size, spentMs)
         press("閉じる")
         waitFor("配信を始める")
     }
 
-    private fun checkTheVideo(report: JsonObject, size: String) {
+    private fun checkTheVideo(report: JsonObject, size: String, spentMs: Long) {
         val parts = report.getValue("parts").jsonArray.map { it.jsonObject }
         assertTrue(parts.size >= 2, "切れる前と後で、2回つながる: $report")
         parts.forEach { part ->
@@ -142,6 +145,8 @@ class StandFlow(
         val last = parts.map { it.getValue("lastMs").jsonPrimitive.int }
         val first = parts.map { it.getValue("firstMs").jsonPrimitive.int }
         assertTrue(first.drop(1).zip(last).all { (next, before) -> next > before }, "つなぎ直しても、時刻は戻らない: $report")
+        // 時刻が前へ進むだけでは、実際より速く進んでいても気付けない。
+        assertTrue(last.last() - first.first() < spentMs + CLOCK_SLACK_MS, "$spentMs ミリ秒の配信より、受けた時刻が先へ行かない: $report")
         assertNotNull(report["unitsUsed"])
     }
 
@@ -166,6 +171,7 @@ class StandFlow(
     private companion object {
         /** エミュレーターは遅い。 */
         const val TIMEOUT_MS = 60_000L
+        const val CLOCK_SLACK_MS = 2_000L
         const val TITLE = "朝の散歩"
         const val COMMENT = "おはようございます"
     }

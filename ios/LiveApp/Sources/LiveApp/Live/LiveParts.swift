@@ -45,6 +45,9 @@ public protocol SessionLogs: Sendable {
     func export(_ sessionId: String, to file: URL) async throws
 
     func delete(_ sessionId: String) async
+
+    /// `startedBeforeEpochMs` より前に始まった回から、YouTube から受け取った数を消す。書いている途中の回には使わない。
+    func forgetYouTube(startedBeforeEpochMs: Int64) async
 }
 
 public struct StoredSessionLogs: SessionLogs {
@@ -64,6 +67,8 @@ public struct StoredSessionLogs: SessionLogs {
     public func export(_ sessionId: String, to file: URL) async throws { try await directory.export(sessionId: sessionId, to: file) }
 
     public func delete(_ sessionId: String) async { try? await directory.delete(sessionId: sessionId) }
+
+    public func forgetYouTube(startedBeforeEpochMs: Int64) async { await directory.forgetYouTube(startedBeforeEpochMs: startedBeforeEpochMs) }
 }
 
 /// 配信のあいだ、OS にアプリを止めさせないための備え（音の用意・画面を消さない・ロック画面の表示）。

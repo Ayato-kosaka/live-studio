@@ -8,6 +8,7 @@ import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.hardware.display.VirtualDisplayConfig
+import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +21,8 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.webkit.ConsoleMessage
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -63,25 +66,37 @@ internal class WebWidget(
     private var closed = false
     private val reload = Runnable { web?.loadUrl(page.url) }
 
+    /** 直前の読み込みに失敗した。代わりに出す空のページは、読み込めたうちに数えない。 */
+    private var failed = false
+
     fun open(maxFps: Int) {
         main.post {
-            if (closed) return@post
+            // 開いてすぐ場面を替えると、受け皿の方が先に片づく。
+            if (closed || !surface.isValid) return@post
             fps = maxFps
-            val manager = context.getSystemService(DisplayManager::class.java)
-            val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-            display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // ページが毎秒60回動いても、仮想の画面の側で間引く。受け取ってから捨てるより熱が少ない。
-                val config = VirtualDisplayConfig.Builder(NAME, page.width, page.height, DENSITY)
-                    .setSurface(surface)
-                    .setFlags(flags)
-                    .setRequestedRefreshRate(maxOf(1, maxFps).toFloat())
-                    .build()
-                manager.createVirtualDisplay(config)
-            } else {
-                manager.createVirtualDisplay(NAME, page.width, page.height, DENSITY, surface, flags)
+            display = try {
+                createDisplay(maxFps)
+            } catch (e: RuntimeException) {
+                Log.w(TAG, "ウィジェットの画面を作れない", e)
+                return@post
             }
             openPage()
+        }
+    }
+
+    private fun createDisplay(maxFps: Int): VirtualDisplay? {
+        val manager = context.getSystemService(DisplayManager::class.java)
+        val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // ページが毎秒60回動いても、仮想の画面の側で間引く。受け取ってから捨てるより熱が少ない。
+            val config = VirtualDisplayConfig.Builder(NAME, page.width, page.height, DENSITY)
+                .setSurface(surface)
+                .setFlags(flags)
+                .setRequestedRefreshRate(maxOf(1, maxFps).toFloat())
+                .build()
+            manager.createVirtualDisplay(config)
+        } else {
+            manager.createVirtualDisplay(NAME, page.width, page.height, DENSITY, surface, flags)
         }
     }
 
@@ -100,6 +115,8 @@ internal class WebWidget(
             reopenLater()
             return
         }
+        // 止めているあいだに開き直したら、止めたままにする。
+        if (fps == 0) web?.onPause()
         reload.run()
     }
 
@@ -150,7 +167,7 @@ internal class WebWidget(
                 // 描き先を外すと、OS もこの画面の合成をやめる。
                 display?.surface = null
             } else if (wasPaused) {
-                display?.surface = surface
+                if (surface.isValid) display?.surface = surface
                 web?.onResume()
             }
         }
@@ -188,8 +205,6 @@ internal class WebWidget(
     }
 
     private inner class Client : WebViewClient() {
-        private var failed = false
-
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
             intercept?.invoke(request)
 
@@ -198,7 +213,7 @@ internal class WebWidget(
             request.url.scheme != "https"
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-            failed = false
+            if (url != BLANK) failed = false
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -210,7 +225,7 @@ internal class WebWidget(
             failed = true
             Log.w(TAG, "ウィジェットを読み込めない: ${error.errorCode}")
             // 移動中は回線がよく切れる。白い失敗の画面を配信に出したままにしない。
-            view.loadUrl("about:blank")
+            view.loadUrl(BLANK)
             retryLater()
         }
 
@@ -223,6 +238,11 @@ internal class WebWidget(
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
+            // 店の Wi-Fi のログイン画面などで、証明書だけが合わないことがある。直ったら戻す。
+            if (Uri.parse(error.url).host == Uri.parse(page.url).host && !failed) {
+                failed = true
+                retryLater()
+            }
         }
 
         /** 重いページで描画の側が落ちても、アプリ（配信）を道連れにしない。 */
@@ -238,11 +258,29 @@ internal class WebWidget(
     /** ページの記録には鍵入りの URL が出ることがあるので、端末のログに流さない。許可の求めは既定のまま全部断る。 */
     private object Chrome : WebChromeClient() {
         override fun onConsoleMessage(message: ConsoleMessage): Boolean = true
+
+        // 確かめる窓は、押す人がいないので開かせない。開くと配信に映り、ページもそこで止まったままになる。
+        override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) = refuse(result)
+
+        override fun onJsConfirm(view: WebView, url: String, message: String, result: JsResult) = refuse(result)
+
+        override fun onJsBeforeUnload(view: WebView, url: String, message: String, result: JsResult): Boolean {
+            result.confirm()
+            return true
+        }
+
+        override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?, result: JsPromptResult) = refuse(result)
+
+        private fun refuse(result: JsResult): Boolean {
+            result.cancel()
+            return true
+        }
     }
 
     private companion object {
         const val TAG = "WebWidget"
         const val NAME = "widget"
+        const val BLANK = "about:blank"
 
         /** ページの1画素を、絵の1画素にする。 */
         const val DENSITY = 160
