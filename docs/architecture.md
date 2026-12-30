@@ -17,7 +17,9 @@ android/            Gradle（AGP 9.5.3・Kotlin 2.5.0・compileSdk 37.1・target
   app/              画面（Compose）・前面サービス・組み立て
 ios/
   LiveCore/         Swift Package。core と同じ中身。Linux で試験できる
-  App/              SwiftUI・AVFoundation・Metal・VideoToolbox。XcodeGen の project.yml
+  LiveStream/       Swift Package。RTMP(S) の送信と外部カメラの受信。通信（ByteChannel）だけを差し替えて Linux で試験する
+  LiveMedia/        Swift Package。LiveMediaCore は撮影・合成・音・録画の判断と計算（Linux で試験）、LiveMedia は Apple の枠組みに触る薄い層
+  App/              SwiftUI の画面・進行・ログイン・保存。XcodeGen の project.yml
 tools/fakeyt/       擬似 YouTube（JVM・試験用）。配信枠・コメント・1万人規模のコメントの発生
 tools/stand/        E2E の相手（JVM・試験用）。擬似 YouTube と本物の RTMP 受信（ffmpeg）をつなぎ、端末の外から回線を切る・コメントを送る
 tools/e2e.sh        エミュレーター・端末での E2E を全部。tools/release-check.sh は出荷用 APK の検査
@@ -37,7 +39,7 @@ F-17・F-19〜F-36 を、Android 3人と iPhone 2人で同時に作るための�
 | media | F-22〜F-30・F-36 | `media/`（`input/` の新しいファイルを除く）、`ui/SceneEditorScreen`・`ui/ScenesScreen`・`scene/`・`store/AssetStore` |
 | input | F-17・F-19・F-20・F-21 | 新しい `media/input/rtmp/`・`media/input/screen/`、app の新しい `companion/`・`captions/`、`live/LiveService`・AndroidManifest |
 | service | F-31〜F-35、投げ銭の保持の上限（両 OS） | core `chat/`・`youtube/`、`auth/`、`live/Moderation`・`live/AlertQueue`、`ui/CommentsScreen`・`ui/RecapScreen`・`ui/PrepareScreen`、`tools/fakeyt`、`ios/LiveCore` の Chat・YouTube |
-| iPhone 映像 | F-01・04・05・08・11・12、F-17・20〜22・25・27〜30 | `ios/App` のカメラ・合成・符号化・音・録画・受信と、画面配信の拡張 |
+| iPhone 映像 | F-01・04・05・08・11・12、F-17・20〜22・25・27〜30 | `ios/LiveStream`・`ios/LiveMedia` と、画面配信の拡張 `ios/Broadcast` |
 | iPhone 画面 | F-02・03・06・07・09・10・13〜16、F-19・23・24・26・31〜36 | `ios/App` の画面・進行・ログイン・保存、project.yml |
 
 - 機能は新しいファイルに書き、`live/LiveController`・`ui/Panels`・`ui/SettingsScreen`・`store/AppSettings`・`ui/icons/AppIcons`・`build.gradle.kts`・`NOTICE.md` のような共用のファイルには、つなぐ行だけを足す
@@ -45,4 +47,6 @@ F-17・F-19〜F-36 を、Android 3人と iPhone 2人で同時に作るための�
 - 外の映像と音は `LiveEngine.setFeed` に渡す。`FeedInput.createVideo` は場面に出したときだけ呼ばれ、`FeedAudio.read` は音のスレッドから呼ばれる（待たない）。合成の側は直さなくてよい
 - 熱で止めるものは `ThermalLevel.allows(OptionalLoad)` で決める。自分でしきい値を持たない
 - YouTube の新しい呼び出しは `LiveApi` に足さず、別の interface にする（いまの仮の部品と試験を、全員が直さずに済むように）
+- iPhone の画面は `LiveMediaCore` の `LiveEngine` と `LiveStream` の `StreamPublisher` だけを見て作る。本物は `DefaultLiveEngine(assets:clock:)` と `RtmpStreamPublisher(clock:)`、プレビューは `EnginePreviewView`（`UIView`）で、どれも `LiveMedia` にある
+- iPhone で、エンジンが自分で描くのは画像・文字・時計・固定コメント・通知・字幕・動画・外の映像・演出。ウィジェット・QR・重ねるコメント・お絵描きは、画面の側が描いて `LiveEngine.setPicture` で渡す（変わったときだけ）
 - リモコンのつなぎ方（見つけ方・合言葉の確かめ方・送る形）は input が決めて `testdata/companion/` に見本を置き、iPhone はそれに合わせる
