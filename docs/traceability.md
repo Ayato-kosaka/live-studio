@@ -144,41 +144,43 @@ PRISM の番号ごとの状態は `prism-coverage.md`。
 
 `ios/App`・`ios/LiveApp` の分。映像・音・送信（`ios/LiveMedia`・`ios/LiveStream`）は含めない。2026-12-30 の状態。
 
-**`ios/App`（SwiftUI）は未コンパイル。** Mac が無く、文法（`swiftc -parse`）と、XcodeGen で `project.yml` からプロジェクトを作れることまでを Linux で確かめた。ビルド・画面・E2E（`tools/e2e-ios.sh`）は、まだ1度も動かしていない。
-だから画面を持つ機能は、試験が通っていても「Mac 待ち」と書く。試験は全部 `ios/LiveApp/Tests` のもので、画面を通さず `AppModel`（画面の値と頼み）から先を試す。
+Mac（Xcode 26.6）で組み立て、シミュレーター（iPhone 11 Pro・iOS 26.5）で画面の試験を通した。実機用（出荷用の設定・署名なし）の組み立ても通っている。どれも `.github/workflows/ios.yml` で回る。
+画面の試験は `ios/App/UITests`: `LiveFlowTests`（最初の起動 → 設定 → 開始 → コメント → 固定 → 切断と復帰 → 終了 → まとめ → 受けた映像の検査）、`ScreenTourTests`（配信前の全画面・場面の編集・小窓の操作）、`WhileLiveTests`（配信中の板と小窓）。相手は `tools/stand`、カメラは仮のもの（`SimulatedCameras`）。
 
-通しの試験は、画面と撮影のほかを本物にした形（`StandTests`。相手は `tools/stand` の擬似 YouTube と ffmpeg の受信）が Linux で通っている: 開始 → 配信枠が始まる → コメント → 固定 → 回線断と復帰 → 終了 → まとめ → 書き出しに鍵と名前が無いこと → 受けた映像の検査。
+状態の列の読み方: 「画面で確認」はシミュレーターで操作して結果まで見たもの、「開くまで」は画面が開くことだけを見たもの、「画面は未確認」は組み立てと Linux の試験だけのもの。**どれも、実機ではまだ動かしていない。** カメラ・前後同時・熱・裏の動き・本物の YouTube は実機待ち。
+
+同じ道を、画面と撮影のほかを本物にした形（`StandTests`）でも Linux で通している: 開始 → 配信枠が始まる → コメント → 固定 → 回線断と復帰 → 終了 → まとめ → 書き出しに鍵と名前が無いこと → 受けた映像の検査。
 
 | 機能 | 実装の場所（画面 → 進行 → 処理） | 走った試験 | 状態 |
 |---|---|---|---|
-| F-02 ログインと配信枠・配信キー | `UI/Panels` → `Model/AppModel+Account` → LiveCore `GoogleSignIn`、`Platform/GoogleConsent`・`Platform/KeychainVault` | `AppModelTests`・`PartsTests` | Mac 待ち。本物の Google のログインは、クライアントの登録後に実機で |
-| F-03 続きから配信 | `UI/PrepareScreen`・`UI/Panels` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち（2台の端末での引き継ぎ） |
-| F-06 貼り付けと場面 | `UI/ScenesScreen`・`UI/SceneEditorScreen`・`UI/LayerControls` → `Scene/` → `Store/SceneRepository` → `Store/StudioSceneStore`・LiveStore `Studio`（URL はキーチェーン） | `PartsTests`、LiveStore `StudioTests` | Mac 待ち |
-| F-07 ブラウザウィジェット | `Platform/WidgetPainter`（WKWebView の画を渡す）、開く・回数は `Picture/WidgetPlan` | `PartsTests` | Mac 待ち（取り出しの重さと熱は実機） |
-| F-09 コメントの取得は1か所 | `Live/LiveController` → LiveCore `DefaultChatHub` | `LiveControllerTests`・`AppModelTests` | Mac 待ち |
-| F-10 固定・送信・非表示・追放 | `UI/CommentsScreen` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests` | Mac 待ち |
-| F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | Mac 待ち |
-| F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Live/LiveController+Records` → `Store/HistoryStore`・LiveStore `SessionBook`・`History`、LiveCore `FileSessionLog` | `LiveControllerTests`・`RecordTests`（落ちたあとに一覧と合計が戻る・二度鳴らない・1秒以内に書く・空きが無くても続く）、LiveStore `SchemaTests`（作成の文と同じ表・移行・壊れたとき）・`SharedCaseTests`（`testdata/db` の両 OS の見本）・`HistoryTests` | Mac 待ち |
-| 端末のデータの期限と消去（仕様8章） | `UI/SettingsScreen`・`App/LiveCasterApp`（`Housekeeping`）・`App/Boot` → `Model/AppModel+Data` → `Store/LocalStorage`・LiveStore `History` | `RecordTests`（28日・配信中のログアウト・全部消す）、LiveStore `SharedCaseTests`（`purge/`） | Mac 待ち（OS に起こされる消去・キーチェーン・ウィジェットのページの記憶は実機） |
-| F-15 お知らせ・要望 | `UI/SettingsScreen` → `Remote/Feedback` | `PartsTests` | Mac 待ち（受け取り先が未定） |
-| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`（1時間ごとに取りに行く）・`LiveControllerTests` | Mac 待ち |
-| F-19 リモコン | `UI/CompanionScreens` → `Companion/`、暗号は `Platform/SystemCiphers` | `CompanionTests`（Android の見本 `testdata/companion` と同じ鍵・証明・暗号文になること、外れた合言葉、切れたとき） | Mac 待ち（実機どうし・Android との相互） |
-| F-23 お絵描き・F-24 QR | `UI/Stage`・`UI/LayerControls` → `Picture/PictureBoard` → `Platform/ScreenPainter`・`Platform/Pictures` | `PartsTests`・`AppModelTests` | Mac 待ち（別の端末で QR を読む） |
-| F-26 コメントを重ねる・自動で消す | `Live/CommentOverlay` → `Picture/PictureBoard` | `LiveControllerTests` | Mac 待ち（毎秒500件での見え方と熱） |
-| F-31 枠の設定と予約 | `UI/StudioScreens` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（本物の YouTube） |
-| F-32 広告 | `UI/Panels` → `Live/LiveController+Studio` | `StudioTests` | Mac 待ち（収益化しているチャンネル） |
-| F-33 管理者・ギフト | `UI/CommentsScreen`・`UI/StudioScreens` → `Live/Moderation` | `PartsTests`・`StudioTests` | Mac 待ち |
-| F-34 高評価・まとめの移り変わり | `UI/LiveScreen`・`UI/RecapScreen` → `Live/LiveController+Watching` → `Store/HistoryStore` | `StudioTests`・`LiveControllerTests`（落ちる前までの分が残る） | Mac 待ち |
-| F-35 ログインなしのコメント | `UI/Panels` → `Live/LiveController` | `AppModelTests`・`LiveControllerTests` | Mac 待ち |
-| F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` → LiveStore `Studio` | `PartsTests`、LiveStore `StudioTests` | Mac 待ち |
-| ほかの担当の機能の、設定と操作（F-01・04・05・08・12・17・20〜22・25・27〜30） | `UI/LiveScreen`・`UI/Panels`・`UI/SoundPanel`・`UI/InputScreens`・`UI/SettingsScreen` → `Live/LiveController` → `LiveEngine` の口 | `LiveControllerTests`・`ScreenTextTests` | Mac 待ち |
+| F-02 ログインと配信枠・配信キー | `UI/Panels` → `Model/AppModel+Account` → LiveCore `GoogleSignIn`、`Platform/GoogleConsent`・`Platform/KeychainVault` | `AppModelTests`・`PartsTests` | 画面で確認（擬似 YouTube の枠・配信キーの保存）。本物の Google のログインは、クライアントの登録後に実機で |
+| F-03 続きから配信 | `UI/PrepareScreen`・`UI/Panels` → `Live/LiveController` | `LiveControllerTests` | 画面は未確認。実機待ち（2台の端末での引き継ぎ） |
+| F-06 貼り付けと場面 | `UI/ScenesScreen`・`UI/SceneEditorScreen`・`UI/LayerControls` → `Scene/` → `Store/SceneRepository` → `Store/StudioSceneStore`・LiveStore `Studio`（URL はキーチェーン） | `PartsTests`、LiveStore `StudioTests` | 画面で確認（文字・QR・お絵描きを足して保存・横向き・場面の一覧） |
+| F-07 ブラウザウィジェット | `Platform/WidgetPainter`（WKWebView の画を渡す）、開く・回数は `Picture/WidgetPlan` | `PartsTests` | 画面は未確認。実機待ち（取り出しの重さと熱） |
+| F-09 コメントの取得は1か所 | `Live/LiveController` → LiveCore `DefaultChatHub` | `LiveControllerTests`・`AppModelTests` | 画面で確認 |
+| F-10 固定・送信・非表示・追放 | `UI/CommentsScreen` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests` | 固定は画面で確認。ほかの操作は板が開くまで |
+| F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | 画面は未確認 |
+| F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Live/LiveController+Records` → `Store/HistoryStore`・LiveStore `SessionBook`・`History`、LiveCore `FileSessionLog` | `LiveControllerTests`・`RecordTests`（落ちたあとに一覧と合計が戻る・二度鳴らない・1秒以内に書く・空きが無くても続く）、LiveStore `SchemaTests`（作成の文と同じ表・移行・壊れたとき）・`SharedCaseTests`（`testdata/db` の両 OS の見本）・`HistoryTests` | まとめは画面で確認。JSON の書き出しは画面は未確認 |
+| 端末のデータの期限と消去（仕様8章） | `UI/SettingsScreen`・`App/LiveCasterApp`（`Housekeeping`）・`App/Boot` → `Model/AppModel+Data` → `Store/LocalStorage`・LiveStore `History` | `RecordTests`（28日・配信中のログアウト・全部消す）、LiveStore `SharedCaseTests`（`purge/`） | 画面は未確認。実機待ち（OS に起こされる消去・キーチェーン・ウィジェットのページの記憶） |
+| F-15 お知らせ・要望 | `UI/SettingsScreen` → `Remote/Feedback` | `PartsTests` | 開くまで（受け取り先が未定） |
+| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`（1時間ごとに取りに行く）・`LiveControllerTests` | 画面は未確認 |
+| F-19 リモコン | `UI/CompanionScreens` → `Companion/`、暗号は `Platform/SystemCiphers` | `CompanionTests`（Android の見本 `testdata/companion` と同じ鍵・証明・暗号文になること、外れた合言葉、切れたとき） | 開くまで。実機待ち（実機どうし・Android との相互） |
+| F-23 お絵描き・F-24 QR | `UI/Stage`・`UI/LayerControls` → `Picture/PictureBoard` → `Platform/ScreenPainter`・`Platform/Pictures` | `PartsTests`・`AppModelTests` | 画面で確認（合成した映像の QR を読む・配信中に描く）。別の端末で QR を読むのは実機待ち |
+| F-26 コメントを重ねる・自動で消す | `Live/CommentOverlay` → `Picture/PictureBoard` | `LiveControllerTests` | 画面は未確認。実機待ち（毎秒500件での見え方と熱） |
+| F-31 枠の設定と予約 | `UI/StudioScreens` → `Live/LiveController+Studio` | `StudioTests` | 開くまで。実機待ち（本物の YouTube） |
+| F-32 広告 | `UI/Panels` → `Live/LiveController+Studio` | `StudioTests` | 画面は未確認。実機待ち（収益化しているチャンネル） |
+| F-33 管理者・ギフト | `UI/CommentsScreen`・`UI/StudioScreens` → `Live/Moderation` | `PartsTests`・`StudioTests` | コメントの操作の板が開くまで |
+| F-34 高評価・まとめの移り変わり | `UI/LiveScreen`・`UI/RecapScreen` → `Live/LiveController+Watching` → `Store/HistoryStore` | `StudioTests`・`LiveControllerTests`（落ちる前までの分が残る） | まとめの画面で確認 |
+| F-35 ログインなしのコメント | `UI/Panels` → `Live/LiveController` | `AppModelTests`・`LiveControllerTests` | 画面は未確認 |
+| F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` → LiveStore `Studio` | `PartsTests`、LiveStore `StudioTests` | 開くまで |
+| ほかの担当の機能の、設定と操作（F-01・04・05・08・12・17・20〜22・25・27〜30） | `UI/LiveScreen`・`UI/Panels`・`UI/SoundPanel`・`UI/InputScreens`・`UI/SettingsScreen` → `Live/LiveController` → `LiveEngine` の口 | `LiveControllerTests`・`ScreenTextTests` | 設定の画面・小窓・消音・演出・省電力は画面で確認。ほかは開くまで |
 
 # 機能と、実装・試験の対応（iPhone の映像・音・送信）
 
 `ios/LiveStream`・`ios/LiveMedia`・`ios/Broadcast` の分。2026-12-30 の状態。画面と進行は、上の節。
 
-**Apple の枠組みに触る所（`Sources/LiveMedia`・`LiveMediaParts`・`LiveMediaBroadcast`、`NetworkChannel`、`ios/Broadcast`）は未コンパイル。** Mac が無い。文法と、公式文書の宣言から書き起こした仮の枠組みに対する型の検査だけを Linux で行った（`NetworkChannel` は文法と文書の照合だけ）。
-試験は全部 Linux で走らせたもの。`LiveStream` は本物の TCP の回線と ffmpeg を相手に、`LiveMediaCore` は仮の端末（カメラ・符号化器・描画）と手で進める時計で動かす。だから、映像が実機で出ること・画質・熱・電池は、どの行もまだ確かめていない。
+Mac で組み立て、シミュレーターで次を動かした: `ApplePartsTests`（Metal の合成の向き・色・丸の抜け、VideoToolbox の H.264・HEVC の符号化と復号、AAC の往復、描画の片づけ）と、上の節の画面の試験（合成 → 符号化 → `NetworkChannel` → 本物の RTMP 受信、切断と復帰、ffprobe での照合）。
+判断と計算の試験は Linux で走らせたもの。`LiveStream` は本物の TCP の回線と ffmpeg を相手に、`LiveMediaCore` は仮の端末（カメラ・符号化器・描画）と手で進める時計で動かす。**カメラ（`CaptureCameras`）・画面を撮る拡張・画質・熱・電池は、どの行もまだ実機で確かめていない。**
 
 | 機能 | 実装の場所（判断 → 端末に触る所） | 走った試験 | 状態 |
 |---|---|---|---|

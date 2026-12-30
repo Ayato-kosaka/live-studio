@@ -62,12 +62,12 @@
 
 画面以外（進行・保存・ログイン・リモコン・画面の値と言葉）は `ios/LiveApp`、端末の中のデータベースは `ios/LiveStore` にあり、ほかのパッケージと同じく Linux で `swift test` できます（この2つは、Linux では `libsqlite3-dev` が要ります）。
 
-画面（`ios/App`）には Mac が要ります。**まだ1度もコンパイルしていません。** 要るのは Xcode 26 以降と [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.49.1 以降です。
+画面（`ios/App`）には Mac が要ります。組み立てとシミュレーターの試験は CI で通っています（実機ではまだ動かしていません）。要るのは Xcode 26 以降と [XcodeGen](https://github.com/yonaskolb/XcodeGen) 2.49.1 以降です。
 
 | すること | 命令（リポジトリの直下で） |
 |---|---|
 | Xcode のプロジェクトを作る（作ったものは git に入れない） | `xcodegen generate --spec ios/App/project.yml` |
-| シミュレーターで、部品の試験と E2E（JDK 21 と ffmpeg も要る） | `tools/e2e-ios.sh`（機種は `DEVICE="iPhone 17"` のように選ぶ） |
+| シミュレーターで、部品の試験と E2E（JDK 21 と ffmpeg も要る） | `tools/e2e-ios.sh`（機種は `DEVICE="iPhone 17"`、画面の試験の組は `ONLY=LiveFlowTests` のように選ぶ。画面写真と録画は `ios/App/build/out`） |
 | Linux で、画面と撮影のほかを本物にした通しの試験（JDK 21 と ffmpeg が要る） | 同じ `tools/e2e-ios.sh` |
 
 版ごとに変わる接続先（Google のクライアント ID・YouTube の API キー・遠隔の設定・要望の受け取り先）は、`ios/App/Config/Local.xcconfig` に書きます（git の対象外。項目は同じ場所の `App.xcconfig`）。空のままでもビルドでき、配信キーで配信できます。実機に入れるときは、同じファイルに `DEVELOPMENT_TEAM` を足します。

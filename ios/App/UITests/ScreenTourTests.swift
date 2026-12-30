@@ -1,3 +1,5 @@
+import CoreImage
+import UIKit
 import XCTest
 
 /// 画面を1つずつ開いて、開けることを確かめ、画面写真を残す。
@@ -102,6 +104,8 @@ final class ScreenTourTests: LiveCase {
         shoot("編集-重なり")
         press(app.buttons["保存"])
         see(app.buttons["start"])
+        // 見取り図ではなく、合成した絵に出ていることを、画面のコードを読んで確かめる。
+        try until("映像の中の QR が読める") { codesOnScreen() == ["https://example.com/"] }
         shoot("準備-貼り付けたあと")
 
         press(app.buttons["縦"])
@@ -150,6 +154,12 @@ final class ScreenTourTests: LiveCase {
         XCTAssertEqual(inset.frame.midX, kept.midX, accuracy: 2)
         XCTAssertEqual(inset.frame.width, kept.width, accuracy: 2)
         XCTAssertEqual(inset.label, "後ろのカメラの小窓")
+    }
+
+    private func codesOnScreen() -> [String] {
+        guard let picture = CIImage(image: XCUIScreen.main.screenshot().image),
+              let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]) else { return [] }
+        return reader.features(in: picture).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
     }
 
     /// 何も選んでいない状態に戻す。
