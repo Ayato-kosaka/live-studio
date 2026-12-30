@@ -96,6 +96,8 @@ F-17・F-19〜F-36 の「場所」は、先に置いた型と口。画面から�
 **`ios/App`（SwiftUI）は未コンパイル。** Mac が無く、文法（`swiftc -parse`）と、XcodeGen で `project.yml` からプロジェクトを作れることまでを Linux で確かめた。ビルド・画面・E2E（`tools/e2e-ios.sh`）は、まだ1度も動かしていない。
 だから画面を持つ機能は、試験が通っていても「Mac 待ち」と書く。試験は全部 `ios/LiveApp/Tests` のもので、画面を通さず `AppModel`（画面の値と頼み）から先を試す。
 
+通しの試験は、画面と撮影のほかを本物にした形（`StandTests`。相手は `tools/stand` の擬似 YouTube と ffmpeg の受信）が Linux で通っている: 開始 → 配信枠が始まる → コメント → 固定 → 回線断と復帰 → 終了 → まとめ → 書き出しに鍵と名前が無いこと → 受けた映像の検査。
+
 | 機能 | 実装の場所（画面 → 進行 → 処理） | 走った試験 | 状態 |
 |---|---|---|---|
 | F-02 ログインと配信枠・配信キー | `UI/Panels` → `Model/AppModel+Account` → LiveCore `GoogleSignIn`、`Platform/GoogleConsent`・`Platform/KeychainVault` | `AppModelTests`・`PartsTests` | Mac 待ち。本物の Google のログインは、クライアントの登録後に実機で |

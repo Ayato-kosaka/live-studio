@@ -44,9 +44,27 @@ jobs:
         run: apt-get update && apt-get install -y --no-install-recommends ffmpeg
       - run: swift test --package-path ios/${{ matrix.package }}
 
+  stand:
+    name: 通しの試験（画面と撮影のほかは本物）
+    runs-on: ubuntu-24.04
+    container: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 30
+    env:
+      LC_ALL: C.UTF-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ffmpeg
+      - run: tools/e2e-ios.sh
+
   app:
     name: シミュレーターの組み立てと E2E
-    needs: check
+    needs: [check, stand]
     if: github.event_name != 'pull_request'
     runs-on: macos-26
     timeout-minutes: 60

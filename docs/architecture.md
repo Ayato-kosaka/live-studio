@@ -23,7 +23,7 @@ ios/
   App/              SwiftUI の画面と、OS に触る薄い部品。XcodeGen の project.yml
 tools/fakeyt/       擬似 YouTube（JVM・試験用）。配信枠・コメント・1万人規模のコメントの発生
 tools/stand/        E2E の相手（JVM・試験用）。擬似 YouTube と本物の RTMP 受信（ffmpeg）をつなぎ、端末の外から回線を切る・コメントを送る
-tools/e2e-ios.sh    シミュレーターでの部品の試験と E2E（Mac で動かす）
+tools/e2e-ios.sh    iPhone の E2E。Mac ではシミュレーター、Linux では画面と撮影のほかを本物にして回す
 tools/e2e.sh        エミュレーター・端末での E2E を全部。tools/release-check.sh は出荷用 APK の検査
 ```
 
