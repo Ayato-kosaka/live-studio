@@ -15,6 +15,14 @@ on:
     branches: [main]
     paths: *android_paths
   workflow_dispatch:
+    inputs:
+      e2e_only:
+        description: エミュレーターの E2E だけを回す
+        type: boolean
+        default: false
+      api_levels:
+        description: E2E を回す Android の版（API の番号の JSON の並び）
+        default: "[29, 35, 36]"
 
 permissions:
   contents: read
@@ -30,6 +38,7 @@ defaults:
 jobs:
   check:
     name: 試験・lint・APK
+    if: ${{ !inputs.e2e_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -81,11 +90,16 @@ jobs:
           retention-days: 3
 
   e2e:
-    name: エミュレーターの E2E
+    name: エミュレーターの E2E（API ${{ matrix.api }}）
     needs: check
-    if: github.event_name != 'pull_request'
+    if: ${{ !cancelled() && !failure() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # 動かす中でいちばん古い版・いま多い版・いちばん新しい版。
+        api: ${{ fromJSON(inputs.api_levels || '[29, 35, 36]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,7 +128,7 @@ jobs:
         run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest :app:assembleRelease :stand:installDist
       - uses: ReactiveCircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc # v2.38.0
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -122,15 +136,24 @@ jobs:
           emulator-boot-timeout: 900
           disable-animations: true
           working-directory: android
-          script: PACE=3 ../tools/e2e.sh
+          # KVM があれば端末に近い速さが出るので、PACE で待つ長さを延ばさず、出荷と同じ見張りの長さで見る。
+          script: RECORD=1 ../tools/e2e.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-reports
+          name: e2e-reports-${{ matrix.api }}
           path: |
             android/*/build/reports/androidTests/
             android/*/build/outputs/androidTest-results*/
             android/*/build/outputs/connected_android_test_additional_output/
             android/app/build/outputs/e2e/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: 通しの試験の画面の録画
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-video-${{ matrix.api }}
+          path: android/app/build/outputs/e2e-video/
           if-no-files-found: ignore
           retention-days: 7
