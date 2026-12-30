@@ -20,6 +20,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
+touch "$work/started"
 [ -n "${SKIP_STAND_BUILD:-}" ] || (cd android && ./gradlew --no-daemon :stand:installDist)
 tools/stand/build/install/stand/bin/stand \
   --host localhost --control 18081 --youtube 18080 --rtmp 11935 --dir "$work/received" > "$work/stand.log" 2>&1 &
@@ -51,15 +52,16 @@ xcodegen generate --spec ios/App/project.yml
 udid=$(xcrun simctl create "e2e $device" "$device")
 common=(-project ios/App/LiveCaster.xcodeproj -scheme LiveCaster -destination "platform=iOS Simulator,id=$udid" -derivedDataPath ios/App/build/DerivedData)
 run build xcodebuild build-for-testing "${common[@]}"
+code=0
+# 部品の試験が落ちても、画面の試験の写真と録画は残す。
 run units xcodebuild test-without-building "${common[@]}" -resultBundlePath "$out/units.xcresult" \
-  -only-testing:LiveCasterTests -only-testing:LiveMediaTests
+  -only-testing:LiveCasterTests -only-testing:LiveMediaTests || code=$?
 
 # 時計と電波の表示をそろえ、画面写真を見比べられるようにする。
 xcrun simctl bootstatus "$udid" -b > /dev/null
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
 xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/flow.mov" > "$work/video.log" 2>&1 &
 video_pid=$!
-code=0
 # TEST_RUNNER_ で始まる名前は、それを取った名前で試験に渡る。
 TEST_RUNNER_LC_STAND=http://localhost:18081 run e2e xcodebuild test-without-building "${common[@]}" \
   -resultBundlePath "$out/e2e.xcresult" -parallel-testing-enabled NO -only-testing:"LiveCasterUITests${ONLY:+/$ONLY}" || code=$?
@@ -76,6 +78,9 @@ for test in json.loads((root / "manifest.json").read_text()):
         (root / item["exportedFileName"]).rename(root / re.sub(r'["<>|*?:\\/\r\n]', "", name))
 PY
 cp "$work/stand.log" "$out/stand.log"
+# 異常終了の場所は、OS の報告にしか残らない。
+mkdir -p "$out/crashes"
+find ~/Library/Logs/DiagnosticReports -name '*.ips' -newer "$work/started" -exec cp {} "$out/crashes/" \; 2>/dev/null || true
 # 結果の束は細かいファイルが何千もあるので、1つにまとめる。
 for result in units e2e; do
   tar -czf "$out/$result.xcresult.tar.gz" -C "$out" "$result.xcresult" && rm -rf "$out/$result.xcresult"
