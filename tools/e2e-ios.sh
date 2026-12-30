@@ -64,5 +64,14 @@ TEST_RUNNER_LC_STAND=http://localhost:18081 run e2e xcodebuild test-without-buil
 kill -INT "$video_pid" 2>/dev/null || true
 wait "$video_pid" || cat "$work/video.log"
 xcrun xcresulttool export attachments --path "$out/e2e.xcresult" --output-path "$out/screens" > /dev/null || true
+# 画面写真を、試験で付けた名前にする。
+python3 - "$out/screens" <<'PY' || true
+import json, pathlib, re, sys
+root = pathlib.Path(sys.argv[1])
+for test in json.loads((root / "manifest.json").read_text()):
+    for item in test["attachments"]:
+        name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}(?=\.\w+$)", "", item["suggestedHumanReadableName"])
+        (root / item["exportedFileName"]).rename(root / name)
+PY
 cp "$work/stand.log" "$out/stand.log"
 exit "$code"
