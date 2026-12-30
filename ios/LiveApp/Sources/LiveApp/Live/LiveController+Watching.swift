@@ -1,0 +1,203 @@
+import Foundation
+import LiveCore
+import LiveMediaCore
+import LiveStream
+
+// 配信中の見張り。どれも `jobs` として動き、終えるときに全部止まってから片づけに入る。
+extension LiveController {
+    func run(_ live: LiveSession, _ broadcast: Broadcast?) {
+        job { await $0.markConnection(live) }
+        job { await $0.keepSending(live) }
+        job { await $0.watchEngine(live) }
+        job { await $0.everySecond(live) }
+        let changes = device.networkChanges()
+        job { _ in for await _ in changes { live.publisher.onNetworkChanged() } }
+        let engine = parts.engine
+        jobs.append(follow([device.state.changes, engine.stats.changes], {
+            [$0.device.state.value.thermal, engine.stats.value.cameraStatus]
+        }, skipsFirst: true) { me, _ in me.measureHeat() })
+        jobs.append(follow([scenes.collection.changes], { $0.scenes.value.activeSceneId }, skipsFirst: true) { me, _ in me.mark(.sceneChanged) })
+        if let chat = parts.chat {
+            let alerts = alerts, spam = spam
+            job { _ in await alerts.run() }
+            spam.clear()
+            let watched = chat.batches(subscriber: "spam")
+            job { _ in for await batch in watched { spam.accept(batch) } }
+            // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
+            let since = live.log.header.startedAtEpochMs - Timing.clockSlackMs
+            let arriving = chat.batches(subscriber: "alert")
+            job { _ in for await batch in arriving { alerts.offer(batch.events.filter { $0.publishedAtMs >= since }) } }
+            jobs.append(follow([chat.state.changes], { _ in chat.state.value.connection }) { me, connection in
+                if connection == .quotaExhausted || connection == .authRequired { me.mark(.chatStopped, connection.rawValue) }
+            })
+        }
+        guard let api = live.api, let broadcast else { return }
+        job { await $0.keepBroadcastLive(api, broadcast.id) }
+        job { await $0.watchViewers(api, broadcast.id) }
+    }
+
+    func mark(_ kind: MarkKind, _ detail: String = "") {
+        guard let live = session else { return }
+        live.log.mark(SessionMark(atMs: parts.clock.monotonicMs() - live.startedAtMs, kind: kind, detail: detail))
+    }
+
+    private func markConnection(_ live: LiveSession) async {
+        var lost = false
+        for await state in live.publisher.state.values() {
+            switch state {
+            case .reconnecting(_, _, _, let cause), .failed(let cause):
+                if !lost { mark(.disconnected, cause.rawValue) }
+                lost = true
+            case .live:
+                if lost { mark(.reconnected) }
+                lost = false
+            case .idle, .connecting: continue
+            }
+        }
+    }
+
+    /// 利用者が終えるまで配信をやめない（F-01）。前の接続が相手側に残っていて断られることもある。
+    ///
+    /// 状態は変わったときしか届かない。待っているあいだに「失敗 → 接続中 → 同じ失敗」と進むと何も届かないので、
+    /// 届いた値で動かず、毎回いまの状態を見る。
+    private func keepSending(_ live: LiveSession) async {
+        while !Task.isCancelled {
+            guard (try? await live.publisher.state.first(where: \.isFailed)) != nil,
+                  (try? await parts.clock.sleep(ms: Timing.restartDelayMs)) != nil
+            else { return }
+            await live.sending.withLock {
+                if !Task.isCancelled, live.publisher.state.value.isFailed { try? live.publisher.start(live.target) }
+            }
+        }
+    }
+
+    /// カメラや符号化器が続けられなくなったら、同じ送り先のまま作り直す。動き出してすぐまた失敗しても、続ける。
+    private func watchEngine(_ live: LiveSession) async {
+        let engine = parts.engine
+        var wait = Timing.restartDelayMs
+        while !Task.isCancelled {
+            guard case .failed(let cause)? = try? await engine.state.first(where: \.isFailed) else { return }
+            mark(.error, cause.rawValue)
+            await engine.release()
+            if Task.isCancelled { return }
+            guard let config = rebuiltConfig() else { return }
+            await engine.prepare(config)
+            if engine.state.value == .ready, !Task.isCancelled {
+                await live.sending.withLock {
+                    if Task.isCancelled { return }
+                    // 映像の時刻が 0 に戻るので、送信も始め直す。
+                    await live.publisher.stop()
+                    try? await engine.start()
+                    if !Task.isCancelled, engine.state.value.isRunning { try? live.publisher.start(live.target) }
+                }
+                if Task.isCancelled { return }
+                if notes?.wantsRecording == true, engine.state.value.isRunning { startRecording() }
+                // しばらく続けて動いたら、次に失敗したときはすぐ作り直す。
+                _ = try? await withTimeout(ms: Timing.steadyMs, clock: parts.clock) { try await engine.state.first(where: \.isFailed) }
+                if !engine.state.value.isFailed {
+                    wait = Timing.restartDelayMs
+                    continue
+                }
+            }
+            guard (try? await parts.clock.sleep(ms: wait)) != nil else { return }
+            wait = min(wait * 2, Timing.maxRestartDelayMs)
+        }
+    }
+
+    private func rebuiltConfig() -> EngineConfig? {
+        guard let config = preparedFor, let quality = notes?.quality.state else { return nil }
+        return try? EngineConfig(
+            orientation: config.orientation, quality: quality, keyFrameIntervalSec: config.keyFrameIntervalSec,
+            audioBitrateKbps: config.audioBitrateKbps, codec: config.codec
+        )
+    }
+
+    private func everySecond(_ live: LiveSession) async {
+        var count = 0
+        while !Task.isCancelled {
+            if count % Timing.heatEverySec == 0 { measureHeat() }
+            if count % Timing.loadEverySec == 0 { notes?.load = device.processLoad() }
+            let now = parts.clock.monotonicMs()
+            var network = live.publisher.stats.value.network
+            network.atMs = now
+            network.connected = network.connected && live.publisher.state.value.isLive
+            control(.network(network))
+            notes?.sceneSeconds[scenes.value.activeSceneId, default: 0] += 1
+            notes?.effectSeconds[usedEffects(), default: 0] += 1
+            if let sample = sample(live, now, network) { live.log.append(sample) }
+            update { $0.sentKbps = network.sentKbps }
+            count += 1
+            guard (try? await parts.clock.sleep(ms: 1_000)) != nil else { return }
+        }
+    }
+
+    private func measureHeat() {
+        control(.thermal(ThermalInput(
+            atMs: parts.clock.monotonicMs(), status: device.state.value.thermal, cameraStatus: parts.engine.stats.value.cameraStatus
+        )))
+    }
+
+    private func control(_ input: ControlInput) {
+        guard let before = notes?.quality.state, let after = notes?.quality.accept(input) else { return }
+        notes?.outcome.accept(input, state: after, network: device.state.value.network)
+        if after == before { return }
+        parts.engine.applyQuality(after)
+        mark(.qualityChanged, "\(after.thermalLevel.rawValue) \(after.resolution.shortSide)p\(after.fps) \(after.videoBitrateKbps)kbps")
+        update { $0.quality = after }
+    }
+
+    private func sample(_ live: LiveSession, _ now: Int64, _ network: NetworkInput) -> MetricSample? {
+        guard let notes else { return nil }
+        let state = device.state.value
+        let stats = parts.engine.stats.value
+        let reading = parts.chat?.state.value
+        return MetricSample(
+            atMs: now - live.startedAtMs, quality: notes.quality.state, encodedFps: stats.encodedFps, sentKbps: network.sentKbps,
+            queuedMs: network.queuedMs, droppedByEncoder: stats.droppedFrames,
+            droppedByNetwork: live.publisher.stats.value.droppedVideoFrames, connected: network.connected, network: state.network,
+            thermalStatus: [state.thermal, stats.cameraStatus].compactMap(\.self).max(), batteryPercent: state.batteryPercent,
+            charging: state.charging, cpuPercent: notes.load?.cpuPercent, memoryMb: notes.load?.memoryMb,
+            chatReceived: reading?.received ?? 0, chatLagMs: reading?.connection == .live ? parts.takeChatLagMs() : nil,
+            viewers: status.value.viewers
+        )
+    }
+
+    /// 映像が届けば自動で始まる設定で作るが、始まらないことがあるので、始まるまで見届ける。
+    /// 始まったあとは、YouTube の側で終えられていないかをゆっくり見る。
+    private func keepBroadcastLive(_ api: any LiveApi, _ id: String) async {
+        while !Task.isCancelled {
+            do {
+                let now = try await api.broadcast(id: id)
+                try Task.checkCancellation()
+                update { $0.broadcast = now }
+                if now.status == .complete || now.status == .revoked { return }
+                if now.status == .live { notes?.reachedLive = true }
+                if notes?.reachedLive == false, now.status != .liveStarting, let streamId = now.boundStreamId,
+                   try await api.stream(id: streamId).status == .active {
+                    let started = try await api.goLive(broadcastId: id)
+                    try Task.checkCancellation()
+                    update { $0.broadcast = started }
+                    notes?.reachedLive = started.status == .live
+                }
+            } catch let error as LiveApiError {
+                mark(.error, error.kind.rawValue)
+                if error.kind == .quotaExceeded || error.kind == .unauthorized { return update { $0.apiProblem = true } }
+            } catch {
+                return
+            }
+            let wait = notes?.reachedLive == true ? Timing.broadcastCheckMs : Timing.goLivePollMs
+            guard (try? await parts.clock.sleep(ms: wait)) != nil else { return }
+        }
+    }
+
+    private func watchViewers(_ api: any LiveApi, _ id: String) async {
+        while (try? await parts.clock.sleep(ms: Timing.viewersEveryMs)) != nil {
+            do {
+                let viewers = try await api.concurrentViewers(broadcastId: id)
+                update { $0.viewers = viewers }
+            } catch let error as LiveApiError where error.kind == .quotaExceeded {
+                return
+            } catch {}
+        }
+    }
+}

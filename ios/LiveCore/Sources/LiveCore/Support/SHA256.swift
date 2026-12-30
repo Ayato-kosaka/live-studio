@@ -1,7 +1,7 @@
-/// SHA-256（FIPS 180-4）。PKCE の要約1つのためだけに使う。
+/// SHA-256（FIPS 180-4）。PKCE の要約と、配られた素材の中身の確かめに使う。
 /// Apple の CryptoKit は Linux で試験できず、外の部品を足すほどの量でもないので、ここに書いて公式の例で確かめる。
-enum SHA256 {
-    static func digest(_ message: [UInt8]) -> [UInt8] {
+public enum SHA256 {
+    public static func digest(_ message: [UInt8]) -> [UInt8] {
         var h: [UInt32] = [
             0x6a09_e667, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a, 0x510e_527f, 0x9b05_688c, 0x1f83_d9ab, 0x5be0_cd19,
         ]

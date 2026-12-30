@@ -9,6 +9,8 @@ let package = Package(
     platforms: [.iOS(.v18), .macOS(.v15)],
     products: [
         .library(name: "LiveCore", targets: ["LiveCore"]),
+        // ほかの Package の試験が、仮想の時刻と擬似の取得口を使うため。アプリには入れない。
+        .library(name: "LiveCoreTesting", targets: ["LiveCoreTesting"]),
     ],
     targets: [
         .target(name: "LiveCore"),

@@ -1,0 +1,160 @@
+import Foundation
+import LiveCore
+
+public enum Destination: String, Codable, Sendable {
+    case account = "ACCOUNT"
+    case streamKey = "STREAM_KEY"
+}
+
+/// 流す曲。中身は `AssetLibrary` に取り込んである。
+public struct BgmChoice: Codable, Equatable, Sendable {
+    /// 前から順に流す。
+    public var assetIds: [String]
+    public var volume: Float
+    public var loop: Bool
+    public var duckWhileSpeaking: Bool
+
+    public init(assetIds: [String], volume: Float = 0.3, loop: Bool = true, duckWhileSpeaking: Bool = true) {
+        self.assetIds = assetIds
+        self.volume = volume
+        self.loop = loop
+        self.duckWhileSpeaking = duckWhileSpeaking
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            assetIds: try c.value(.assetIds, or: []),
+            volume: try c.value(.volume, or: 0.3),
+            loop: try c.value(.loop, or: true),
+            duckWhileSpeaking: try c.value(.duckWhileSpeaking, or: true)
+        )
+    }
+}
+
+/// 音ごとの大きさ（F-29）。1 で元のまま。
+public struct Mix: Codable, Equatable, Sendable {
+    public var mic: Float = 1
+    public var alert: Float = 1
+    public var playlist: Float = 1
+    public var externalCamera: Float = 1
+
+    public init() {}
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mic = try c.value(.mic, or: 1)
+        alert = try c.value(.alert, or: 1)
+        playlist = try c.value(.playlist, or: 1)
+        externalCamera = try c.value(.externalCamera, or: 1)
+    }
+}
+
+/// 利用者が選んだこと。配信キーはここに入れない（`StreamKeyStore`）。
+public struct AppSettings: Codable, Equatable, Sendable {
+    /// 選ぶまでは nil。
+    public var destination: Destination?
+    public var title = ""
+    public var privacy = Privacy.unlisted
+    /// 子ども向けかどうか。YouTube が必ず答えさせるので、選ぶまでは nil。
+    public var madeForKids: Bool?
+    public var orientation = Orientation.portrait
+    public var quality = QualityTarget()
+    public var hevc = false
+    public var keyFrameSec = 2
+    public var effects = EffectSettings()
+    public var stabilization = true
+    /// 通話中は、話し声が配信に入らないようにマイクを切る。
+    public var muteDuringCalls = true
+    public var bgm: BgmChoice?
+    public var mix = Mix()
+    /// 使うマイク。nil か、抜けていれば端末に任せる。
+    public var microphoneId: String?
+    public var noiseReduction = false
+    /// カメラを止めているあいだと、アプリを離れているあいだに出す言葉。
+    public var standbyText = AppSettings.defaultStandbyText
+    public var autoRecord = false
+    public var recordSplitMinutes = 15
+    public var showComments = true
+    public var commentScale: Float = 1
+    /// 操作が無いまま、この分数が過ぎたら省電力表示にする。0 なら自動では切り替えない。
+    public var dimAfterMinutes = 0
+    public var readNotices: Set<String> = []
+
+    public static let defaultStandbyText = "しばらくお待ちください"
+
+    public init() {}
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        destination = try c.decodeIfPresent(Destination.self, forKey: .destination)
+        title = try c.value(.title, or: "")
+        privacy = try c.value(.privacy, or: .unlisted)
+        madeForKids = try c.decodeIfPresent(Bool.self, forKey: .madeForKids)
+        orientation = try c.value(.orientation, or: .portrait)
+        quality = try c.value(.quality, or: QualityTarget())
+        hevc = try c.value(.hevc, or: false)
+        keyFrameSec = min(max(try c.value(.keyFrameSec, or: 2), 1), 3)
+        effects = try c.value(.effects, or: EffectSettings())
+        stabilization = try c.value(.stabilization, or: true)
+        muteDuringCalls = try c.value(.muteDuringCalls, or: true)
+        bgm = try c.decodeIfPresent(BgmChoice.self, forKey: .bgm)
+        mix = try c.value(.mix, or: Mix())
+        microphoneId = try c.decodeIfPresent(String.self, forKey: .microphoneId)
+        noiseReduction = try c.value(.noiseReduction, or: false)
+        standbyText = try c.value(.standbyText, or: Self.defaultStandbyText)
+        autoRecord = try c.value(.autoRecord, or: false)
+        recordSplitMinutes = max(try c.value(.recordSplitMinutes, or: 15), 1)
+        showComments = try c.value(.showComments, or: true)
+        commentScale = try c.value(.commentScale, or: 1)
+        dimAfterMinutes = max(try c.value(.dimAfterMinutes, or: 0), 0)
+        readNotices = try c.value(.readNotices, or: [])
+    }
+
+    /// YouTube のおすすめの範囲に合わせた、解像度・コマ数ごとの既定。
+    public static func defaultBitrateKbps(_ resolution: Resolution, fps: Int) -> Int {
+        switch resolution {
+        case .p1440: fps > 30 ? 18_000 : 12_000
+        case .p1080: fps > 30 ? 9_000 : 6_000
+        case .p720: fps > 30 ? 6_000 : 4_000
+        case .p480: 2_000
+        }
+    }
+
+    public static let bitratesKbps = [2_000, 3_000, 4_000, 6_000, 9_000, 12_000, 18_000]
+    public static let keyFrameSeconds = [1, 2, 3]
+    public static let splitMinutes = [5, 15, 30, 60]
+    public static let dimMinutes = [0, 1, 3, 10]
+    public static let commentScales: [Float] = [0.85, 1, 1.25, 1.5]
+}
+
+/// 設定の持ち主。画面と配信の進行の両方が、ここの同じ値を見る。
+public final class SettingsStore: Sendable {
+    private let file: JSONFile<AppSettings>
+    private let lane: any DiskLane
+    private let lock = AsyncLock()
+    private let source: StateSource<AppSettings>
+
+    public var state: StateValue<AppSettings> { source.state }
+    public var value: AppSettings { source.value }
+
+    /// 作るときにその場で読む（小さいので、起動の最初の画面から正しい値で出せる方を採る）。
+    public init(directory: URL, lane: any DiskLane = QueueLane()) {
+        file = JSONFile(url: directory.appendingPathComponent("settings.json"))
+        self.lane = lane
+        source = StateSource(file.read() ?? AppSettings())
+    }
+
+    /// 変えて残す。端末の空きが無いなどで書けなければ、変えずに false（録画で空きが無くなっても、配信を落とさない）。
+    @discardableResult
+    public func save(_ change: @Sendable (inout AppSettings) -> Void) async -> Bool {
+        await lock.withLock {
+            var next = source.value
+            change(&next)
+            if next == source.value { return true }
+            let saved = await lane.run { [file, next] in file.write(next) }
+            if saved { source.send(next) }
+            return saved
+        }
+    }
+}
