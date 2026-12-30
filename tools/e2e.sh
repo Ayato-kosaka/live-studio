@@ -55,6 +55,20 @@ stop_recording() {
   adb shell rm -r "$on_device"
 }
 
+# エミュレーターは、ネットワークがつながらないまま起動し終えることがある。アプリの誤りと取り違えないように、先に確かめる。
+reach_the_stand() {
+  for try in $(seq 40); do
+    if adb shell "printf 'GET /state HTTP/1.0\r\n\r\n' | timeout 5 nc -w 3 $host 18081" | grep " 200 " > /dev/null; then return 0; fi
+    if [ "$try" = 10 ]; then
+      echo "端末から $host に届かないので、ネットワークを入れ直す"
+      adb shell "svc wifi disable; svc data disable; sleep 2; svc wifi enable; svc data enable" || true
+    fi
+    sleep 3
+  done
+  echo "端末から $host:18081 に届かない"
+  return 1
+}
+
 whole_way() {
   ../tools/stand/build/install/stand/bin/stand \
     --host "$host" --control 18081 --youtube 18080 --rtmp 11935 --dir "$work/received" > "$work/stand.log" 2>&1 &
@@ -64,6 +78,7 @@ whole_way() {
     sleep 0.5
   done
   curl -sf http://127.0.0.1:18081/state > /dev/null || { cat "$work/stand.log"; return 1; }
+  reach_the_stand || return 1
   if [ "${RECORD:-}" = 1 ]; then
     linger=1500
     start_recording
