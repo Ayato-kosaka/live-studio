@@ -28,6 +28,7 @@ import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.MyChannel
 import app.livecaster.feedback.Feedback
 import app.livecaster.input.ExternalCamera
+import app.livecaster.legal.LegalDocument
 import app.livecaster.live.Moderation
 import app.livecaster.live.Restriction
 import app.livecaster.live.Stage
@@ -102,6 +103,10 @@ sealed interface Screen {
 
     data object Licenses : Screen
 
+    data class Legal(val document: LegalDocument) : Screen
+
+    data object Revoke : Screen
+
     data object ExternalCamera : Screen
 
     data object ScreenShare : Screen
@@ -142,6 +147,10 @@ class AppViewModel(val graph: AppGraph) :
     val canReadPublicChat get() = graph.parts.publicChat != null && isOn(Feature.PUBLIC_CHAT) && isOn(Feature.CHAT)
 
     val settings: StateFlow<AppSettings?> = graph.settings.data.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** プライバシーポリシーと利用規約に同意しているか。読めるまでは null。 */
+    val consented: StateFlow<Boolean?> = graph.consent.given.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
     /** 配信中は変わらない。 */
     val remote = controller.remote
     val scenes = graph.scenes.collection
@@ -175,11 +184,24 @@ class AppViewModel(val graph: AppGraph) :
             status.map { it.stage }.distinctUntilChanged().collect {
                 if (it == Stage.PREPARING) {
                     moderation?.clear()
+                    // 隠した人は、配信が終わったら忘れる。
+                    chat?.run { hidden.value.forEach { showAuthor(it.channelId) } }
                     studio.broadcastEnded()
                 }
             }
         }
-        viewModelScope.launch { authState.collect { if (it == AuthState.SIGNED_IN) refreshAccount() else forgetAccount() } }
+        viewModelScope.launch {
+            // 同意の前には、チャンネルを読みに行かない。
+            graph.consent.await()
+            authState.collect { if (it == AuthState.SIGNED_IN) refreshAccount() else forgetAccount() }
+        }
+    }
+
+    fun consent() {
+        viewModelScope.launch {
+            graph.consent.give()
+            home()
+        }
     }
 
     fun isOn(feature: Feature) = remote.value.isOn(feature)
@@ -398,7 +420,9 @@ class AppViewModel(val graph: AppGraph) :
         accountJob = viewModelScope.launch {
             accountState.update { it.copy(loading = true, problem = null) }
             accountState.value = try {
-                AccountState(channel = api.myChannel(), active = api.activeBroadcasts())
+                AccountState(channel = api.myChannel(), active = api.activeBroadcasts()).also {
+                    graph.scope.launch { graph.broadcasts.sweep() }
+                }
             } catch (e: LiveApiException) {
                 AccountState(
                     channel = accountState.value.channel,
@@ -483,6 +507,12 @@ class AppViewModel(val graph: AppGraph) :
 
     fun restrict(author: ChatAuthor, durationSec: Long?) = moderate("変えられませんでした") { chatId ->
         restrict(chatId, author, durationSec)
+    }
+
+    /** この端末と配信の画面にだけ出さない。YouTube には何もしない。 */
+    fun hide(author: ChatAuthor) {
+        chat?.hideAuthor(author)
+        say("隠しました。「コメントの管理」から戻せます")
     }
 
     fun release(restriction: Restriction) = moderate("解除できませんでした") { release(restriction) }

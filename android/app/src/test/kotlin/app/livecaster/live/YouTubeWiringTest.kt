@@ -45,6 +45,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -99,6 +100,7 @@ class YouTubeWiringTest {
             keys = StreamKeyStore(File(folder.root, "key"), SecretKeySource { key }),
             openSessions = OpenSessionStore(folder.root),
             recaps = recaps,
+            broadcasts = MadeBroadcasts(folder.root, parts.liveApi, parts.studio, scope, System::currentTimeMillis),
             fetchedRemote = MutableStateFlow(RemoteConfig()),
             foreground = FakeForeground(),
             recordingDirectory = folder.newFolder("recordings"),
@@ -149,7 +151,8 @@ class YouTubeWiringTest {
         assertNull(real.publicChat)
         val category = studio.categories("JP", "ja").first()
         val image = folder.newFile("thumbnail.jpg").apply { writeBytes(byteArrayOf(-1, -40, -1, -32) + ByteArray(100)) }
-        val made = api.plan(
+        val broadcasts = MadeBroadcasts(folder.newFolder("made"), api, studio, scope, System::currentTimeMillis)
+        val made = broadcasts.plan(
             BroadcastSetups(studio),
             NewBroadcast("夜の配信", Privacy.UNLISTED, madeForKids = false, scheduledStartMs = System.currentTimeMillis() + 3_600_000),
             BroadcastSetup("夜の街を歩きます", category.id, Latency.LOW, dvr = false),
@@ -171,6 +174,12 @@ class YouTubeWiringTest {
 
         studio.deleteBroadcast(id)
         assertEquals(emptyList(), api.upcomingBroadcasts())
+
+        // 作っただけでやめた枠は、チャンネルに残らない。
+        val unused = broadcasts.create(NewBroadcast("やめた配信", Privacy.UNLISTED, madeForKids = false))
+        assertEquals(listOf(unused.id), api.upcomingBroadcasts().map { it.id })
+        broadcasts.discard(unused.id)
+        withTimeout(WAIT_MS) { while (api.upcomingBroadcasts().isNotEmpty()) delay(50) }
     }
 
     /** ログインの設定が無く、API キーだけを渡した版（F-35）。 */

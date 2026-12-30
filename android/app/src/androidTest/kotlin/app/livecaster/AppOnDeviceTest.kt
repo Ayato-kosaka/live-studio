@@ -41,6 +41,9 @@ class AppOnDeviceTest {
 
     @Test
     fun savesAStreamKeyAndSurvivesRecreation() {
+        // 規約への同意は、前の試験で済んでいることもある。
+        compose.waitUntil(10_000L * pace) { listOf("同意して始める", "配信先を決める").any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+        compose.onAllNodesWithText("同意して始める").fetchSemanticsNodes().firstOrNull()?.let { compose.onNodeWithText("同意して始める").performClick() }
         waitFor("配信先を決める")
         compose.onNodeWithText("配信先を決める").performClick()
         compose.onNode(hasSetTextAction()).performTextInput(KEY)

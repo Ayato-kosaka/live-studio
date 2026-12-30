@@ -37,6 +37,7 @@ extension AppModel {
                 let channel = try await api.myChannel()
                 await services.history.verified(channel)
                 let active = try await api.activeBroadcasts()
+                await services.controller.sweepUnusedBroadcasts()
                 account = AccountState(channel: channel, active: active, upcoming: account.upcoming)
                 // 予約が読めなくても、配信は始められる。
                 account.upcoming = (try? await api.upcomingBroadcasts()) ?? account.upcoming

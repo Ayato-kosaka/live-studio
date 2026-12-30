@@ -95,7 +95,7 @@ public func liveNotices(
     }
     if status.engine.isFailed || status.engine == .preparing {
         notices.append(ScreenNotice(text: "映像が止まりました。立て直しています。", tone: .danger, icon: "video.slash.fill"))
-    } else if status.publish == .connecting, status.delayMs > 0 {
+    } else if status.isHolding {
         notices.append(ScreenNotice(text: "\(status.delayMs / 1_000)秒遅らせて送ります。届き始めるまでお待ちください。", tone: .info, icon: "timer"))
     } else if status.publish == .failed(.rejected) {
         notices.append(ScreenNotice(text: "YouTube に断られました。別の端末で配信していないか確かめてください。", tone: .danger))
@@ -159,10 +159,15 @@ public func liveNotices(
 /// 省電力表示に出す、直してほしいこと。無ければ何も出さない。
 public func dimLines(_ status: LiveStatus) -> [String] {
     var lines: [String] = []
-    if !status.publish.isLive, status.publish != .connecting || status.delayMs == 0 { lines.append("つなぎ直しています") }
+    if !status.publish.isLive, !status.isHolding { lines.append("つなぎ直しています") }
     if !status.problems.subtracting([.feed]).isEmpty { lines.append("カメラかマイクが止まっています") }
     if status.quality?.limits.contains(.thermal) == true { lines.append("本体が熱くなっています") }
     return lines
+}
+
+extension LiveStatus {
+    /// 遅らせて送る分を溜めていて、まだ何も届いていない（映像を作り直したときの、つなぎ直しも含む）。
+    var isHolding: Bool { delayMs > 0 && (publish == .delayed || publish == .connecting) }
 }
 
 extension PublishState {

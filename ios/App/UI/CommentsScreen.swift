@@ -150,7 +150,7 @@ struct CommentsScreen: View {
         }
         .page("コメント")
         .toolbar {
-            if canManage {
+            if canManage || !model.hidden.isEmpty {
                 Button { model.open(.restrictions) } label: { Image(systemName: "person.badge.shield.checkmark") }.accessibilityLabel("コメントの管理")
             }
         }
@@ -324,6 +324,8 @@ private struct Composer: View {
 
     var body: some View {
         let blank = text.allSatisfy(\.isWhitespace)
+        // どの名前で、どの配信に書き込むか。
+        if enabled { ActingChannel(broadcastTitle: model.status.broadcast?.title).padding(.horizontal, 20) }
         HStack(alignment: .bottom, spacing: 6) {
             TextField("コメントを書く", text: $text, axis: .vertical)
                 .lineLimit(1...4)
@@ -378,13 +380,15 @@ private struct CommentPanel: View {
 
     var body: some View {
         if let author = event.author {
-            Panel(title: author.displayName, onClose: onClose) {
+            Panel(title: "コメント", onClose: onClose) {
+                ChannelLink(author: author).frame(maxWidth: .infinity, alignment: .leading)
                 Text(event.shortText).frame(maxWidth: .infinity, alignment: .leading)
                 let isPinned = model.pinned?.dedupeKey == event.dedupeKey
                 PrimaryButton(title: isPinned ? "固定を外す" : "配信に固定する", icon: "pin.fill") {
                     if isPinned { model.unpin() } else { model.pin(event) }
                     onClose()
                 }
+                HideAndReport(author: author, onDone: onClose)
                 // 自分とモデレーターは止められない（YouTube の決まり）。
                 if model.status.broadcast?.liveChatId != nil, !author.isOwner, !author.isModerator, model.isOn(.chatModeration) { actions(author) }
                 let others = model.comments.filter { $0.author?.channelId == author.channelId && $0.dedupeKey != event.dedupeKey }.suffix(5)
@@ -399,21 +403,22 @@ private struct CommentPanel: View {
                     onClose()
                 }
                 Button("やめる", role: .cancel) {}
-            } message: { Text("このチャンネルのチャットに書き込めなくなります。「コメントの管理」から解除できます。") }
+            } message: { Text("\(model.actingText())。このチャンネルのチャットに書き込めなくなります。「コメントの管理」から解除できます。\n\n追放する人: \(OfficialPages.channel(author.channelId).absoluteString)") }
             .alert("\(author.displayName) をモデレーターにしますか", isPresented: $appointing) {
                 Button("モデレーターにする") {
                     model.addModerator(author)
                     onClose()
                 }
                 Button("やめる", role: .cancel) {}
-            } message: { Text("これからの配信でも、コメントを消したり、人を止めたりできるようになります。") }
+            } message: { Text("\(model.actingText())。これからの配信でも、コメントを消したり、人を止めたりできるようになります。\n\n任せる人: \(OfficialPages.channel(author.channelId).absoluteString)") }
         }
     }
 
     @ViewBuilder
     private func actions(_ author: ChatAuthor) -> some View {
+        ActingChannel(broadcastTitle: model.status.broadcast?.title)
         HStack(spacing: 10) {
-            SecondaryButton(title: "非表示", icon: "eye.slash") {
+            SecondaryButton(title: "コメントを消す", icon: "trash") {
                 model.deleteComment(event)
                 onClose()
             }
@@ -450,19 +455,25 @@ struct RestrictionsScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                SectionLabel(title: "書き込みを止めた人")
-                if model.restrictions.isEmpty { Note(text: "この配信で止めた人はいません。") }
-                ForEach(model.restrictions) { restriction in
-                    person(restriction.author, restriction.untilEpochMs.map { "\(timeText(epochMs: $0)) まで" } ?? "解除するまで") {
-                        SecondaryButton(title: "解除") { model.release(restriction) }
-                    }
+                SectionLabel(title: "隠した人")
+                Note(text: model.hidden.isEmpty ? "まだいません。コメントを触ると、その人を隠せます。" : "この端末と配信の画面に出しません。配信が終わると元に戻ります。")
+                ForEach(model.hidden, id: \.channelId) { author in
+                    person(author, nil) { SecondaryButton(title: "戻す") { model.show(author) } }
                 }
                 if let broadcast = model.status.broadcast {
+                    ActingChannel(broadcastTitle: broadcast.title).padding(.top, 12)
+                    SectionLabel(title: "書き込みを止めた人")
+                    if model.restrictions.isEmpty { Note(text: "この配信で止めた人はいません。") }
+                    ForEach(model.restrictions) { restriction in
+                        person(restriction.author, restriction.untilEpochMs.map { "\(timeText(epochMs: $0)) まで" } ?? "解除するまで") {
+                            SecondaryButton(title: "解除") { model.release(restriction) }
+                        }
+                    }
                     SectionLabel(title: "モデレーター").padding(.top, 12)
                     if let moderators = model.moderators {
                         if moderators.isEmpty { Note(text: "まだいません。コメントを触ると、その人をモデレーターにできます。") }
                         ForEach(moderators) { moderator in
-                            LabeledAction(label: moderator.name, value: "モデレーター") { SecondaryButton(title: "外す") { removing = moderator } }
+                            person(ChatAuthor(channelId: moderator.channelId, displayName: moderator.name), nil) { SecondaryButton(title: "外す") { removing = moderator } }
                         }
                     } else {
                         Note(text: "読み込んでいます。")
@@ -477,7 +488,7 @@ struct RestrictionsScreen: View {
         .page("コメントの管理")
         .task {
             // 1回の読み取りが高いので、配信のあいだは1回だけ読む。
-            if model.moderators == nil { await model.loadModerators() }
+            if model.moderators == nil, model.status.broadcast != nil { await model.loadModerators() }
         }
         .task {
             while !Task.isCancelled {
@@ -488,13 +499,18 @@ struct RestrictionsScreen: View {
         .alert("\(removing?.name ?? "") をモデレーターから外しますか", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), presenting: removing) { moderator in
             Button("外す", role: .destructive) { model.removeModerator(moderator) }
             Button("やめる", role: .cancel) {}
-        }
+        } message: { _ in Text(model.actingText()) }
     }
 
-    private func person(_ author: ChatAuthor, _ detail: String, @ViewBuilder action: () -> some View) -> some View {
+    private func person(_ author: ChatAuthor, _ detail: String?, @ViewBuilder action: () -> some View) -> some View {
         HStack(spacing: 12) {
             InitialIcon(author: author)
-            LabeledAction(label: author.displayName, value: detail, actions: action)
+            VStack(alignment: .leading, spacing: 0) {
+                ChannelLink(author: author)
+                if let detail { Note(text: detail) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            action().fixedSize()
         }
     }
 }

@@ -2,6 +2,7 @@ package app.livecaster.core.remote
 
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.ThermalThresholds
+import app.livecaster.core.youtube.DailyQuotaLedger
 import kotlinx.serialization.Serializable
 
 /**
@@ -86,6 +87,8 @@ data class RemoteDecision(
     val thermal: ThermalThresholds = ThermalThresholds(),
     /** ウィジェットの更新頻度の上限。 */
     val widgetFps: Int = QualityConfig.MAX_WIDGET_FPS,
+    /** この1台が1日に使ってよい YouTube の割り当て（単位）。 */
+    val quotaPerDevice: Int = DailyQuotaLedger.DEFAULT_DAILY_LIMIT,
     /** 範囲の外などで捨てた項目の名前。記録に残して、設定の間違いに気付けるようにする。 */
     val ignored: List<String> = emptyList(),
 ) {

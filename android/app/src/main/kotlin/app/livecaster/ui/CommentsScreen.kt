@@ -165,6 +165,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
         }
     }
     val canManage = status.broadcast?.liveChatId != null
+    val hidden by hub.hidden.collectAsStateWithLifecycle()
     val filters = if (canManage && model.isOn(Feature.CHAT_MODERATION)) CommentFilter.entries else CommentFilter.entries - CommentFilter.SUSPECT
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -177,10 +178,10 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             title = "コメント",
             onBack = model::back,
             actions = {
-                if (canManage) IconButton(onClick = { model.open(Screen.Restrictions) }) { Icon(StudioIcons.AdminPanelSettings, contentDescription = "コメントの管理") }
+                if (canManage || hidden.isNotEmpty()) IconButton(onClick = { model.open(Screen.Restrictions) }) { Icon(StudioIcons.AdminPanelSettings, contentDescription = "コメントの管理") }
             },
             // URL から読んでいるだけの配信には、書き込めない。
-            bottom = if (status.publicLive == null) ({ Composer(model, enabled = canManage) }) else null,
+            bottom = if (status.publicLive == null) ({ Composer(model, enabled = canManage, broadcastTitle = status.broadcast?.title) }) else null,
         ) {
             Column(Modifier.fillMaxSize()) {
                 Choice(filters, filter, { filter = it }, Modifier.padding(horizontal = 20.dp)) {
@@ -224,7 +225,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             }
         }
         picked?.let { event ->
-            CommentPanel(model, status.broadcast?.liveChatId, event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], fromSame = display.events, onClose = { picked = null })
+            CommentPanel(model, status, event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], fromSame = display.events, onClose = { picked = null })
         }
     }
 }
@@ -329,7 +330,7 @@ internal fun Initial(author: ChatAuthor) {
 }
 
 @Composable
-private fun Composer(model: AppViewModel, enabled: Boolean) {
+private fun Composer(model: AppViewModel, enabled: Boolean, broadcastTitle: String?) {
     var text by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     val send = {
@@ -339,20 +340,24 @@ private fun Composer(model: AppViewModel, enabled: Boolean) {
             model.send(body, onSent = { text = "" }, onDone = { sending = false })
         }
     }
-    Row(verticalAlignment = Alignment.Bottom) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it.take(MAX_COMMENT) },
-            enabled = enabled,
-            placeholder = { Text("コメントを書く") },
-            maxLines = 4,
-            shape = RoundedCornerShape(18.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { send() }),
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = send, enabled = enabled && !sending && text.isNotBlank(), modifier = Modifier.padding(start = 6.dp, bottom = 4.dp).size(48.dp)) {
-            Icon(AppIcons.Send, contentDescription = "送る", tint = if (text.isNotBlank()) Palette.Accent else Palette.TextMuted)
+    Column {
+        // どの名前で、どの配信に書き込むか。
+        if (enabled) ActingChannel(model, Modifier.padding(bottom = 6.dp), broadcastTitle)
+        Row(verticalAlignment = Alignment.Bottom) {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(MAX_COMMENT) },
+                enabled = enabled,
+                placeholder = { Text("コメントを書く") },
+                maxLines = 4,
+                shape = RoundedCornerShape(18.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = send, enabled = enabled && !sending && text.isNotBlank(), modifier = Modifier.padding(start = 6.dp, bottom = 4.dp).size(48.dp)) {
+                Icon(AppIcons.Send, contentDescription = "送る", tint = if (text.isNotBlank()) Palette.Accent else Palette.TextMuted)
+            }
         }
     }
 }
@@ -362,11 +367,13 @@ private const val MAX_COMMENT = 200
 
 /** 1件のコメントと、その人への操作。 */
 @Composable
-private fun CommentPanel(model: AppViewModel, chatId: String?, event: ChatEvent, isPinned: Boolean, reason: SpamReason?, fromSame: List<ChatEvent>, onClose: () -> Unit) {
+private fun CommentPanel(model: AppViewModel, status: LiveStatus, event: ChatEvent, isPinned: Boolean, reason: SpamReason?, fromSame: List<ChatEvent>, onClose: () -> Unit) {
     val author = event.authorOrNull ?: return
+    val chatId = status.broadcast?.liveChatId
     var confirming by remember { mutableStateOf(false) }
     var timing by remember { mutableStateOf(false) }
-    BottomPanel(author.displayName, onClose) {
+    BottomPanel("コメント", onClose) {
+        ChannelLink(model, author)
         Text(event.body().ifBlank { event.headline().orEmpty() }, style = MaterialTheme.typography.bodyLarge)
         PrimaryButton(
             if (isPinned) "固定を外す" else "配信に固定する",
@@ -377,10 +384,12 @@ private fun CommentPanel(model: AppViewModel, chatId: String?, event: ChatEvent,
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        HideAndReport(model, author, status.broadcast?.watchUrl ?: status.publicLive?.watchUrl, onClose)
         // 自分とモデレーターは止められない（YouTube の決まり）。
         if (chatId != null && !author.isOwner && !author.isModerator && model.isOn(Feature.CHAT_MODERATION)) {
+            ActingChannel(model, broadcastTitle = status.broadcast.title)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SecondaryButton("非表示", icon = AppIcons.VisibilityOff, modifier = Modifier.weight(1f), onClick = {
+                SecondaryButton("コメントを消す", icon = AppIcons.Delete, modifier = Modifier.weight(1f), onClick = {
                     model.deleteComment(event)
                     onClose()
                 })
@@ -418,7 +427,7 @@ private fun CommentPanel(model: AppViewModel, chatId: String?, event: ChatEvent,
     if (confirming) {
         ConfirmDialog(
             title = "${author.displayName} を追放しますか",
-            body = "このチャンネルのチャットに書き込めなくなります。「コメントの管理」から解除できます。",
+            body = "${actingText(model)}このチャンネルのチャットに書き込めなくなります。「コメントの管理」から解除できます。\n\n追放する人: ${channelUrl(author.channelId)}",
             confirm = "追放する",
             onConfirm = {
                 model.restrict(author, durationSec = null)

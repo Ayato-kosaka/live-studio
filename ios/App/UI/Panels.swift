@@ -496,6 +496,7 @@ private struct AdsPanel: View {
 
     var body: some View {
         Panel(title: "広告", onClose: onClose) {
+            ActingChannel(broadcastTitle: model.status.broadcast?.title)
             if let ads = model.status.ads, let broadcast = model.status.broadcast {
                 if ads.on { controls(ads) } else {
                     Note(text: "この配信では広告を切ってあります。")
@@ -586,6 +587,7 @@ private struct BroadcastPanel: View {
                     if kept != title { title = kept }
                 }
                 Choice(options: Privacy.allCases, selected: privacy, label: privacyText) { privacy = $0 }
+                ActingChannel()
                 PrimaryButton(title: "変える") {
                     model.updateBroadcast(title: title.trimmingCharacters(in: .whitespacesAndNewlines), privacy: privacy)
                     onClose()
@@ -668,6 +670,7 @@ private struct EndPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            if let broadcast = status.broadcast { ActingChannel(broadcastTitle: broadcast.title) }
             PrimaryButton(title: "配信を終える", color: Palette.live) { end(complete: true, rest: status.delayMs > 0) }
                 .accessibilityIdentifier("endBroadcast")
             if status.delayMs > 0 {

@@ -29,6 +29,18 @@ struct QuotaTests {
         #expect(DailyQuotaLedger(clock: clock, store: store).remaining() == ledger.remaining())
     }
 
+    @Test func 上限を配られたら_使った分はそのまま残りだけが変わる() throws {
+        let ledger = DailyQuotaLedger(clock: try time("2026-12-30T10:00:00Z"), store: MemoryQuota())
+        ledger.record(.chatBanInsert)
+        ledger.setDailyLimit(20_000)
+        #expect(ledger.remaining() == 19_800)
+        ledger.setDailyLimit(100)
+        #expect(ledger.remaining() == 0)
+        ledger.setDailyLimit(20_000)
+        ledger.markExhausted()
+        #expect(ledger.remaining() == 0, "サーバーが使い切ったと言ったら、上限を上げても戻らない")
+    }
+
     @Test func 太平洋時間の真夜中に戻る() throws {
         // 冬は UTC の 08:00。
         let clock = try time("2026-12-30T07:59:59Z")

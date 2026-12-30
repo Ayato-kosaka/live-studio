@@ -2,6 +2,7 @@ package app.livecaster.fake
 
 import app.livecaster.core.Clock
 import app.livecaster.core.LiveCasterJson
+import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatBatch
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatDisplay
@@ -270,6 +271,17 @@ class FakeChatHub : ChatHub {
         if (pinned.value?.id == eventId) pinned.value = null
     }
 
+    override val hidden = MutableStateFlow<List<ChatAuthor>>(emptyList())
+
+    override fun hideAuthor(author: ChatAuthor) {
+        hidden.value = listOf(author) + hidden.value.filter { it.channelId != author.channelId }
+        removeAuthorLocally(author.channelId)
+    }
+
+    override fun showAuthor(channelId: String) {
+        hidden.value = hidden.value.filter { it.channelId != channelId }
+    }
+
     override fun removeAuthorLocally(channelId: String) {
         display.value = display.value.copy(events = display.value.events.filterNot { it.authorChannelId == channelId })
         if (pinned.value?.authorChannelId == channelId) pinned.value = null
@@ -293,6 +305,9 @@ class FakeLiveApi : LiveApi {
 
     /** 枠を作る直前に起きること。 */
     var beforeCreate: () -> Unit = {}
+
+    /** 枠ができてから、返事が届くまでに起きること。 */
+    var whileCreating: suspend () -> Unit = {}
 
     /** 次の要求を失敗させる。 */
     var nextError: LiveApiError? = null
@@ -332,7 +347,7 @@ class FakeLiveApi : LiveApi {
                 liveChatId = "chat-${broadcasts.size + 1}",
                 scheduledStartMs = request.scheduledStartMs,
             ),
-        )
+        ).also { whileCreating() }
     }
 
     override suspend fun updateBroadcast(id: String, title: String?, privacy: Privacy?): Broadcast {

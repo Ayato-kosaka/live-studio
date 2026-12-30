@@ -71,6 +71,8 @@ public struct RemoteDecision: Codable, Equatable, Sendable {
     public let thermal: ThermalThresholds
     /// ウィジェットの更新頻度の上限。
     public let widgetFps: Int
+    /// この1台が1日に使ってよい YouTube の割り当て（単位）。
+    public let quotaPerDevice: Int
     /// 範囲の外などで捨てた項目の名前。記録に残して、設定の間違いに気付けるようにする。
     public let ignored: [String]
 
@@ -79,17 +81,19 @@ public struct RemoteDecision: Codable, Equatable, Sendable {
         disabled: Set<Feature> = [],
         thermal: ThermalThresholds = ThermalThresholds(),
         widgetFps: Int = QualityConfig.maxWidgetFps,
+        quotaPerDevice: Int = DailyQuotaLedger.defaultDailyLimit,
         ignored: [String] = []
     ) {
         self.revision = revision
         self.disabled = disabled
         self.thermal = thermal
         self.widgetFps = widgetFps
+        self.quotaPerDevice = quotaPerDevice
         self.ignored = ignored
     }
 
     private enum CodingKeys: String, CodingKey {
-        case revision, disabled, thermal, widgetFps, ignored
+        case revision, disabled, thermal, widgetFps, quotaPerDevice, ignored
     }
 
     public init(from decoder: any Decoder) throws {
@@ -99,6 +103,7 @@ public struct RemoteDecision: Codable, Equatable, Sendable {
             disabled: try c.value(.disabled, or: []),
             thermal: try c.value(.thermal, or: ThermalThresholds()),
             widgetFps: try c.value(.widgetFps, or: QualityConfig.maxWidgetFps),
+            quotaPerDevice: try c.value(.quotaPerDevice, or: DailyQuotaLedger.defaultDailyLimit),
             ignored: try c.value(.ignored, or: [])
         )
     }
@@ -109,6 +114,7 @@ public struct RemoteDecision: Codable, Equatable, Sendable {
         try c.encode(disabled.sorted(), forKey: .disabled)
         try c.encode(thermal, forKey: .thermal)
         try c.encode(widgetFps, forKey: .widgetFps)
+        try c.encode(quotaPerDevice, forKey: .quotaPerDevice)
         try c.encode(ignored, forKey: .ignored)
     }
 

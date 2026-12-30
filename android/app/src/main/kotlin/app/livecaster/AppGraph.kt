@@ -30,10 +30,13 @@ import app.livecaster.input.ScreenCapture
 import app.livecaster.input.ScreenShare
 import app.livecaster.input.SpeechRecognition
 import app.livecaster.input.companionStatus
+import app.livecaster.legal.Consent
+import app.livecaster.legal.Legal
 import app.livecaster.live.DefaultLiveParts
 import app.livecaster.live.ForegroundHost
 import app.livecaster.live.LiveController
 import app.livecaster.live.LiveParts
+import app.livecaster.live.MadeBroadcasts
 import app.livecaster.live.ServiceForegroundHost
 import app.livecaster.live.Stage
 import app.livecaster.media.EngineFailure
@@ -89,11 +92,15 @@ class AppGraph(
     /** コメントに付いてくる絵を取りに行く口。 */
     val images: Downloader = HttpsDownloader,
 ) {
+    val legal: Legal by lazy { Legal.read(context.assets) }
+    val consent by lazy { Consent(settings, legal.version) }
+
     /** このアプリの画面が見えているか。 */
     val visible = MutableStateFlow(false)
     val scenes = SceneRepository(parts.sceneStore)
     val recaps = RecapStore(directory, io, parts.clock::epochMs)
     val thumbnails = ThumbnailStore(context, File(directory, "thumbnails"), io)
+    val broadcasts = MadeBroadcasts(directory, parts.liveApi, parts.studio, scope, parts.clock::epochMs, io)
     val controller = LiveController(
         parts = parts,
         device = device,
@@ -102,6 +109,7 @@ class AppGraph(
         keys = keys,
         openSessions = OpenSessionStore(directory, io),
         recaps = recaps,
+        broadcasts = broadcasts,
         fetchedRemote = remote.config,
         foreground = foreground,
         recordingDirectory = recordingDirectory,
@@ -200,8 +208,11 @@ class AppGraph(
             assets.load()
         }
         scope.launch { controller.loadRecaps() }
+        scope.launch { controller.remote.collect { parts.limitQuota(it.decision.quotaPerDevice) } }
         scope.launch {
             remote.loadSaved()
+            // 同意の前には、通信しない。
+            consent.await()
             while (true) {
                 remote.refresh()
                 // アプリを開いたままでも、次の配信には新しい設定を使う。

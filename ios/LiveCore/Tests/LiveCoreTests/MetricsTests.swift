@@ -183,7 +183,7 @@ struct MetricsTests {
     @Test func 途中で壊れた設定でも_おかしな値を返さない() async {
         let whole = Array(
             #"{"version":1,"revision":"r","disable":[{"feature":"BGM","maxAppVersion":"1.4"}],"#
-                + #""thermal":{"warmBatteryC":38.5,"hotBatteryC":41,"hysteresisHeadroom":0.1},"widgetFps":10}"#
+                + #""thermal":{"warmBatteryC":38.5,"hotBatteryC":41,"hysteresisHeadroom":0.1},"widgetFps":10,"quotaPerDevice":20000}"#
         )
         for seed in 0..<5_000 {
             if seed % 100 == 0 { await Task.yield() }
@@ -192,6 +192,7 @@ struct MetricsTests {
             for _ in 0..<Int.random(in: 1..<6, using: &r) { chars[Int.random(in: 0..<chars.count, using: &r)] = r.pick(Array("{}[]\",:09.-eE nul")) }
             let decision = RemoteConfigReader.read(String(chars), context: context)
             #expect((1...15).contains(decision.widgetFps) && decision.thermal.warmBatteryC >= 33, "seed=\(seed)")
+            #expect((5_000...100_000).contains(decision.quotaPerDevice), "seed=\(seed)")
         }
     }
 

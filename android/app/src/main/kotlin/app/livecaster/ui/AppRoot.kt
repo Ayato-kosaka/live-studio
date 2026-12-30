@@ -57,13 +57,14 @@ import kotlinx.coroutines.delay
 fun AppRoot(model: AppViewModel) {
     val status by model.status.collectAsStateWithLifecycle()
     var allowed by remember { mutableStateOf(model.graph.device.hasCameraAndMicrophone()) }
+    val consented by model.consented.collectAsStateWithLifecycle()
 
-    LifecycleStartEffect(allowed) {
+    LifecycleStartEffect(allowed, consented) {
         // 端末の設定から許可して戻ったときも、ここで分かる。
         allowed = model.graph.device.hasCameraAndMicrophone()
         model.graph.visible.value = true
         // リモコンにしているあいだは、手元のカメラを開かない。
-        if (allowed && model.screen != Screen.CompanionRemote) model.controller.openPreview()
+        if (allowed && consented == true && model.screen != Screen.CompanionRemote) model.controller.openPreview()
         onStopOrDispose {
             model.graph.visible.value = false
             model.controller.closePreview()
@@ -78,7 +79,11 @@ fun AppRoot(model: AppViewModel) {
     }
 
     Box(Modifier.fillMaxSize().background(Palette.Background)) {
-        when (val screen = model.screen) {
+        val now = model.screen
+        if (consented != true && now !is Screen.Legal) {
+            val settings by model.settings.collectAsStateWithLifecycle()
+            if (consented == false) ConsentScreen(model, agreedVersion = settings?.consentVersion ?: 0)
+        } else when (val screen = now) {
             Screen.Home -> when {
                 !allowed -> PermissionScreen(onChanged = { allowed = model.graph.device.hasCameraAndMicrophone() })
                 status.stage == Stage.PREPARING -> PrepareScreen(model, status)
@@ -97,6 +102,8 @@ fun AppRoot(model: AppViewModel) {
             Screen.Recaps -> RecapsScreen(model)
             is Screen.RecapDetail -> RecapScreen(model, screen.id)
             Screen.Licenses -> LicensesScreen(model)
+            is Screen.Legal -> LegalScreen(model, screen.document)
+            Screen.Revoke -> RevokeScreen(model)
             Screen.ExternalCamera -> ExternalCameraScreen(model)
             Screen.ScreenShare -> ScreenShareScreen(model, status)
             Screen.Companion -> CompanionScreen(model)

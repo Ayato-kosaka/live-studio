@@ -30,7 +30,7 @@ struct RootView: View {
             default: break
             }
         }
-        .onChange(of: allowed) { if allowed { model.openPreview() } }
+        .onChange(of: allowed && model.hasConsented) { if allowed { model.openPreview() } }
     }
 
     @ViewBuilder
@@ -53,6 +53,8 @@ struct RootView: View {
         case .recaps: RecapsScreen()
         case .recap(let id): RecapScreen(id: id)
         case .licenses: LicensesScreen()
+        case .legal(let document): LegalScreen(document: document)
+        case .revoke: RevokeScreen()
         }
     }
 }
@@ -68,7 +70,9 @@ private struct HomeScreen: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if !allowed {
+            if !model.hasConsented {
+                ConsentScreen()
+            } else if !allowed {
                 PermissionScreen(onChanged: onPermission)
             } else if model.status.stage == .preparing {
                 PrepareScreen(showsPreview: onTop)

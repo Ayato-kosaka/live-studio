@@ -77,12 +77,22 @@ struct StudioTests {
         #expect(insights.chat.map(\.value) == [1])
     }
 
+    /// 遅らせた30秒の後ではなく、始める前に分かる。
+    @Test func aWrongKeyIsToldBeforeADelayedStreamStarts() throws {
+        let app = TestApp()
+        app.change { $0.delaySec = 30 }
+        app.parts.next.withLock { $0.publishFailure = .rejected }
+        app.liveWithKey()
+        #expect(app.status.stage == .preparing)
+        #expect(app.status.startFailure == .rejected)
+    }
+
     @Test func aDelayedStreamGoesOnAtOnceAndDrainsAtTheEnd() throws {
         let app = TestApp()
         app.change { $0.delaySec = 30 }
         app.liveWithKey()
         #expect(app.status.stage == .live)
-        #expect(app.status.publish == .connecting)
+        #expect(app.status.publish == .delayed)
         #expect(app.publisher.told.withLock { $0.delayMs } == 30_000)
         let quality = app.status.quality
         app.time.advance(ms: 25_000)

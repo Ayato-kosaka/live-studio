@@ -173,14 +173,20 @@ public struct RecapFact: Equatable, Sendable, Identifiable {
     public let value: String
     public var note: String?
     public var id: String { label }
+
+    public init(label: String, value: String, note: String? = nil) {
+        self.label = label
+        self.value = value
+        self.note = note
+    }
 }
 
 /// 測れなかったものは出さない（0 と見分けがつかなくなるため）。
-public func recapFacts(_ summary: SessionSummary, likes: Int64? = nil) -> [RecapFact] {
+/// ここに並べるのは、このアプリが測った・数えた値だけ。YouTube が出している数は混ぜない（YouTube の決まり）。
+public func recapFacts(_ summary: SessionSummary) -> [RecapFact] {
     var facts: [RecapFact] = []
-    if let peak = summary.peakViewers { facts.append(RecapFact(label: "いちばん多いときの視聴", value: "\(countText(peak))人")) }
-    if let likes { facts.append(RecapFact(label: "高評価", value: countText(likes))) }
-    if summary.chatReceived > 0 { facts.append(RecapFact(label: "コメント", value: "\(countText(summary.chatReceived))件")) }
+    if let peak = summary.peakViewers { facts.append(RecapFact(label: "いちばん多いときの視聴", value: "\(countText(peak))人", note: "ときどき読んだ人数の中で")) }
+    if summary.chatReceived > 0 { facts.append(RecapFact(label: "受け取ったコメント", value: "\(countText(summary.chatReceived))件")) }
     facts.append(RecapFact(label: "平均の送信", value: speedText(kbps: summary.averageKbps)))
     if summary.averageFps > 0 {
         let tenths = Int((summary.averageFps * 10).rounded())

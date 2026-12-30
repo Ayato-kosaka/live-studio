@@ -105,7 +105,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -138,13 +140,13 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     @After
     fun stop() = scope.cancel()
 
-    private fun launchApp(signIn: Boolean = false, remoteJson: String? = null, publicChat: Boolean = false, setup: suspend TestApp.() -> Unit = { }): Pair<TestApp, AppViewModel> {
+    private fun launchApp(signIn: Boolean = false, remoteJson: String? = null, publicChat: Boolean = false, consented: Boolean = true, setup: suspend TestApp.() -> Unit = { }): Pair<TestApp, AppViewModel> {
         val clock = object : Clock {
             override fun monotonicMs() = SystemClock.uptimeMillis()
 
             override fun epochMs() = STARTED + SystemClock.uptimeMillis()
         }
-        val app = TestApp(scope, Dispatchers.Main, signIn, remoteJson, clock, publicChat = publicChat)
+        val app = TestApp(scope, Dispatchers.Main, signIn, remoteJson, clock, publicChat = publicChat, consented = consented)
         app.graph.start()
         scope.launch { app.setup() }
         rule.waitForIdle()
@@ -197,6 +199,39 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
 
     /** 文字が大きいと画面の外へ出る項目は、送って見えるようにしてから押す。 */
     private fun reach(text: String) = rule.onAllNodesWithText(text)[0].performScrollTo().performClick()
+
+    /** 規約への同意。同意するまで、許可もカメラも求めない。 */
+    @Test
+    fun consent() {
+        val (app, model) = launchApp(signIn = true, consented = false)
+        shot("00-consent")
+        assertEquals(null, model.account.value.channel, "同意の前には、チャンネルを読みに行かない")
+        reach("プライバシーポリシー")
+        rule.waitForIdle()
+        rule.onNodeWithText("公開前の案です。", substring = true).assertExists()
+        shot("00-privacy")
+        rule.runOnUiThread { model.back() }
+        rule.waitForIdle()
+        press("同意して始める")
+        rule.waitForIdle()
+        assertEquals(app.graph.legal.version, runBlocking { app.graph.settings.data.first() }.consentVersion)
+        rule.onNodeWithText("配信先を決める").assertExists()
+        assertTrue(model.account.value.channel != null)
+    }
+
+    /** 設定から、規約・許可の取り消し方・YouTube のロゴに行ける。 */
+    @Test
+    fun legalInSettings() {
+        val (_, model) = launchApp(signIn = true)
+        rule.runOnUiThread { model.open(Screen.Settings) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Google のプライバシーポリシー").performScrollTo()
+        shot("08-legal")
+        rule.onNodeWithContentDescription("developed with YouTube（YouTube を開く）").performScrollTo()
+        shot("08-logo")
+        rule.onNodeWithText("許可の取り消し方").performScrollTo().performClick()
+        shot("09-revoke")
+    }
 
     @Test
     fun preparing() {
@@ -668,9 +703,10 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("112-gifts")
         comment("今日は晴れてますね")
         rule.waitForIdle()
-        press("一時停止")
+        rule.onAllNodesWithText("として操作します", substring = true).onLast().assertExists()
+        rule.onNodeWithText("一時停止").performScrollTo().performClick()
         shot("113-restrict")
-        press("10分")
+        reach("10分")
         rule.waitForIdle()
         assertEquals("c2" to 600L, app.api.banned.single())
         comment("おはようございます")
@@ -722,7 +758,19 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("123-comments")
         comment("おはようございます")
         shot("124-comment-menu")
-        rule.onNodeWithText("非表示").assertDoesNotExist()
+        rule.onNodeWithText("コメントを消す").assertDoesNotExist()
+        // ログインしていなくても、隠す・報告するはできる。
+        rule.onNodeWithText("YouTube に報告する").performScrollTo().performClick()
+        shot("125-report")
+        press("やめる")
+        rule.onNodeWithText("この人を隠す").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("おはようございます").assertDoesNotExist()
+        rule.onNodeWithContentDescription("コメントの管理").performClick()
+        shot("126-hidden")
+        press("戻す")
+        rule.waitForIdle()
+        assertTrue(app.parts.chat.hidden.value.isEmpty())
     }
 
     /** 移り変わりと履歴（F-34）。 */

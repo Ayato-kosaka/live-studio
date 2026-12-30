@@ -23,13 +23,13 @@
 | F-07 ブラウザウィジェット | OW-008 | `ui/SceneEditorScreen` → media `overlay/WebWidget`・`WidgetTextures`、回数の上限は core `DefaultQualityController` | media `OverlayTest`、core `DefaultQualityControllerTest`・`SceneCodecTest`（枚数・https） | 実機待ち（WebView の描画。JVM では動かない） |
 | F-08 BGM | OW-008 | `ui/SoundPanel` → `live/LiveController` → media `audio/`（`Players`・`Mixing`） | media `AudioTest` | 実機待ち（端末の曲の読み取り・聞こえ方） |
 | F-09 コメントの取得は1か所 | OW-005 | `live/LiveController` → core `DefaultChatHub` → 一覧・固定・通知・記録・迷惑の候補 | core `DefaultChatHubTest`、fakeyt `ChatEndToEndTest`、`docs/results/chat-load.md`、app `StandOnJvmTest`・`AlertQueueTest` | 実機待ち（本物の `streamList` の応答・端末の電池） |
-| F-10 固定・送信・非表示・追放・スパム | OW-012 | `ui/CommentsScreen` → `ui/AppViewModel`・`live/Moderation`・`live/SpamWatch` → core `DefaultChatHub`・`YouTubeLiveApi`・`SpamDetector` | core `SpamDetectorTest`、app `ModerationTest`・`LiveControllerTest`・`YouTubeWiringTest`・`ScreensTest`・`StandOnJvmTest` | 実機待ち（本物の API） |
+| F-10 固定・送信・非表示・追放・スパム | OW-012 | `ui/CommentsScreen`・`ui/ActingChannel`（操作するチャンネル・相手へのリンク・隠す・報告） → `ui/AppViewModel`・`live/Moderation`・`live/SpamWatch` → core `DefaultChatHub`・`YouTubeLiveApi`・`SpamDetector` | core `SpamDetectorTest`、app `ModerationTest`・`LiveControllerTest`・`YouTubeWiringTest`・`ScreensTest`・`StandOnJvmTest` | 実機待ち（本物の API） |
 | F-11 熱・回線の自動制御 | OW-004 | `live/LiveController`（1秒ごと・開始前の熱も渡す）→ core `DefaultQualityController` → media `DefaultLiveEngine.applyQuality`・media `device/DeviceHealth` | core `DefaultQualityControllerTest`・`ClosedLoopTest`、media `DeviceHealthTest`、app `LiveControllerTest` | 実機待ち（境目の温度は仮の値。A56 の測定で決める） |
 | F-12 録画 | OW-015 | `ui/Panels`・`ui/SettingsScreen` → `live/LiveController` → media `record/` | media `RecorderTest`、app `LiveControllerTest` | 実機待ち（長時間・空き容量） |
 | F-13 使う人に合わせた調整 | オーナー 2026-12-30 | `ui/PrepareScreen`（提案と断り）・`ui/SettingsScreen`（停止・初期化）→ `live/LiveController.learn` → core `profile/` | core `DefaultPersonalizerTest`・`OutcomeRecorderTest`・`FileProfileStoreTest`、app `LiveControllerTest` | 試験済み（提案の当たり外れは、実機の履歴が溜まってから見る） |
-| F-14 記録とまとめ・JSON | OW-006 | `live/LiveController`（1秒ごと）→ core `FileSessionLog`、`ui/RecapScreen` | core `FileSessionLogTest`（30日とログアウトで YouTube の数だけを消す）、app `LiveControllerTest`（機能の入切）・`StandOnJvmTest`（書き出しに鍵・コメント・名前が無いこと）・`YouTubeWiringTest` | 試験済み（ファイルを渡す画面は実機で見る） |
+| F-14 記録とまとめ・JSON | OW-006 | `live/LiveController`（1秒ごと）→ core `FileSessionLog`、`ui/RecapScreen`（YouTube の数字と、このアプリの数字を分ける） | core `FileSessionLogTest`（30日とログアウトで YouTube の数だけを消す）、app `LiveControllerTest`（機能の入切）・`StandOnJvmTest`（書き出しに鍵・コメント・名前が無いこと）・`YouTubeWiringTest` | 試験済み（ファイルを渡す画面は実機で見る） |
 | F-15 要望・更新のお知らせ | OW-016・017 | `ui/SettingsScreen` → `feedback/FeedbackSender`・`remote/RemoteConfigRepository`（設定の丸印は、未読のお知らせか新しい版） | app `RemoteConfigTest`・`ScreensTest` | 実機待ち（受け取り先の URL がまだ無い。無い版は共有の画面を開く） |
-| F-16 遠隔の設定と停止 | OW-022 | `remote/RemoteConfigRepository` → core `remote/`、各画面と `live/LiveController` が `isOn` を見る | core `RemoteConfigReaderTest`、app `RemoteConfigTest`・`LiveControllerTest`・`StageControlsTest`（足した機能を全部止める） | 実機待ち（配る先の URL がまだ無い） |
+| F-16 遠隔の設定と停止 | OW-022 | `remote/RemoteConfigRepository` → core `remote/`（割り当ての1台の上限も）、各画面と `live/LiveController` が `isOn` を見る | core `RemoteConfigReaderTest`、app `RemoteConfigTest`・`LiveControllerTest`・`StageControlsTest`（足した機能を全部止める） | 実機待ち（配る先の URL がまだ無い） |
 | F-17 外部カメラ | OW-011 | `ui/InputScreens`・`ui/SceneEditorScreen` → `input/ExternalCamera` → stream `receive/RtmpReceiver`（合言葉・同じ回線だけ）→ media `input/feed/EncodedFeed`（復号・そろえ）→ `LiveEngine.setFeed` | stream `RtmpReceiverTest`（ffmpeg から本物の映像を送る）、media `PlayoutTest`・`GeometryTest`、core `LocalNetworkTest`、app `ExternalCameraTest`・`ScreensTest` | 実機待ち（端末の復号・Wi-Fi の揺れ・熱） |
 | F-18 AI サムネイル・ショート | OW-018 | — | — | 未実装（仕様で公開後） |
 | F-19 リモコン | PRISM の63機能 | 受ける側: `ui/CompanionScreens` → `input/CompanionDesk`・`CompanionControl` → core `companion/CompanionHost`。つなぐ側: `input/CompanionRemote` → core `CompanionClient`。つなぎ方は `companion-protocol.md` | core `CompanionLinkTest`・`CompanionTest`、app `CompanionTest`・`ScreensTest`（どれも本物のソケット） | 実機待ち（2台の端末・iPhone との相互） |
@@ -44,12 +44,13 @@
 | F-28 カメラの手動設定 | PRISM の63機能 | `ui/CameraPanel`・`ui/Stage`・`ui/Panels` → `live/LiveController`・`live/StageScene` → media `camera/` | media `CameraCatalogTest`・`CameraChoicesTest`・`GeometryTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（ピント・ISO・シャッター・色合いの効き） |
 | F-29 音 | PRISM の63機能 | `ui/SoundPanel` → `live/LiveController` → media `audio/`（`Mixing`・`MicDevices`・`NoiseReducer`・`Players`） | media `AudioTest`・`NoiseReducerTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（USB・Bluetooth のマイクの切り替わり・雑音を減らした声の聞こえ方） |
 | F-30 遅延 | PRISM の63機能 | `ui/SettingsScreen`・`ui/LiveScreen`（終え方）→ `live/LiveController`・`live/StreamDelay` → stream `DelayedPublisher`・`DelayLine` | stream `DelayedPublisherTest`・`RtmpDeliveryTest`（本物の受信サーバーで、切れた後も続きが届く）、app `StageControlsTest`・`ScreensTest` | 実機待ち（本物の YouTube での30秒・60秒と、メモリの量） |
-| F-31 予約と枠の設定 | PRISM の63機能 | `ui/Panels`・`ui/BroadcastSetupScreen` → `ui/StudioModel`・`live/BroadcastSetups`・`live/LiveController`（配信中の知らせ）→ core `YouTubeLiveApi`・`YouTubeStudioApi`、`store/ThumbnailStore` | fakeyt `YouTubeLiveApiTest`・`YouTubeStudioApiTest`、app `StudioFlowTest`・`YouTubeWiringTest`・`ScreensTest` | 実機待ち（本物の API・サムネイルの権限・写真と日時を選ぶ画面） |
+| F-31 予約と枠の設定 | PRISM の63機能 | `ui/Panels`・`ui/BroadcastSetupScreen` → `ui/StudioModel`・`live/BroadcastSetups`・`live/MadeBroadcasts`（使わなかった枠を消す）・`live/LiveController`（配信中の知らせ）→ core `YouTubeLiveApi`・`YouTubeStudioApi`、`store/ThumbnailStore` | fakeyt `YouTubeLiveApiTest`・`YouTubeStudioApiTest`、app `MadeBroadcastsTest`・`StudioFlowTest`・`YouTubeWiringTest`・`ScreensTest` | 実機待ち（本物の API・サムネイルの権限・写真と日時を選ぶ画面） |
 | F-32 広告 | PRISM の63機能 | `ui/StudioPanels`（「ほか」の板）→ `ui/StudioModel` → core `YouTubeStudioApi` | fakeyt `YouTubeStudioApiTest`、app `StudioFlowTest`・`ScreensTest`（収益化していないと出ない） | 実機待ち（収益化しているチャンネルでの配信） |
 | F-33 管理者・制限・ギフト | PRISM の63機能 | `ui/CommentsScreen`・`ui/StudioPanels`（止める長さ・任命・管理の画面・Studio を開く）→ `live/Moderation`・`ui/StudioModel` → core `YouTubeLiveApi`・`YouTubeStudioApi` | core `ChatApiCodecTest`、fakeyt `YouTubeStudioApiTest`、app `StudioFlowTest`・`ModerationTest`・`ScreensTest` | 実機待ち（本物のギフトの絵と個数・Studio のリンク先） |
 | F-34 分析・アカウント・履歴 | PRISM の63機能 | `ui/RecapScreen`・`ui/InsightsSection`・`ui/Panels`（切替）・`ui/LiveScreen`（高評価）→ `live/LiveController`（1分ごと）・`auth/GoogleAuthSession` → core `InsightsRecorder`・`YouTubeStudioApi`、`store/RecapStore` | core `SessionInsightsTest`、app `StudioFlowTest`・`SettingsAndRecordsTest`・`YouTubeWiringTest`・`ScreensTest` | 実機待ち（アカウントの切替・ブランドアカウント） |
 | F-35 ログインなしのコメント | PRISM の63機能 | `ui/LiveScreen`・`ui/StudioPanels` → `live/LiveController`・`live/PublicChat` → core `PublicLiveLookup`・`DefaultChatHub` | fakeyt `YouTubeLiveApiTest`、app `StudioFlowTest`・`YouTubeWiringTest`（キーだけの版）・`AppSignatureTest`（キーを限るための印）・`ScreensTest` | 実機待ち（API キーがまだ無い。無い版では項目を出さない） |
 | F-36 素材の一覧 | PRISM の63機能 | `ui/LibraryScreen` → `ui/AppViewModel` → `store/AssetStore`・`scene/SceneEdits` | app `AssetStoreTest`・`SceneEditsTest`・`ScreensTest` | 実機待ち（写真・ファイルの選択画面からの取り込み） |
+| 規約への同意・本文・取り消し方・ロゴ | 審査（`docs/store/checklist.md` S-1・S-5） | `ui/LegalScreens` → `legal/Legal`・`AppGraph.consent` ← `legal/legal.json` | app `ScreensTest`（`consent`・`legalInSettings`）・`LaunchTest`、`docs/store/check.py` | 試験済み（公開のページの URL がまだ無い） |
 
 PRISM の番号ごとの状態は `prism-coverage.md`。
 
@@ -158,21 +159,22 @@ Mac（Xcode 26.6）で組み立て、シミュレーター（iPhone 11 Pro・iOS
 | F-06 貼り付けと場面 | `UI/ScenesScreen`・`UI/SceneEditorScreen`・`UI/LayerControls` → `Scene/` → `Store/SceneRepository` → `Store/StudioSceneStore`・LiveStore `Studio`（URL はキーチェーン） | `PartsTests`、LiveStore `StudioTests` | 画面で確認（文字・QR・お絵描きを足して保存・横向き・場面の一覧） |
 | F-07 ブラウザウィジェット | `Platform/WidgetPainter`（WKWebView の画を渡す）、開く・回数は `Picture/WidgetPlan` | `PartsTests` | 画面は未確認。実機待ち（取り出しの重さと熱） |
 | F-09 コメントの取得は1か所 | `Live/LiveController` → LiveCore `DefaultChatHub` | `LiveControllerTests`・`AppModelTests` | 画面で確認 |
-| F-10 固定・送信・非表示・追放 | `UI/CommentsScreen` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests` | 固定は画面で確認。ほかの操作は板が開くまで |
+| F-10 固定・送信・非表示・追放 | `UI/CommentsScreen`・`UI/ActingChannel` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests`・`PolicyTests` | 固定は画面で確認。ほかの操作は板が開くまで |
 | F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | 画面は未確認 |
 | F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Live/LiveController+Records` → `Store/HistoryStore`・LiveStore `SessionBook`・`History`、LiveCore `FileSessionLog` | `LiveControllerTests`・`RecordTests`（落ちたあとに一覧と合計が戻る・二度鳴らない・1秒以内に書く・空きが無くても続く）、LiveStore `SchemaTests`（作成の文と同じ表・移行・壊れたとき）・`SharedCaseTests`（`testdata/db` の両 OS の見本）・`HistoryTests` | まとめは画面で確認。JSON の書き出しは画面は未確認 |
 | 端末のデータの期限と消去（仕様8章） | `UI/SettingsScreen`・`App/LiveCasterApp`（`Housekeeping`）・`App/Boot` → `Model/AppModel+Data` → `Store/LocalStorage`・LiveStore `History` | `RecordTests`（28日・配信中のログアウト・全部消す）、LiveStore `SharedCaseTests`（`purge/`） | 画面は未確認。実機待ち（OS に起こされる消去・キーチェーン・ウィジェットのページの記憶） |
 | F-15 お知らせ・要望 | `UI/SettingsScreen` → `Remote/Feedback` | `PartsTests` | 開くまで（受け取り先が未定） |
-| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`（1時間ごとに取りに行く）・`LiveControllerTests` | 画面は未確認 |
+| F-16 遠隔の停止 | `Remote/RemoteConfig` → 各画面の `model.isOn` | `PartsTests`（1時間ごとに取りに行く）・`LiveControllerTests`・`MadeBroadcastsTests`（割り当ての上限） | 画面は未確認 |
 | F-19 リモコン | `UI/CompanionScreens` → `Companion/`、暗号は `Platform/SystemCiphers` | `CompanionTests`（Android の見本 `testdata/companion` と同じ鍵・証明・暗号文になること、外れた合言葉、切れたとき） | 開くまで。実機待ち（実機どうし・Android との相互） |
 | F-23 お絵描き・F-24 QR | `UI/Stage`・`UI/LayerControls` → `Picture/PictureBoard` → `Platform/ScreenPainter`・`Platform/Pictures` | `PartsTests`・`AppModelTests` | 画面で確認（合成した映像の QR を読む・配信中に描く）。別の端末で QR を読むのは実機待ち |
 | F-26 コメントを重ねる・自動で消す | `Live/CommentOverlay` → `Picture/PictureBoard` | `LiveControllerTests` | 画面は未確認。実機待ち（毎秒500件での見え方と熱） |
-| F-31 枠の設定と予約 | `UI/StudioScreens` → `Live/LiveController+Studio` | `StudioTests` | 開くまで。実機待ち（本物の YouTube） |
+| F-31 枠の設定と予約 | `UI/StudioScreens` → `Live/LiveController+Studio`・`Live/MadeBroadcasts` | `StudioTests`・`MadeBroadcastsTests` | 開くまで。実機待ち（本物の YouTube） |
 | F-32 広告 | `UI/Panels` → `Live/LiveController+Studio` | `StudioTests` | 画面は未確認。実機待ち（収益化しているチャンネル） |
 | F-33 管理者・ギフト | `UI/CommentsScreen`・`UI/StudioScreens` → `Live/Moderation` | `PartsTests`・`StudioTests` | コメントの操作の板が開くまで |
 | F-34 高評価・まとめの移り変わり | `UI/LiveScreen`・`UI/RecapScreen` → `Live/LiveController+Watching` → `Store/HistoryStore` | `StudioTests`・`LiveControllerTests`（落ちる前までの分が残る） | まとめの画面で確認 |
 | F-35 ログインなしのコメント | `UI/Panels` → `Live/LiveController` | `AppModelTests`・`LiveControllerTests` | 画面は未確認 |
 | F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` → LiveStore `Studio` | `PartsTests`、LiveStore `StudioTests` | 開くまで |
+| 規約への同意・本文・取り消し方・ロゴ | `UI/LegalScreens`・`UI/RootView` → `Model/AppModel+Policy`・`Legal/Legal` ← `legal/legal.json` | `PolicyTests` | 画面は未確認（本文のファイルが入ることも、Mac で確かめる） |
 | ほかの担当の機能の、設定と操作（F-01・04・05・08・12・17・20〜22・25・27〜30） | `UI/LiveScreen`・`UI/Panels`・`UI/SoundPanel`・`UI/InputScreens`・`UI/SettingsScreen` → `Live/LiveController` → `LiveEngine` の口 | `LiveControllerTests`・`ScreenTextTests` | 設定の画面・小窓・消音・演出・省電力は画面で確認。ほかは開くまで |
 
 # 機能と、実装・試験の対応（iPhone の映像・音・送信）

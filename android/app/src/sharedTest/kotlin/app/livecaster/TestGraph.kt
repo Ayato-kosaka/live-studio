@@ -186,7 +186,12 @@ class TestApp(
     val clock: Clock = FakeClock(),
     val directory: File = Files.createTempDirectory("app").toFile(),
     publicChat: Boolean = false,
+    /** 同意の画面そのものの試験だけ false にする。 */
+    consented: Boolean = true,
 ) {
+    private val settingsFile = File(directory, "settings.json").also {
+        if (consented && !it.exists()) it.writeText("""{"consentVersion": ${Int.MAX_VALUE}}""")
+    }
     val context: Context = ApplicationProvider.getApplicationContext()
     val api = if (signIn) FakeLiveApi() else null
     val parts = FakeLiveParts(clock, scope, api, publicChat = if (publicChat) FakePublicChat() else null)
@@ -204,7 +209,7 @@ class TestApp(
         parts = parts,
         device = device,
         auth = auth,
-        settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { File(directory, "settings.json") },
+        settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { settingsFile },
         keys = StreamKeyStore(File(directory, "stream-key"), KEY, io),
         assets = AssetStore(context, File(directory, "assets"), io),
         remote = RemoteConfigRepository(

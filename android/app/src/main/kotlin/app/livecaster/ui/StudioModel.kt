@@ -30,6 +30,7 @@ import java.nio.ByteBuffer
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -150,12 +151,14 @@ class StudioModel(
         if (!graph.settings.save(transform)) say("保存できませんでした")
     }
 
-    /** 予約を作る。できたら true。設定の一部だけできなかったときは、作ったうえで知らせる。 */
-    suspend fun plan(draft: PlanDraft, madeForKids: Boolean, settings: AppSettings): Boolean {
-        val live = live ?: return false
+    /** 予約を作る。できたら true。設定の一部だけできなかったときは、作ったうえで知らせる。押したあとに板を閉じても、最後まで進める。 */
+    suspend fun plan(draft: PlanDraft, madeForKids: Boolean, settings: AppSettings): Boolean =
+        scope.async { planNow(draft, madeForKids, settings) }.await()
+
+    private suspend fun planNow(draft: PlanDraft, madeForKids: Boolean, settings: AppSettings): Boolean {
         val setups = BroadcastSetups(api ?: return false, retryMs = listOf(2_000L))
         val made = try {
-            live.plan(
+            graph.broadcasts.plan(
                 setups,
                 NewBroadcast(draft.title.trim(), draft.privacy, madeForKids, scheduledStartMs = draft.atEpochMs),
                 settings.setup,

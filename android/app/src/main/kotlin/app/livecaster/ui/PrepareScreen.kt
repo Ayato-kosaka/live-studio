@@ -57,6 +57,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
     val device by model.device.collectAsStateWithLifecycle()
     val hasKey by model.graph.keys.hasKey.collectAsStateWithLifecycle()
     val auth by model.authState.collectAsStateWithLifecycle()
+    val account by model.account.collectAsStateWithLifecycle()
     val interrupted by model.interrupted.collectAsStateWithLifecycle()
     val remote by model.remote.collectAsStateWithLifecycle()
     var panel by rememberSaveable { mutableStateOf<PanelKind?>(null) }
@@ -100,7 +101,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
                 }
                 Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp, if (sideways) Alignment.CenterVertically else Alignment.Top)) {
                     if (sideways) PrepareTools(model, settings, status, Modifier.fillMaxWidth()) { panel = it }
-                    DestinationSummary(settings, destination, hasKey, auth) { panel = PanelKind.DESTINATION }
+                    DestinationSummary(settings, destination, hasKey, auth, account.channel?.title) { panel = PanelKind.DESTINATION }
                     PrimaryButton(
                         text = if (ready) "配信を始める" else "配信先を決める",
                         icon = if (ready) AppIcons.Videocam else null,
@@ -226,14 +227,14 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
 
 /** どこへ・どの名前で配信するか。 */
 @Composable
-private fun DestinationSummary(settings: AppSettings, destination: Destination, hasKey: Boolean, auth: AuthState, onClick: () -> Unit) {
+private fun DestinationSummary(settings: AppSettings, destination: Destination, hasKey: Boolean, auth: AuthState, channel: String?, onClick: () -> Unit) {
     val (title, detail) = when {
         destination == Destination.STREAM_KEY && hasKey -> "配信キーで配信" to "題と公開範囲は YouTube で決めます"
         destination == Destination.STREAM_KEY -> "配信先がまだありません" to "YouTube の配信キーを入れます"
         auth == AuthState.SIGNED_OUT -> "配信先がまだありません" to "YouTube にログインします"
         auth != AuthState.SIGNED_IN -> "ログインが切れています" to "もう一度ログインしてください"
         settings.title.isBlank() -> "題がまだありません" to privacyText(settings.privacy)
-        else -> settings.title to privacyText(settings.privacy)
+        else -> settings.title to listOfNotNull(channel, privacyText(settings.privacy)).joinToString("・")
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,

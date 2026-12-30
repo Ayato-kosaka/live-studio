@@ -87,8 +87,15 @@ struct RecapScreen: View {
                     }
                     .card()
                     .accessibilityElement(children: .combine)
+                    // YouTube が出している数と、このアプリの数を混ぜない（YouTube の決まり）。
+                    if let likes = recap.insights?.likes {
+                        SectionLabel(title: "YouTube の数字").padding(.top, 6)
+                        FactCard(fact: RecapFact(label: "高評価", value: countText(likes)))
+                    }
+                    SectionLabel(title: "このアプリの数字").padding(.top, 6)
+                    Note(text: "この端末で測った値と、YouTube から受け取った分を数えた値です。YouTube の数字ではないので、YouTube Studio とは合わないことがあります。")
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                        ForEach(recapFacts(summary, likes: recap.insights?.likes)) { FactCard(fact: $0) }
+                        ForEach(recapFacts(summary)) { FactCard(fact: $0) }
                     }
                     if let insights = recap.insights { InsightsSection(insights: insights, durationMs: summary.durationMs) }
                     if !recap.recordings.isEmpty { recordings(recap) }

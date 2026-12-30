@@ -55,7 +55,8 @@ final class ScreenTourTests: LiveCase {
         shoot("画面-設定")
         for (row, title) in [
             ("素材", "素材"), ("リモコンとして使う", "リモコン"), ("過去の配信", "過去の配信"), ("お知らせ", "お知らせ"), ("要望を送る", "要望を送る"),
-            ("使っている部品", "使っている部品"),
+            ("使っている部品", "使っている部品"), ("プライバシーポリシー", "プライバシーポリシー"), ("利用規約", "利用規約"),
+            ("許可の取り消し方", "許可の取り消し方"),
         ] {
             let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
             // 長い一覧なので、見えるところまで送る。

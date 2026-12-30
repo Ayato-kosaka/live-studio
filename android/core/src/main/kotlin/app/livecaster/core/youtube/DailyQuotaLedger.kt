@@ -50,8 +50,16 @@ class FileQuotaStore(private val file: File) : QuotaStore {
 class DailyQuotaLedger(
     private val clock: Clock,
     private val store: QuotaStore,
-    override val dailyLimit: Int = 10_000,
+    dailyLimit: Int = DEFAULT_DAILY_LIMIT,
 ) : QuotaLedger {
+    /** この1台が1日に使ってよい量。遠隔の設定（`quotaPerDevice`）で変わる。 */
+    @Volatile
+    override var dailyLimit: Int = dailyLimit
+        set(value) {
+            require(value > 0)
+            field = value
+        }
+
     private var usage: QuotaUsage = store.load() ?: QuotaUsage(today().toString(), 0)
 
     init {
@@ -84,7 +92,9 @@ class DailyQuotaLedger(
 
     private fun today(): LocalDate = Instant.ofEpochMilli(clock.epochMs()).atZone(PACIFIC).toLocalDate()
 
-    private companion object {
-        val PACIFIC: ZoneId = ZoneId.of("America/Los_Angeles")
+    companion object {
+        /** YouTube が既定で割り当てる量。 */
+        const val DEFAULT_DAILY_LIMIT = 10_000
+        private val PACIFIC: ZoneId = ZoneId.of("America/Los_Angeles")
     }
 }

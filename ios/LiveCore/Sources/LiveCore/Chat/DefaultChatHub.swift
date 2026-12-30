@@ -77,6 +77,8 @@ public final class DefaultChatHub: ChatHub {
     private let displaySource = StateSource(ChatDisplay())
     private let pinnedSource = StateSource<ChatEvent?>(nil)
 
+    private let hiddenSource = StateSource<[ChatAuthor]>([])
+
     /// 画面に出すものが変わった印。続けて変わっても1つにまとまる。
     private let dirty: AsyncStream<Void>.Continuation
     private let publisher = Mutex<Task<Void, Never>?>(nil)
@@ -84,6 +86,7 @@ public final class DefaultChatHub: ChatHub {
     public var state: StateValue<ChatHubState> { stateSource.state }
     public var display: StateValue<ChatDisplay> { displaySource.state }
     public var pinned: StateValue<ChatEvent?> { pinnedSource.state }
+    public var hidden: StateValue<[ChatAuthor]> { hiddenSource.state }
 
     /// 試験で、時刻と実行の順を決めるため。アプリでは nil（OS に任せる）。
     private let executor: (any TaskExecutor)?
@@ -201,6 +204,7 @@ public final class DefaultChatHub: ChatHub {
             )
             hub = next
             pinnedSource.send(nil)
+            hiddenSource.send([])
             launch(&hub)
         }
         dirty.yield()
@@ -265,6 +269,19 @@ public final class DefaultChatHub: ChatHub {
         dirty.yield()
     }
 
+    public func hideAuthor(_ author: ChatAuthor) {
+        hub.withLock { hub in
+            hiddenSource.send([author] + hiddenSource.value.filter { $0.channelId != author.channelId })
+            hub.window.removeAll { $0.author?.channelId == author.channelId }
+            if pinnedSource.value?.author?.channelId == author.channelId { pinnedSource.send(nil) }
+        }
+        dirty.yield()
+    }
+
+    public func showAuthor(channelId: String) {
+        hub.withLock { _ in hiddenSource.send(hiddenSource.value.filter { $0.channelId != channelId }) }
+    }
+
     private func ifCurrent(_ run: Int, _ action: (inout State) -> Void) {
         hub.withLock { hub in
             if hub.run == run { action(&hub) }
@@ -278,6 +295,7 @@ public final class DefaultChatHub: ChatHub {
         let now = clock.monotonicMs()
         for queue in hub.subscribers.values { queue.offer(fresh, nowMs: now) }
 
+        let hidden = Set(hiddenSource.value.map(\.channelId))
         var visible: [ChatEvent] = []
         visible.reserveCapacity(fresh.count)
         for event in fresh {
@@ -290,7 +308,8 @@ public final class DefaultChatHub: ChatHub {
                 // 追放中は投稿できないので、追放より後の投稿が届いたら、時間切れか解除で戻ってきた人。隠し続けない。
                 blockAuthor(banned.bannedChannelId, untilMs: banned.publishedAtMs, &hub)
             default:
-                if !hub.removedIds.contains(event.id) && !hub.isBlocked(event) { visible.append(event) }
+                let isHidden = !hidden.isEmpty && event.author.map { hidden.contains($0.channelId) } ?? false
+                if !hub.removedIds.contains(event.id) && !hub.isBlocked(event) && !isHidden { visible.append(event) }
             }
         }
         hub.window.add(visible, spreadMs: page.pollingIntervalMs ?? 0)

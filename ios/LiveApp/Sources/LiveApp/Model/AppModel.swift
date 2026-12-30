@@ -22,6 +22,8 @@ public enum Screen: Hashable, Sendable {
     case companionRemote
     case recap(String)
     case licenses
+    case legal(LegalDocument)
+    case revoke
 }
 
 /// ログインしているチャンネルと、続きから配信できる枠・予約した枠。
@@ -65,10 +67,14 @@ public final class AppModel {
     public private(set) var pinned: ChatEvent?
     public private(set) var suspects: [SpamSuspect] = []
     public private(set) var restrictions: [Restriction] = []
+    /// 見えないようにした人。
+    public private(set) var hidden: [ChatAuthor] = []
     public private(set) var microphones: [AudioInput] = []
     public private(set) var externalCamera = ExternalCameraState.off
 
     // 画面だけのもの
+    /// 開いているあいだに、規約に同意した。
+    var agreed = false
     /// 開いている画面。空なら、準備か配信中の画面。
     public var path: [Screen] = []
     /// 操作の結果を短く知らせる。
@@ -134,19 +140,30 @@ public final class AppModel {
             mirror(chat.state) { $0.chat = $1 }
             mirror(chat.display) { $0.comments = $1.events }
             mirror(chat.pinned) { $0.pinned = $1 }
+            mirror(chat.hidden) { $0.hidden = $1 }
         }
         if let moderation { mirror(moderation.restrictions) { $0.restrictions = $1 } }
         if let signIn = services.signIn {
             mirror(signIn.state) { me, state in
                 me.auth = state
-                if state == .signedIn { me.refreshAccount() } else {
+                if state == .signedIn { if me.hasConsented { me.refreshAccount() } } else {
                     me.account = AccountState()
                     me.past = nil
                 }
             }
         }
-        mirrors.append(Task { await services.remote.keepFresh(clock: parts.clock) })
+        if hasConsented { keepRemoteFresh() }
         Task { interrupted = await controller.interrupted() }
+    }
+
+    /// 同意の前に止めておいた通信を始める。
+    func beginOnline() {
+        keepRemoteFresh()
+        if auth == .signedIn { refreshAccount() }
+    }
+
+    private func keepRemoteFresh() {
+        mirrors.append(Task { [services] in await services.remote.keepFresh(clock: services.parts.clock) })
     }
 
     /// 写すのをやめる。アプリでは呼ばない（画面の試しと試験のため）。
@@ -168,6 +185,8 @@ public final class AppModel {
         // 配信が終わったら、止めた人の一覧を残さない。
         if status.stage == .preparing, before.stage != .preparing {
             moderation?.clear()
+            // 隠した人は、配信が終わったら忘れる。
+            hidden.forEach(show)
             moderators = nil
         }
         if status.notRecorded, !before.notRecorded { say("配信の記録を保存できません。配信は続いています。") }
@@ -257,7 +276,10 @@ public final class AppModel {
         if camera { openPreview() }
     }
 
-    public func openPreview() { order { await $0.openPreview() } }
+    public func openPreview() {
+        guard hasConsented else { return }
+        order { await $0.openPreview() }
+    }
 
     public func closePreview() { order { await $0.closePreview() } }
 

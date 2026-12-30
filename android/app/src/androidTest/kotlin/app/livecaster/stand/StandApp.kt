@@ -77,6 +77,6 @@ class StandApp : LiveCasterApp() {
 
     /** エミュレーターの描画と符号化は CPU なので、いちばん軽い画質から始める。 */
     private object LightSettings : Serializer<AppSettings> by AppSettingsSerializer {
-        override val defaultValue = AppSettings(quality = QualityTarget(Resolution.P480, 30, 1_500))
+        override val defaultValue = AppSettings(consentVersion = Int.MAX_VALUE, quality = QualityTarget(Resolution.P480, 30, 1_500))
     }
 }

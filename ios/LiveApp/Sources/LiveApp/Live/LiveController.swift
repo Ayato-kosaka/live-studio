@@ -132,12 +132,15 @@ public actor LiveController {
     private var overlayWake: Task<Void, Never>?
     private var reaction: Reaction?
     private var openingJob: Task<Void, Never>?
+    let broadcasts: MadeBroadcasts
+    /// この開始で作った枠。始まるまでにやめたら消す。
+    private var madeBroadcastId: String?
     private var followers: [Task<Void, Never>] = []
 
     /// `executor` は、試験で時刻と実行の順を決めるため。アプリでは nil。
     public init(
         parts: any LiveParts, device: any DeviceMonitor, settings: SettingsStore, scenes: SceneRepository,
-        keys: StreamKeyStore, assets: any AssetResolver, history: HistoryStore,
+        keys: StreamKeyStore, assets: any AssetResolver, history: HistoryStore, broadcasts: MadeBroadcasts,
         remote: StateValue<RemoteConfig>, host: any LiveHost, app: AppInfo, recordingDirectory: URL,
         executor: (any TaskExecutor)? = nil
     ) {
@@ -148,6 +151,7 @@ public actor LiveController {
         self.keys = keys
         self.assets = assets
         self.history = history
+        self.broadcasts = broadcasts
         self.host = host
         self.app = app
         self.recordingDirectory = recordingDirectory
@@ -165,6 +169,7 @@ public actor LiveController {
             follow([fetchedRemote.changes, status.changes], { $0.status.value.isOnAir ? nil : $0.fetchedRemote.value }) {
                 if let config = $1 { $0.fixedRemote.send(config) }
             },
+            follow([remote.changes], { $0.remote.value.decision.quotaPerDevice }) { me, units in me.parts.limitQuota(units) },
             follow([engine.state.changes], { _ in engine.state.value }) { me, state in me.update { $0.engine = state } },
             follow([engine.problems.changes], { _ in engine.problems.value.active }) { me, active in me.update { $0.problems = active } },
             follow([engine.stats.changes], { _ in engine.stats.value }) { me, stats in
@@ -504,10 +509,9 @@ public actor LiveController {
         wait: for await _ in Changes.any(of: [engine.state.changes, live.publisher.state.changes], spawn: spawn) {
             if engine.state.value.isFailed { return engine.state.value.asStartFailure }
             switch live.publisher.state.value {
-            case .live: break wait
+            // 遅らせるときは、鍵と回線を確かめ終えたら配信中の画面へ進む。見ている人には、いまからの分が届く。
+            case .live, .delayed: break wait
             case .failed(let cause): return cause.asStartFailure
-            // 溜まるまでつながらないので、待たずに配信中の画面へ進む。見ている人には、いまからの分が届く。
-            case .connecting where delayMs > 0: break wait
             case .idle, .connecting, .reconnecting: continue
             }
         }
@@ -515,6 +519,8 @@ public actor LiveController {
 
         await openBook()
         await saveRecords()
+        if let id = madeBroadcastId { await broadcasts.used(id) }
+        madeBroadcastId = nil
         update {
             $0.stage = .live
             $0.startedAtMs = clock.monotonicMs()
@@ -570,12 +576,15 @@ public actor LiveController {
         case .streamKey: return nil
         case .new(let title, let privacy, let madeForKids):
             let setup = settings.value.setup
-            broadcast = try await api.createBroadcast(NewBroadcast(
+            broadcast = try await broadcasts.create(NewBroadcast(
                 title: title, privacy: privacy, madeForKids: madeForKids, description: setup.description
             ))
+            madeBroadcastId = broadcast.id
             try await applyPlayback(setup, to: broadcast.id)
             job { await $0.applyRest(of: setup, to: broadcast.id) }
         case .resume(let id):
+            // 前に消せなかった空の枠を、一覧から選んで始めることもある。
+            await broadcasts.used(id)
             let found = try await api.broadcast(id: id)
             broadcast = found.autoStop ? try await keepOpen(api, found) : found
         }
@@ -612,6 +621,9 @@ public actor LiveController {
             await live.log.finish()
             await parts.sessionLogs.delete(live.id)
         }
+        // 映像を止めてから消す。届いていると、消しているあいだに始まる。
+        if let id = madeBroadcastId { broadcasts.discard(id) }
+        madeBroadcastId = nil
         await host.leave()
         update {
             $0.publish = .idle

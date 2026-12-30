@@ -372,18 +372,22 @@ import Testing
         }
     }
 
-    @Test func 三十秒の遅延は_時刻が近づくまでつながず_決めた長さだけ遅れて全部届く() throws {
+    @Test func 三十秒の遅延は_始めに1回だけつないで確かめ_時刻が近づくまでつながず_決めた長さだけ遅れて全部届く() throws {
         let rig = Rig()
         rig.publisher.setDelay(ms: 30_000)
         try rig.start()
-        feed(rig, seconds: 26)
-        #expect(rig.links.isEmpty)
-        #expect(rig.state == .connecting)
+        try check(rig)
+        feed(rig, seconds: 24)
+        #expect(rig.links.count == 1, "本番の接続は、最初の絵の少し前まで張らない")
+        #expect(rig.state == .delayed)
+        feed(rig, seconds: 2)
+        #expect(rig.links.count == 2)
         feed(rig, seconds: 14)
         #expect(rig.state.isLive)
+        #expect(rig.state == .live(sinceMs: rig.last.state.withLock { $0.openedAt }, reconnects: 0), "予定どおりの接続は、つなぎ直しに数えない")
         let sent = rig.last.state.withLock { $0.sent.map(\.atMs) }
-        #expect(sent.first == 0)
-        #expect((9_800...10_000).contains(sent.last ?? 0), "\(sent.last ?? 0)")
+        #expect(sent.first == Self.checkMs)
+        #expect((9_800...10_000).contains((sent.last ?? 0) - Self.checkMs), "\(sent.last ?? 0)")
         #expect(rig.publisher.stats.value.network.queuedMs < 200)
 
         // 送り切ってから終える。
@@ -395,10 +399,71 @@ import Testing
         #expect(rig.publisher.stats.value.droppedVideoFrames == 0)
     }
 
+    /// 確かめるのにかかる時間。その前に撮れた分は送らない。
+    private static let checkMs: Int64 = 2_000
+
+    /// 確かめる接続が閉じて、溜め始めるまで進める。
+    private func check(_ rig: Rig) throws {
+        rig.time.runCurrent()
+        #expect(rig.state == .connecting)
+        rig.publisher.onFrame(videoFrame(rig.time.monotonicMs(), key: true))
+        rig.time.advance(ms: Self.checkMs)
+        #expect(rig.state == .delayed)
+        let first = try #require(rig.links.first)
+        #expect(rig.links.count == 1)
+        #expect(first.state.withLock { $0.finished && $0.aborted && $0.sent.isEmpty }, "確かめる接続では、何も送らない")
+    }
+
+    @Test func 遅らせるときも_鍵の間違いは始めに分かる() throws {
+        let rig = Rig()
+        rig.publisher.setDelay(ms: 60_000)
+        rig.refuse(.rejected)
+        try rig.start()
+        rig.time.runCurrent()
+        #expect(rig.state == .failed(.rejected))
+        #expect(rig.links.count == 1)
+    }
+
+    @Test func 遅らせるとき_始めの圏外はつながるまで試し_遅らせた後に断られたらつなぎ直す() throws {
+        let rig = Rig()
+        rig.publisher.setDelay(ms: 30_000)
+        rig.refuse()
+        try rig.start()
+        rig.time.advance(ms: 20_000)
+        #expect(rig.isReconnecting)
+        rig.accept()
+        rig.publisher.onNetworkChanged()
+        rig.time.advance(ms: 2_000)
+        #expect(rig.state == .delayed)
+        // 確かめた接続が相手側に残っていて、断られることがある。鍵は確かめてあるので、やめない。
+        rig.refuse(.rejected)
+        feed(rig, seconds: 28)
+        #expect(rig.cause == .rejected)
+        rig.accept()
+        feed(rig, seconds: 30)
+        #expect(rig.state.isLive)
+        #expect(rig.last.state.withLock { $0.sent.first?.frame.isKeyFrame } == true)
+        _ = try rig.stop()
+    }
+
+    @Test func 確かめている途中や溜めている途中でも_すぐ終えられる() throws {
+        for waitMs: Int64 in [0, 10_000] {
+            let rig = Rig()
+            rig.publisher.setDelay(ms: 30_000)
+            if waitMs == 0 { rig.onOpen { _ in try await rig.time.sleep(ms: 1_000_000) } }
+            try rig.start()
+            rig.time.advance(ms: waitMs)
+            #expect(try rig.stop() < 1_000)
+            #expect(rig.state == .idle)
+            #expect(rig.links.allSatisfy { $0.state.withLock { $0.aborted } })
+        }
+    }
+
     @Test func 遅延のあいだに切れても_溜めた分の続きから送る() throws {
         let rig = Rig()
         rig.publisher.setDelay(ms: 30_000)
         try rig.start()
+        try check(rig)
         feed(rig, seconds: 40)
         rig.refuse()
         rig.last.fail(.network)
@@ -407,11 +472,11 @@ import Testing
         rig.accept()
         rig.publisher.onNetworkChanged()
         feed(rig, seconds: 10)
-        let (first, second) = (rig.links[0].state.withLock { $0.sent.map(\.atMs) }, rig.last.state.withLock { $0.sent })
+        let (first, second) = (rig.links[1].state.withLock { $0.sent.map(\.atMs) }, rig.last.state.withLock { $0.sent })
         #expect(second.first?.frame.isKeyFrame == true)
         // 失うのは、次のキーフレームまでの2秒だけ。切れていた20秒は残っている。
         #expect((1...2_000).contains((second.first?.atMs ?? 0) - (first.last ?? 0)))
-        #expect((39_000...40_000).contains(second.last?.atMs ?? 0), "追いついて、また30秒の遅れに戻る")
+        #expect((39_000...40_000).contains((second.last?.atMs ?? 0) - Self.checkMs), "追いついて、また30秒の遅れに戻る")
         #expect(rig.publisher.stats.value.network.queuedMs < 1_000)
         #expect(try rig.stop() <= RtmpStreamPublisher.flushMs, "すぐ終えるなら待たない")
     }

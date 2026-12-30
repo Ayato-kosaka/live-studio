@@ -35,7 +35,7 @@ extension LiveController {
     func alertUnfinished() {
         guard let ledger = notes?.book.support else { return }
         alerts.remember(ledger.list)
-        alerts.offer(ledger.toAlert(sinceMs: alertsSinceMs))
+        ring(ledger.toAlert(sinceMs: alertsSinceMs))
     }
 
     /// 届いた順に、数えて、記録して、鳴らす。記録に入る前には鳴らさない。
@@ -51,7 +51,13 @@ extension LiveController {
             }
         }
         let since = alertsSinceMs
-        alerts.offer(events.filter { $0.publishedAtMs >= since })
+        ring(events.filter { $0.publishedAtMs >= since })
+    }
+
+    /// 隠している人の投げ銭は、映像に出さない。
+    private func ring(_ events: [ChatEvent]) {
+        let hidden = Set(parts.chat?.hidden.value.map(\.channelId) ?? [])
+        alerts.offer(events.filter { !($0.author.map { hidden.contains($0.channelId) } ?? false) })
     }
 
     /// 通知の順番が来た。鳴らすものは、書いてから鳴らす。
@@ -95,6 +101,8 @@ extension LiveController {
             notes?.book.signedOut()
             await history.purgeAccount()
         }
+        // もう消しに行けない。
+        await broadcasts.forgetYouTube()
         await forgetLogs()
     }
 
@@ -105,6 +113,9 @@ extension LiveController {
             await history.purgeYouTube()
         }
         await forgetLogs()
+        // 作っただけの枠は、番号を捨てる前に消しておく。
+        await broadcasts.sweep()
+        await broadcasts.forgetYouTube()
     }
 
     private func forgetLogs() async {

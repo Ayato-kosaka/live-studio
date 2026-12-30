@@ -60,6 +60,8 @@ android {
     }
     // 仮の部品と、画面を通しで動かす試験は、JVM（Robolectric）と端末の両方で同じものを使う。
     sourceSets {
+        // プライバシーポリシーと利用規約の本文。iPhone と同じもの。
+        getByName("main").assets.directories.add("../../legal")
         getByName("test").kotlin.directories.add("src/sharedTest/kotlin")
         getByName("androidTest").kotlin.directories.add("src/sharedTest/kotlin")
     }

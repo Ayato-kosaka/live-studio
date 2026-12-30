@@ -73,6 +73,34 @@ class DefaultChatHubTest {
     }
 
     @Test
+    fun このアプリの中だけで隠した人は_固定からも消えて出てこず_記録には渡し_戻すと続きから見える() = runTest {
+        val x = text("0", by = "x").author
+        val pages = listOf(
+            page(text("1", by = "x"), text("2", by = "y")),
+            page(text("3", by = "x"), superChat("4", by = "x"), text("5", by = "y")),
+            page(text("6", by = "x")),
+        )
+        val rig = Rig(this, pages.map { Script.Pages(listOf(it), 10_000) })
+        rig.hub.start("chat")
+        advance(1_000)
+        assertTrue(rig.hub.pin("1"))
+        rig.hub.hideAuthor(x)
+        rig.hub.hideAuthor(x)
+        assertEquals(listOf(x), rig.hub.hidden.value)
+        assertNull(rig.hub.pinned.value)
+        assertFalse(rig.hub.pin("1"))
+        advance(10_000)
+        assertEquals(listOf("2", "5"), rig.hub.display.value.events.map { it.id })
+        rig.hub.showAuthor(x.channelId)
+        advance(10_000)
+        assertEquals(listOf("2", "5", "6"), rig.hub.display.value.events.map { it.id })
+        assertEquals(6, rig.delivered.size)
+        rig.hub.hideAuthor(x)
+        rig.hub.start("別の配信")
+        assertEquals(emptyList(), rig.hub.hidden.value)
+    }
+
+    @Test
     fun 開き直しは続きの位置から_割り当ては開くたびに1回() = runTest {
         val rig = Rig(this, listOf(Script.Pages(listOf(page(text("1"), token = "A"), page(text("2"), token = "B")), 10_000)))
         rig.hub.start("chat")

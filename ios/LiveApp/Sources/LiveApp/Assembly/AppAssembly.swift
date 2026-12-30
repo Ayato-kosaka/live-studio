@@ -75,7 +75,7 @@ public struct AppPlatform: Sendable {
 extension AppServices {
     /// アプリの部品を組む。起動のときに1回だけ呼ぶ。`directory` は控えに含めない置き場。
     public static func assemble(
-        _ configuration: AppConfiguration, app: AppInfo, osMajor: Int, directory: URL, platform: AppPlatform
+        _ configuration: AppConfiguration, app: AppInfo, legal: Legal, osMajor: Int, directory: URL, platform: AppPlatform
     ) async -> AppServices {
         let (clock, transport, vault) = (platform.clock, platform.transport, platform.vault)
         let settings = SettingsStore(directory: directory)
@@ -102,11 +102,11 @@ extension AppServices {
             sessionLogs: StoredSessionLogs(directory: files.sessions),
             liveApi: session.map { YouTubeLiveApi(transport: transport, session: $0, quota: quota, clock: clock, origin: origin) },
             studio: session.map { YouTubeStudioApi(transport: transport, session: $0, quota: quota, clock: clock, origin: origin) },
-            hub: chatHub(clock, transport, quota, session, signIn, apiKey, origin), makePublisher: platform.makePublisher
+            hub: chatHub(clock, transport, quota, session, signIn, apiKey, origin), quota: quota, makePublisher: platform.makePublisher
         )
         let controller = LiveController(
             parts: parts, device: platform.device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            history: history, remote: remote.config, host: platform.host, app: app,
+            history: history, broadcasts: MadeBroadcasts(directory: directory, parts: parts), remote: remote.config, host: platform.host, app: app,
             recordingDirectory: files.recordings
         )
         // 画面に出す前に、持っていてはいけないものを消す。
@@ -118,7 +118,7 @@ extension AppServices {
         return AppServices(
             parts: parts, controller: controller, device: platform.device, settings: settings, scenes: scenes, keys: keys, assets: assets,
             history: history, remote: remote, feedback: FeedbackSender(url: configuration.feedbackUrl, transport: transport), app: app,
-            storage: LocalStorage(files: files, history: history, studio: studio, vault: vault), signIn: signIn,
+            legal: legal, storage: LocalStorage(files: files, history: history, studio: studio, vault: vault), signIn: signIn,
             publicLives: apiKey.map { PublicLiveLookup(transport: transport, key: $0, quota: quota, clock: clock, origin: origin) },
             companion: platform.companion
         )
@@ -173,9 +173,12 @@ struct DefaultLiveParts: LiveParts {
     let liveApi: (any LiveApi)?
     let studio: (any StudioApi)?
     let hub: DefaultChatHub?
+    let quota: DailyQuotaLedger
     let makePublisher: @Sendable (any LiveClock) -> any StreamPublisher & AnyObject
 
     var chat: (any ChatHub)? { hub }
+
+    func limitQuota(_ units: Int) { quota.setDailyLimit(units) }
 
     func takeChatLagMs() -> Int64? { hub?.takeMaxDeliveryLagMs() }
 

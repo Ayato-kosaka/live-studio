@@ -132,7 +132,7 @@ class StudioFlowTest {
         val app = app(signIn = true)
         val api = app.api!!
         app.studio.refused["playback"] = LiveApiError.FORBIDDEN
-        val made = api.plan(
+        val made = app.graph.broadcasts.plan(
             BroadcastSetups(app.studio, retryMs = emptyList()),
             NewBroadcast("夜の配信", Privacy.PUBLIC, madeForKids = false, scheduledStartMs = 1_798_100_000_000),
             BroadcastSetup("夜の街です", "19", Latency.LOW),
@@ -150,7 +150,7 @@ class StudioFlowTest {
 
         api.nextError = LiveApiError.QUOTA_EXCEEDED
         assertFailsWith<LiveApiException> {
-            api.plan(BroadcastSetups(app.studio), NewBroadcast("題", Privacy.PUBLIC, false, scheduledStartMs = 1), BroadcastSetup(), null)
+            app.graph.broadcasts.plan(BroadcastSetups(app.studio), NewBroadcast("題", Privacy.PUBLIC, false, scheduledStartMs = 1), BroadcastSetup(), null)
         }
     }
 

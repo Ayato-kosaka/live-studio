@@ -26,13 +26,14 @@ class RemoteConfigReaderTest {
     @Test
     fun 途中で壊れた設定でも_決して投げない() {
         val whole = """{"version":1,"revision":"r","disable":[{"feature":"BGM","maxAppVersion":"1.4"}],""" +
-            """"thermal":{"warmBatteryC":38.5,"hotBatteryC":41,"hysteresisHeadroom":0.1},"widgetFps":10}"""
+            """"thermal":{"warmBatteryC":38.5,"hotBatteryC":41,"hysteresisHeadroom":0.1},"widgetFps":10,"quotaPerDevice":20000}"""
         repeat(5_000) { seed ->
             val r = Random(seed)
             val chars = whole.toCharArray()
             repeat(r.nextInt(1, 6)) { chars[r.nextInt(chars.size)] = "{}[]\",:09.-eE nul".random(r) }
             val decision = RemoteConfigReader.read(String(chars), context)
             assertTrue(decision.widgetFps in 1..15)
+            assertTrue(decision.quotaPerDevice in 5_000..100_000)
             assertTrue(decision.thermal.warmBatteryC >= 33f)
         }
     }

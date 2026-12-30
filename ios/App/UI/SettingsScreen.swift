@@ -148,7 +148,9 @@ struct SettingsScreen: View {
         row("お知らせ", icon: "megaphone.fill", value: model.hasNews ? "新着" : nil, opens: true) { model.open(.notices) }
         row("要望を送る", icon: "bubble.left.and.exclamationmark.bubble.right", opens: true) { model.open(.feedback) }
         row("使っている部品", icon: "info.circle", opens: true) { model.open(.licenses) }
+        LegalRows()
         LabeledContent("版", value: model.services.app.version)
+        if model.canSignIn || model.canReadPublicChat { DevelopedWithYouTube() }
     }
 
     private func picker<Value: Hashable & Sendable>(

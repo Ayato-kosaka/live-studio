@@ -3,6 +3,7 @@ package app.livecaster.core.remote
 import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.ThermalThresholds
+import app.livecaster.core.youtube.DailyQuotaLedger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -21,7 +22,8 @@ import kotlinx.serialization.json.intOrNull
  *     {"feature": "DUAL_CAMERA", "platforms": ["ANDROID"], "deviceModels": ["SM-A566B"], "maxAppVersion": "1.4.2"}
  *   ],
  *   "thermal": {"warmBatteryC": 38, "hotBatteryC": 41, "criticalBatteryC": 44},
- *   "widgetFps": 10
+ *   "widgetFps": 10,
+ *   "quotaPerDevice": 20000
  * }
  * ```
  *
@@ -38,6 +40,9 @@ object RemoteConfigReader {
     private val HEADROOM = 0.5..1.2
     private val HYSTERESIS_C = 0.5..5.0
     private val HYSTERESIS_HEADROOM = 0.02..0.3
+
+    /** 下は、2時間の配信1本に足りる量。小さすぎる数の書き間違いで、全員のコメントを止めない。 */
+    private val QUOTA_PER_DEVICE = 5_000..100_000
     private val VERSION_FORMAT = Regex("""\d{1,6}(\.\d{1,6}){0,3}""")
 
     fun read(json: String?, context: RemoteContext): RemoteDecision {
@@ -50,6 +55,7 @@ object RemoteConfigReader {
             disabled = disabled(root["disable"], context, ignored),
             thermal = thermal(root["thermal"], ignored),
             widgetFps = widgetFps(root["widgetFps"], ignored),
+            quotaPerDevice = quotaPerDevice(root["quotaPerDevice"], ignored),
             ignored = ignored,
         )
     }
@@ -143,6 +149,12 @@ object RemoteConfigReader {
         val default = QualityConfig.MAX_WIDGET_FPS
         if (value == null) return default
         return value.int()?.takeIf { it in 1..default } ?: default.also { ignored += "widgetFps" }
+    }
+
+    private fun quotaPerDevice(value: JsonElement?, ignored: MutableList<String>): Int {
+        val default = DailyQuotaLedger.DEFAULT_DAILY_LIMIT
+        if (value == null) return default
+        return value.int()?.takeIf { it in QUOTA_PER_DEVICE } ?: default.also { ignored += "quotaPerDevice" }
     }
 
     /** 数として1つずつ比べる（`1.10` は `1.9` より新しい）。足りない桁は 0。`-beta` などの付け足しは見ない。形が違えば null。 */

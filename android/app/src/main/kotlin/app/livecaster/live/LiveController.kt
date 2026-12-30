@@ -7,6 +7,7 @@ import androidx.datastore.core.DataStore
 import app.livecaster.BuildConfig
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.chat.ChatHub
 import app.livecaster.core.chat.QuotaPacer
 import app.livecaster.core.chat.SpamSuspect
 import app.livecaster.core.control.ControlInput
@@ -137,6 +138,7 @@ class LiveController(
     private val keys: StreamKeyStore,
     private val openSessions: OpenSessionStore,
     private val recaps: RecapStore,
+    private val broadcasts: MadeBroadcasts,
     private val fetchedRemote: StateFlow<RemoteConfig>,
     private val foreground: ForegroundHost,
     private val recordingDirectory: File,
@@ -172,6 +174,9 @@ class LiveController(
     private var startJob: Job? = null
     private var session: Session? = null
     private var preparedFor: EngineConfig? = null
+
+    /** この開始で作った枠。始まるまでにやめたら消す。 */
+    private var madeBroadcastId: String? = null
     private var ignoreSuggestion = false
     private var usageApplied = false
     private var previewWanted = false
@@ -559,6 +564,8 @@ class LiveController(
             title = live.title,
         )
         openSessions.write(open)
+        madeBroadcastId?.let { broadcasts.used(it) }
+        madeBroadcastId = null
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
         remote.value.decision.ignored.takeIf { it.isNotEmpty() }?.let { live.mark(MarkKind.ERROR, "remote: ${it.joinToString()}") }
@@ -606,12 +613,17 @@ class LiveController(
         val broadcast = when (request) {
             is StartRequest.NewBroadcast -> {
                 val new = NewBroadcast(request.title, request.privacy, request.madeForKids, description = request.setup.description)
-                api.createBroadcast(new).also { made ->
+                broadcasts.create(new).also { made ->
+                    madeBroadcastId = made.id
                     val problems = parts.studio?.let { BroadcastSetups(it).beforeStart(made.id, request.setup) }.orEmpty()
                     current.update { it.copy(setupProblems = problems) }
                 }
             }
-            is StartRequest.Continue -> api.broadcast(request.broadcastId).let { if (it.autoStop) keepOpen(api, it) else it }
+            is StartRequest.Continue -> {
+                // 前に消せなかった空の枠を、一覧から選んで始めることもある。
+                broadcasts.used(request.broadcastId)
+                api.broadcast(request.broadcastId).let { if (it.autoStop) keepOpen(api, it) else it }
+            }
         }
         if (broadcast.status == BroadcastStatus.COMPLETE || broadcast.status == BroadcastStatus.REVOKED) {
             throw LiveApiException(LiveApiError.INVALID_TRANSITION, "complete")
@@ -664,13 +676,14 @@ class LiveController(
         spam.clear()
         // 公開の配信を読んでいるだけのときは、消すことも止めることもできないので、選び出さない。
         if (broadcast != null) live.jobs.launch { chat.batches("spam").collect(spam::accept) }
+        live.jobs.launch { chat.hidden.collect { people -> spam.hide(people.mapTo(HashSet()) { it.channelId }) } }
         live.jobs.launch { chat.batches("insights").collect { live.insights.accept(it.events, parts.clock.epochMs()) } }
         live.jobs.launch {
             current.map { it.publicLive }.distinctUntilChangedBy { it?.videoId }.collectLatest { if (it != null) watchPublic(live, it) }
         }
         // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
         val since = live.log.header.startedAtEpochMs - CLOCK_SLACK_MS
-        live.jobs.launch { chat.batches("alert").collect { batch -> alerts.offer(batch.events.filter { it.publishedAtMs >= since }) } }
+        live.jobs.launch { chat.batches("alert").collect { batch -> alerts.offer(batch.events.filter { it.publishedAtMs >= since && !it.isHidden(chat) }) } }
         live.jobs.launch {
             combine(current.distinctUntilChangedBy { it.chatId }, remote) { now, config ->
                 now.chatId.takeIf { config.isOn(Feature.CHAT) && (now.publicLive == null || config.isOn(Feature.PUBLIC_CHAT)) }
@@ -685,6 +698,9 @@ class LiveController(
         }
     }
 
+    /** 隠している人の投げ銭は、映像に出さない。 */
+    private fun ChatEvent.isHidden(chat: ChatHub): Boolean = authorOrNull?.let { who -> chat.hidden.value.any { it.channelId == who.channelId } } == true
+
     private suspend fun abandonStart() {
         val live = session
         session = null
@@ -697,6 +713,9 @@ class LiveController(
             live.log.finish()
             parts.sessionLogs.delete(live.id)
         }
+        // 映像を止めてから消す。届いていると、消しているあいだに始まる。
+        madeBroadcastId?.let(broadcasts::discard)
+        madeBroadcastId = null
         foreground.leave()
         clearStage()
         current.update { it.copy(publish = PublishState.Idle, broadcast = null, startedAtMs = null, setupProblems = emptySet()) }
@@ -802,6 +821,7 @@ class LiveController(
     /** YouTube から受け取ったものを、終わった回の全部から消す。ログアウトして、許可を取り消したとき。 */
     suspend fun forgetYouTube() {
         recaps.forgetYouTube()
+        broadcasts.forgetYouTube()
         val live = session
         if (live == null) openSessions.read()?.let { openSessions.write(it.copy(title = "", insights = null)) }
         parts.sessionLogs.forgetYouTube(live?.log?.header?.startedAtEpochMs ?: Long.MAX_VALUE)

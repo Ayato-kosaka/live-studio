@@ -33,13 +33,14 @@ struct StandTests {
         let first = try await stand.state()
         configuration.stand = AppConfiguration.Stand(youtube: first.youtube, accessToken: Secret(first.accessToken))
         let model = await AppModel(AppServices.assemble(
-            configuration, app: AppInfo(version: "1.0.0", build: 1, deviceModel: "iPhone12,3", osVersion: "iOS 18.0"), osMajor: 18, directory: place,
+            configuration, app: AppInfo(version: "1.0.0", build: 1, deviceModel: "iPhone12,3", osVersion: "iOS 18.0"), legal: ModelApp.legal, osMajor: 18, directory: place,
             platform: AppPlatform(
                 transport: URLSessionTransport(), device: FakeDevice(), host: FakeHost(), vault: MemoryVault(), makeEngine: { _, _ in engine },
                 makePublisher: { RtmpStreamPublisher(clock: $0, channels: PosixChannel.Factory()) }, consent: { _, _ in nil }
             )
         ))
 
+        model.consent()
         #expect(!model.canStart, "題と、子ども向けかどうかを決めるまでは始められない")
         model.change { [title] in ($0.title, $0.madeForKids) = (title, false) }
         try await until("ログインが届かない") { model.canStart }

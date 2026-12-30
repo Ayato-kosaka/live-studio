@@ -121,4 +121,16 @@ interface ChatHub {
 
     /** 追放した直後に、その人のコメントを手元から消す。いままでに投稿した分は、後から届いても画面に出さない。 */
     fun removeAuthorLocally(channelId: String)
+
+    /**
+     * このアプリの中だけで隠している人。新しい順。別の配信に替えるまで、メモリにだけ持つ。
+     * [batches] には隠した人の分も渡す（数と投げ銭の記録のため）。画面や映像に出す受け手は、自分で除く。
+     */
+    val hidden: StateFlow<List<ChatAuthor>>
+
+    /** その人の、これまでとこれからのコメントを画面に出さない。YouTube には知らせないので、割り当ても使わない。 */
+    fun hideAuthor(author: ChatAuthor)
+
+    /** これから届く分から、また出す。 */
+    fun showAuthor(channelId: String)
 }

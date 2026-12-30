@@ -20,11 +20,13 @@ final class ModelApp {
     let directory: URL
     let model: AppModel
 
-    init(signIn: Bool = false, publicChat: Bool = false, companion: Bool = false, directory: URL? = nil) async {
+    init(signIn: Bool = false, publicChat: Bool = false, companion: Bool = false, consented: Bool = true, directory: URL? = nil) async {
         let place = directory ?? FileManager.default.temporaryDirectory.appendingPathComponent("liveapp-\(UUID().uuidString)")
         self.directory = place
         parts = FakeParts(clock: SystemLiveClock(), signIn: signIn, capabilities: FakeEngine.able)
         let settings = SettingsStore(directory: place)
+        // 同意そのものの試験でなければ、同意は済んでいる。
+        if consented { _ = await settings.save { $0.consentVersion = .max } }
         let scenes = SceneRepository(store: FakeSceneStore())
         let keys = StreamKeyStore(vault: vault)
         let files = LiveFiles(place)
@@ -36,18 +38,23 @@ final class ModelApp {
         let history = HistoryStore(directory: place, recordings: files.recordings, app: app, clock: parts.clock)
         let controller = LiveController(
             parts: parts, device: device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            history: history, remote: remote.config, host: host, app: app, recordingDirectory: files.recordings
+            history: history, broadcasts: MadeBroadcasts(directory: place, parts: parts), remote: remote.config, host: host, app: app,
+            recordingDirectory: files.recordings
         )
         await controller.start()
         model = AppModel(AppServices(
             parts: parts, controller: controller, device: device, settings: settings, scenes: scenes, keys: keys, assets: assets,
             history: history, remote: remote, feedback: FeedbackSender(url: "", transport: URLSessionTransport(clock: parts.clock)), app: app,
-            storage: LocalStorage(files: files, history: history, studio: studio, vault: vault), signIn: signIn ? login : nil, publicLives: publicChat ? finder : nil,
+            legal: ModelApp.legal, storage: LocalStorage(files: files, history: history, studio: studio, vault: vault), signIn: signIn ? login : nil, publicLives: publicChat ? finder : nil,
             companion: !companion ? nil : CompanionNetwork(
                 listener: { FreePortListener() }, channels: PosixChannel.Factory(), ciphers: TestCiphers(), address: { "127.0.0.1" }
             )
         ))
     }
+
+    /// アプリに入るのと同じもの。
+    nonisolated static let legal = try! Legal(contentsOf: repository.appendingPathComponent("legal/legal.json"))
+    nonisolated static var repository: URL { (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() } }
 
     /// 裏の仕事が届くまで待つ。5秒で諦める。
     func until(_ what: Comment, _ condition: () -> Bool, at location: SourceLocation = #_sourceLocation) async {

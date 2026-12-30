@@ -78,6 +78,8 @@ public enum PublishState: Equatable, Sendable {
     case idle
     /// 最初の接続の途中。
     case connecting
+    /// 鍵と回線を確かめ終え、最初の絵を出す時刻まで溜めている（F-30）。遅らせるときだけ、最初に1回通る。
+    case delayed
     /// 送れている。`reconnects` は、この配信でつなぎ直した回数。
     case live(sinceMs: Int64, reconnects: Int)
     /// 切れて（または最初の接続に失敗して）、つなぎ直している。`nextAttemptAtMs` が nil なら、いま試している。
@@ -137,7 +139,8 @@ public protocol StreamPublisher: EncodedFrameSink {
     func close()
 
     /// 送る側で遅らせる長さ（F-30）。0〜60,000。次の `start` から効く。
-    /// 遅らせているあいだは、最初の絵を出す時刻の少し前までつながず、`.connecting` のまま待つ。
+    /// 遅らせるときは、始めに1回だけつないで閉じ、鍵と回線を確かめてから `.delayed` になる。断られたら `.failed`。
+    /// 送るための接続は、最初の絵を出す時刻の少し前に張る。
     func setDelay(ms: Int64)
 
     /// 溜めた分を送り切るまで待つ。`LiveEngine.stop()` の後、`stop()` の前に呼ぶ。すぐ終えるなら呼ばない。

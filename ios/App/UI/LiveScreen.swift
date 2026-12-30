@@ -148,7 +148,7 @@ private struct LiveHeader: View {
                         Text(countText(viewers))
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("見ている人 \(countText(viewers))人")
+                    .accessibilityLabel("YouTube で見ている人 \(countText(viewers))人")
                 }
                 if let likes = status.likes {
                     Pill {
@@ -156,7 +156,7 @@ private struct LiveHeader: View {
                         Text(countText(likes))
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("高評価 \(countText(likes))")
+                    .accessibilityLabel("YouTube の高評価 \(countText(likes))")
                 }
                 if status.startedAtMs != nil {
                     Button { panel = .status } label: {

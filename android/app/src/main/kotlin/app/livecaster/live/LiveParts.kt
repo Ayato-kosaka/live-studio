@@ -41,6 +41,9 @@ interface LiveParts {
     /** コメントの取得には認可か API キーが要るので、[liveApi] も [publicChat] も無ければ null。 */
     val chat: ChatHub?
 
+    /** この端末が1日に使ってよい、YouTube API の割り当て。遠隔の設定で配る。 */
+    fun limitQuota(units: Int) = Unit
+
     /** 前に呼んでから、コメントが届いてから渡すまでに遅れた最大。測れなければ null。 */
     fun takeChatLagMs(): Long?
 

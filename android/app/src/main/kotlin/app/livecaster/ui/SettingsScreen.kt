@@ -114,7 +114,9 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
             SettingRow("お知らせ", icon = AppIcons.Campaign, badge = model.hasNews(settings, remote), onClick = { model.open(Screen.Notices) })
             SettingRow("要望を送る", icon = AppIcons.Feedback, onClick = { model.open(Screen.SendFeedback) })
             SettingRow("使っている部品", icon = AppIcons.Info, onClick = { model.open(Screen.Licenses) })
+            LegalRows(model)
             SettingRow("版", value = BuildConfig.VERSION_NAME)
+            if (model.canSignIn || model.canReadPublicChat) DevelopedWithYouTube(model)
         }
     }
 

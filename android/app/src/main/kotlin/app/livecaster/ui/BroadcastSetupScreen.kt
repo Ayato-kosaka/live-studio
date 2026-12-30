@@ -241,7 +241,7 @@ fun PlannedScreen(model: AppViewModel) {
     cancelling?.let { broadcast ->
         ConfirmDialog(
             "予約を取り消しますか",
-            body = "「${broadcast.title}」の視聴 URL は使えなくなります。",
+            body = "${actingText(model)}「${broadcast.title}」の視聴 URL は使えなくなります。",
             confirm = "取り消す",
             onConfirm = { model.studio.cancel(broadcast) },
             onDismiss = { cancelling = null },
@@ -279,6 +279,7 @@ private fun PlanPanel(model: AppViewModel, settings: AppSettings, draft: PlanDra
         Text("子ども向けの内容ですか", style = MaterialTheme.typography.bodyMedium)
         Choice(listOf(false, true), kids, { choice -> model.change { it.copy(madeForKids = choice) } }) { if (it) "子ども向け" else "子ども向けではない" }
         SecondaryButton("説明・サムネイルなど", icon = AppIcons.Tune, modifier = Modifier.fillMaxWidth(), onClick = { model.open(Screen.BroadcastSetup) })
+        ActingChannel(model)
         PrimaryButton(
             if (sending) "予約しています" else "予約する",
             enabled = !sending && draft.title.isNotBlank() && kids != null && future,

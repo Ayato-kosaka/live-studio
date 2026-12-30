@@ -8,6 +8,7 @@ on:
   pull_request:
     paths: &android_paths
       - "android/**"
+      - "legal/**"
       - "tools/**"
       - "testdata/**"
       - ".github/workflows/android.yml"

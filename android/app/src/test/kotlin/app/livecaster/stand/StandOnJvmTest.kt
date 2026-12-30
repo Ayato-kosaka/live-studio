@@ -79,7 +79,7 @@ class StandOnJvmTest {
         val graph = graph(client, Clip.make(folder.root, VideoCodec.H264, "360x640", seconds = 4, kbps = 800))
         graph.start()
         rule.showApp(rule.runOnUiThread<AppViewModel> { AppViewModel(graph) })
-        StandFlow(rule, graph, client).run("360x640")
+        StandFlow(rule, graph, client).run("360x640", firstRun = true)
     }
 
     private fun graph(client: StandClient, clip: Clip): AppGraph {

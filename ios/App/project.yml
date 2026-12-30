@@ -33,7 +33,16 @@ targets:
   LiveCaster:
     type: application
     platform: iOS
-    sources: [App, Platform, Shared, UI, Resources]
+    sources:
+      - App
+      - Platform
+      - Shared
+      - UI
+      - Resources
+      # プライバシーポリシーと利用規約の本文。Android と同じもの。
+      - path: ../../legal
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID)

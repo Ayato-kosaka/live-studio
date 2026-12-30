@@ -119,6 +119,8 @@ final class FakeLiveApi: LiveApi {
         var nextError: LiveApiError.Kind?
         /// 枠を作る直前に起きること。
         var beforeCreate: @Sendable () throws -> Void = {}
+        /// 枠ができてから、返事が届くまでに起きること。
+        var whileCreating: @Sendable () async -> Void = {}
         var viewers: Int64?
     }
 
@@ -161,7 +163,9 @@ final class FakeLiveApi: LiveApi {
         try state.withLock { $0.beforeCreate }()
         try failIfAsked()
         let number = broadcasts.count + 1
-        return put(Broadcast(id: "broadcast-\(number)", title: request.title, privacy: request.privacy, status: .ready, liveChatId: "chat-\(number)"))
+        let made = put(Broadcast(id: "broadcast-\(number)", title: request.title, privacy: request.privacy, status: .ready, liveChatId: "chat-\(number)"))
+        await state.withLock { $0.whileCreating }()
+        return made
     }
 
     func updateBroadcast(id: String, title: String?, privacy: Privacy?) async throws -> Broadcast {
@@ -276,6 +280,16 @@ final class FakeChatHub: ChatHub {
         if pinned.value?.id == eventId { unpin() }
     }
 
+    private let hiddenSource = StateSource<[ChatAuthor]>([])
+    var hidden: StateValue<[ChatAuthor]> { hiddenSource.state }
+
+    func hideAuthor(_ author: ChatAuthor) {
+        hiddenSource.send([author] + hidden.value.filter { $0.channelId != author.channelId })
+        removeAuthorLocally(channelId: author.channelId)
+    }
+
+    func showAuthor(channelId: String) { hiddenSource.send(hidden.value.filter { $0.channelId != channelId }) }
+
     func removeAuthorLocally(channelId: String) {
         displaySource.send(ChatDisplay(events: display.value.events.filter { $0.author?.channelId != channelId }))
         if pinned.value?.author?.channelId == channelId { unpin() }
@@ -370,7 +384,15 @@ final class FakeStudio: StudioApi {
     func applyDetails(broadcastId: String, description: String, categoryId: String?) async throws { try note("details") }
     func applyPlayback(broadcastId: String, latency: Latency, dvr: Bool) async throws { try note("playback") }
     func setThumbnail(broadcastId: String, image: ThumbnailImage) async throws { try note("thumbnail") }
-    func deleteBroadcast(id: String) async throws { try note("delete \(id)") }
+    private let live: FakeLiveApi
+
+    init(_ live: FakeLiveApi) { self.live = live }
+
+    func deleteBroadcast(id: String) async throws {
+        try state.withLock { if $0.refused.contains("delete") { throw LiveApiError(.transient) } }
+        try note("delete \(id)")
+        live.state.withLock { _ = $0.broadcasts.removeValue(forKey: id) }
+    }
     func ads(broadcastId: String) async throws -> AdStatus? { state.withLock { $0.ads } }
     func insertAd(broadcastId: String) async throws { try note("ad") }
     func setAdSchedule(broadcastId: String, schedule: AdSchedule) async throws -> AdStatus {
@@ -421,10 +443,12 @@ final class FakeParts: LiveParts {
         self.clock = clock
         fakeEngine = FakeEngine(clock: clock, capabilities: capabilities)
         fakeApi = signIn ? FakeLiveApi() : nil
-        fakeStudio = signIn ? FakeStudio() : nil
+        fakeStudio = fakeApi.map(FakeStudio.init)
         fakeChat = signIn ? FakeChatHub() : nil
     }
 
+    let quotaLimit = Mutex(0)
+    func limitQuota(_ units: Int) { quotaLimit.withLock { $0 = units } }
     func takeChatLagMs() -> Int64? { nil }
     func personalizer(_ decision: RemoteDecision) -> any Personalizer { personalizer }
 
@@ -491,7 +515,8 @@ final class TestApp {
         remote = StateSource(remoteJson.flatMap { RemoteConfig.parse($0, context: context) } ?? RemoteConfig())
         controller = LiveController(
             parts: parts, device: device, settings: settings, scenes: scenes, keys: keys, assets: assets,
-            history: history, remote: remote.state, host: host, app: app, recordingDirectory: files.recordings, executor: time
+            history: history, broadcasts: MadeBroadcasts(directory: self.directory, lane: lane, parts: parts, executor: time),
+            remote: remote.state, host: host, app: app, recordingDirectory: files.recordings, executor: time
         )
         tell { await $0.start() }
     }

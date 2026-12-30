@@ -70,6 +70,7 @@ class DefaultLiveParts(
     override val studio: StudioApi?
     override val publicChat: KeyedPublicChat?
     private val chatHub: DefaultChatHub?
+    private val quota = DailyQuotaLedger(clock, FileQuotaStore(File(directory, "quota.json")))
     override val chat: ChatHub? get() = chatHub
 
     init {
@@ -82,7 +83,6 @@ class DefaultLiveParts(
             chatHub = null
         } else {
             val transport = OkHttpTransport()
-            val quota = DailyQuotaLedger(clock, FileQuotaStore(File(directory, "quota.json")))
             liveApi = auth?.let { YouTubeLiveApi(transport, it, quota, clock, youtubeOrigin) }
             studio = auth?.let { YouTubeStudioApi(transport, it, quota, youtubeOrigin) }
             val public = key?.let { KeyedPublicChat(PublicLiveLookup(transport, it, quota, youtubeOrigin)) }
@@ -99,6 +99,10 @@ class DefaultLiveParts(
                 poll = source(ChatSource.Kind.POLL),
             )
         }
+    }
+
+    override fun limitQuota(units: Int) {
+        quota.dailyLimit = units
     }
 
     override fun takeChatLagMs(): Long? = chatHub?.takeMaxDeliveryLagMs()

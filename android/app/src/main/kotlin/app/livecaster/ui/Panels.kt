@@ -373,6 +373,7 @@ fun BroadcastPanel(model: AppViewModel, status: LiveStatus, onClose: () -> Unit)
             modifier = Modifier.fillMaxWidth(),
         )
         Choice(Privacy.entries, privacy, { privacy = it }, label = ::privacyText)
+        ActingChannel(model)
         PrimaryButton(
             "変える",
             enabled = title.isNotBlank() && (title != broadcast.title || privacy != broadcast.privacy),

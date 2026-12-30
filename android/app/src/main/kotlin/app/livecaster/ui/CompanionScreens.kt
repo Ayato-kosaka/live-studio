@@ -204,7 +204,7 @@ private fun RemoteControls(status: CompanionStatus, enabled: Boolean, send: (Com
         }
         Text(
             listOfNotNull(
-                status.viewers?.let { "見ている人 ${countText(it)}人" },
+                status.viewers?.let { "YouTube で見ている人 ${countText(it)}人" },
                 if (status.live) speedText(status.sentKbps) else null,
                 status.batteryPercent?.let { "電池 $it%" },
                 if (status.thermalLevel >= ThermalLevel.HOT) "本体が熱い" else null,

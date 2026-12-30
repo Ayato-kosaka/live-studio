@@ -133,7 +133,7 @@ struct PrepareScreen: View {
         case .account where model.auth == .signedOut: return ("配信先がまだありません", "YouTube にログインします")
         case .account where model.auth != .signedIn: return ("ログインが切れています", "もう一度ログインしてください")
         case .account where settings.title.allSatisfy(\.isWhitespace): return ("題がまだありません", privacyText(settings.privacy))
-        case .account: return (settings.title, privacyText(settings.privacy))
+        case .account: return (settings.title, [model.account.channel?.title, privacyText(settings.privacy)].compactMap(\.self).joined(separator: "・"))
         }
     }
 }

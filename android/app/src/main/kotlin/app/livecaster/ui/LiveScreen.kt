@@ -235,13 +235,13 @@ private fun LiveHeader(model: AppViewModel, status: LiveStatus, device: DeviceSt
                 }
             }
             status.viewers?.let {
-                Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "見ている人 ${countText(it)}人" }) {
+                Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "YouTube で見ている人 ${countText(it)}人" }) {
                     Icon(AppIcons.Group, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text(countText(it), style = MaterialTheme.typography.labelLarge.tabular)
                 }
             }
             status.likes?.let {
-                Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "高評価 ${countText(it)}" }) {
+                Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "YouTube の高評価 ${countText(it)}" }) {
                     Icon(StudioIcons.ThumbUp, contentDescription = null, modifier = Modifier.size(14.dp))
                     Text(countText(it), style = MaterialTheme.typography.labelLarge.tabular)
                 }
@@ -492,6 +492,7 @@ private fun EndPanel(model: AppViewModel, status: LiveStatus, onClose: () -> Uni
         status.startedAtMs?.let {
             Text("ここまで ${durationText(now - it)}", style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted)
         }
+        status.broadcast?.let { ActingChannel(model, broadcastTitle = it.title) }
         val rest = status.delay?.remainingMs?.takeIf { it > 0 }
         if (rest != null) {
             Text("まだ配信に出ていない分が、${secondsText(rest)}あります。", style = MaterialTheme.typography.bodyLarge)

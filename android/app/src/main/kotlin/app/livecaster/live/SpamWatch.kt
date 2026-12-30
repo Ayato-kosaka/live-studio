@@ -20,6 +20,14 @@ class SpamWatch {
     /** 新しい順。 */
     val suspects: StateFlow<List<SpamSuspect>> = list.asStateFlow()
 
+    private var hidden: Set<String> = emptySet()
+
+    /** 隠している人（F-10）の分は挙げない。 */
+    fun hide(channelIds: Set<String>) = synchronized(this) {
+        hidden = channelIds
+        if (channelIds.isNotEmpty()) list.update { all -> all.filterNot { it.event.author.channelId in channelIds } }
+    }
+
     /** 届いた順に、1つの受け手から渡す。 */
     fun accept(batch: ChatBatch) = synchronized(this) {
         val found = batch.events.mapNotNull { if (it is ChatEvent.Text) detector.check(it) else null }
@@ -27,7 +35,7 @@ class SpamWatch {
         val banned = batch.events.mapNotNullTo(HashSet()) { (it as? ChatEvent.UserBanned)?.bannedChannelId }
         if (found.isEmpty() && gone.isEmpty() && banned.isEmpty()) return@synchronized
         list.update { before ->
-            (found.asReversed() + before).filterNot { it.event.id in gone || it.event.author.channelId in banned }.take(MAX)
+            (found.asReversed() + before).filterNot { it.event.id in gone || it.event.author.channelId in banned || it.event.author.channelId in hidden }.take(MAX)
         }
     }
 

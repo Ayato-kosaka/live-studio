@@ -43,7 +43,7 @@ final class Boot {
             )
         )
         let services = await AppServices.assemble(
-            configuration, app: Self.info(bundle), osMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+            configuration, app: Self.info(bundle), legal: Self.legal(bundle), osMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
             directory: directory, platform: platform
         )
         let (engine, controller) = (services.parts.engine, services.controller)
@@ -94,6 +94,14 @@ final class Boot {
         values.isExcludedFromBackup = true
         try? directory.setResourceValues(values)
         return directory
+    }
+
+    /// 同意の画面が無いまま動かさない。入れ忘れは、組み立ての間違い。
+    private static func legal(_ bundle: Bundle) -> Legal {
+        guard let file = bundle.url(forResource: "legal", withExtension: "json", subdirectory: "legal"), let legal = try? Legal(contentsOf: file) else {
+            fatalError("legal.json が入っていない")
+        }
+        return legal
     }
 
     private static func info(_ bundle: Bundle) -> AppInfo {

@@ -76,6 +76,9 @@ class DefaultChatHub(
     private val _pinned = MutableStateFlow<ChatEvent?>(null)
     override val pinned: StateFlow<ChatEvent?> = _pinned.asStateFlow()
 
+    private val _hidden = MutableStateFlow<List<ChatAuthor>>(emptyList())
+    override val hidden: StateFlow<List<ChatAuthor>> = _hidden.asStateFlow()
+
     /** 画面に出すものが変わった印。続けて変わっても1つにまとまる。 */
     private val dirty = Channel<Unit>(Channel.CONFLATED)
 
@@ -122,6 +125,7 @@ class DefaultChatHub(
             window.clear()
             counts = ChatHubState()
             _pinned.value = null
+            _hidden.value = emptyList()
             Session(liveChatId).also {
                 session = it
                 launchIn(it)
@@ -169,6 +173,19 @@ class DefaultChatHub(
         dirty.trySend(Unit)
     }
 
+    override fun hideAuthor(author: ChatAuthor) {
+        synchronized(lock) {
+            _hidden.value = listOf(author) + _hidden.value.filter { it.channelId != author.channelId }
+            window.removeIf { isHidden(it) }
+            if (_pinned.value?.let(::isHidden) == true) _pinned.value = null
+        }
+        dirty.trySend(Unit)
+    }
+
+    override fun showAuthor(channelId: String) {
+        synchronized(lock) { _hidden.value = _hidden.value.filter { it.channelId != channelId } }
+    }
+
     /** 止めた・別の配信に替えた後に届いた古い分を捨てる。 */
     private inline fun ifCurrent(from: Session, action: () -> Unit) {
         synchronized(lock) {
@@ -195,7 +212,7 @@ class DefaultChatHub(
                     // 追放中は投稿できないので、追放より後の投稿が届いたら、時間切れか解除で戻ってきた人。隠し続けない。
                     blockAuthor(event.bannedChannelId, event.publishedAtMs)
                 }
-                else -> if (event.id !in removedIds && !isBlocked(event)) visible += event
+                else -> if (event.id !in removedIds && !isBlocked(event) && !isHidden(event)) visible += event
             }
         }
         window.add(visible, page.pollingIntervalMs ?: 0)
@@ -210,6 +227,13 @@ class DefaultChatHub(
     private fun isBlocked(event: ChatEvent): Boolean {
         val until = event.authorOrNull()?.let { blockedUntilMs[it.channelId] } ?: return false
         return event.publishedAtMs <= until
+    }
+
+    private fun isHidden(event: ChatEvent): Boolean {
+        val hidden = _hidden.value
+        if (hidden.isEmpty()) return false
+        val id = event.authorOrNull()?.channelId ?: return false
+        return hidden.any { it.channelId == id }
     }
 
     private fun removeEvent(eventId: String) {

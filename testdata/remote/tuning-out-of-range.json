@@ -1,6 +1,6 @@
 {
   "name": "範囲の外の数は、その項目だけを捨てる",
-  "remote": {"version": 1, "thermal": {"warmBatteryC": 10, "hysteresisC": 2}, "widgetFps": 60},
+  "remote": {"version": 1, "thermal": {"warmBatteryC": 10, "hysteresisC": 2}, "widgetFps": 60, "quotaPerDevice": 100},
   "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
-  "expect": {"thermal": {"warmBatteryC": 39, "hysteresisC": 2}, "widgetFps": 15, "ignored": ["thermal.warmBatteryC", "widgetFps"]}
+  "expect": {"thermal": {"warmBatteryC": 39, "hysteresisC": 2}, "widgetFps": 15, "quotaPerDevice": 10000, "ignored": ["thermal.warmBatteryC", "widgetFps", "quotaPerDevice"]}
 }

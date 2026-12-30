@@ -1,6 +1,6 @@
 {
   "name": "数のところに字があっても落ちない",
-  "remote": {"version": 1, "revision": 5, "thermal": {"hotBatteryC": "41"}, "widgetFps": "10", "disable": "BGM"},
+  "remote": {"version": 1, "revision": 5, "thermal": {"hotBatteryC": "41"}, "widgetFps": "10", "quotaPerDevice": 20000.5, "disable": "BGM"},
   "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
-  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.75}, "widgetFps": 15, "revision": null, "ignored": ["disable", "thermal.hotBatteryC", "widgetFps"]}
+  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.75}, "widgetFps": 15, "quotaPerDevice": 10000, "revision": null, "ignored": ["disable", "thermal.hotBatteryC", "widgetFps", "quotaPerDevice"]}
 }

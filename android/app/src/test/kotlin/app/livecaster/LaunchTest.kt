@@ -43,6 +43,12 @@ class LaunchTest {
     private fun waitFor(text: String) =
         compose.waitUntil(20_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
+    /** 最初に開いたときの同意。 */
+    private fun agree() {
+        waitFor("同意して始める")
+        compose.onNodeWithText("同意して始める").performClick()
+    }
+
     private fun grant() = shadowOf(app).grantPermissions(
         Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS,
     )
@@ -50,6 +56,7 @@ class LaunchTest {
     @Test
     fun opensWithoutPermissions() {
         ActivityScenario.launch(MainActivity::class.java).use {
+            agree()
             waitFor("許可")
             it.moveToState(Lifecycle.State.CREATED)
             it.moveToState(Lifecycle.State.RESUMED)
@@ -62,6 +69,7 @@ class LaunchTest {
     fun opensWithPermissionsAndSurvivesABrokenCamera() {
         grant()
         ActivityScenario.launch(MainActivity::class.java).use {
+            agree()
             waitFor("配信先を決める")
             compose.onNodeWithText("配信先を決める").performClick()
             // ログインを入れた版は、ログインの側から開く。

@@ -27,14 +27,26 @@ extension LiveController {
         if done == nil { update { $0.setupProblems.append(part) } }
     }
 
-    /// 予約を作る（F-31）。YouTube に反映できなかった設定を返す。
+    /// 前に使わず、消せなかった枠を消す。チャンネルを読めたときに呼ぶ。
+    public func sweepUnusedBroadcasts() async { await broadcasts.sweep() }
+
+    /// 予約を作る（F-31）。YouTube に反映できなかった設定を返す。途中で取り消されたら、作った枠を残さない。
     public func reserve(title: String, privacy: Privacy, madeForKids: Bool, atEpochMs: Int64) async throws -> (Broadcast, [SetupPart]) {
-        guard let api = parts.liveApi else { throw LiveApiError(.unauthorized) }
         let setup = settings.value.setup
-        let broadcast = try await api.createBroadcast(NewBroadcast(
+        let broadcast = try await broadcasts.create(NewBroadcast(
             title: title, privacy: privacy, madeForKids: madeForKids, description: setup.description, scheduledStartMs: atEpochMs
         ))
-        guard let studio = parts.studio else { return (broadcast, []) }
+        let problems = await setUp(broadcast, setup)
+        if Task.isCancelled {
+            broadcasts.discard(broadcast.id)
+            throw CancellationError()
+        }
+        await broadcasts.used(broadcast.id)
+        return (broadcast, problems)
+    }
+
+    private func setUp(_ broadcast: Broadcast, _ setup: BroadcastSetup) async -> [SetupPart] {
+        guard let studio = parts.studio else { return [] }
         var problems: [SetupPart] = []
         if setup.changesPlayback,
            (try? await studio.applyPlayback(broadcastId: broadcast.id, latency: setup.latency, dvr: setup.dvr)) == nil {
@@ -48,7 +60,7 @@ extension LiveController {
            (try? await studio.setThumbnail(broadcastId: broadcast.id, image: try thumbnail(assets.resolve(assetId)))) == nil {
             problems.append(.thumbnail)
         }
-        return (broadcast, problems)
+        return problems
     }
 
     /// 広告を使える配信かを、始まってから1回だけ見る。

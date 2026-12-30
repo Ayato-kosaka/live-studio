@@ -130,7 +130,7 @@ struct ReservationsScreen: View {
         .alert("予約を取り消しますか", isPresented: Binding(get: { cancelling != nil }, set: { if !$0 { cancelling = nil } }), presenting: cancelling) { broadcast in
             Button("取り消す", role: .destructive) { model.cancelReservation(broadcast) }
             Button("やめる", role: .cancel) {}
-        } message: { Text("「\($0.title)」の視聴 URL は使えなくなります。") }
+        } message: { Text("\(model.actingText(on: $0.title))。視聴 URL は使えなくなります。") }
     }
 
     private func row(_ broadcast: Broadcast) -> some View {
@@ -174,6 +174,7 @@ private struct ReservePanel: View {
                 onClose()
                 model.open(.setup)
             }
+            ActingChannel()
             PrimaryButton(title: sending ? "予約しています" : "予約する") {
                 sending = true
                 Task {

@@ -42,8 +42,9 @@ class StandFlow(
     /** 待つ長さを何倍にするか。KVM の無い機械のエミュレーターで使う。 */
     private val pace: Int = 1,
 ) {
-    /** [size] は、受けた映像にあるはずの大きさ（例 `480x848`）。 */
-    fun run(size: String) {
+    /** [size] は、受けた映像にあるはずの大きさ（例 `480x848`）。[firstRun] は、まだ規約に同意していないとき。 */
+    fun run(size: String, firstRun: Boolean = false) {
+        if (firstRun) press("同意して始める")
         startWithANewBroadcast()
         readAndPinAComment()
         loseAndRecoverTheLine()

@@ -88,6 +88,8 @@ public struct AppServices: Sendable {
     public var remote: RemoteConfigRepository
     public var feedback: FeedbackSender
     public var app: AppInfo
+    /// プライバシーポリシーと利用規約。
+    public var legal: Legal
     public var storage: LocalStorage
     public var signIn: (any SignIn)?
     public var publicLives: (any PublicLiveFinder)?
@@ -97,7 +99,7 @@ public struct AppServices: Sendable {
     public init(
         parts: any LiveParts, controller: LiveController, device: any DeviceMonitor, settings: SettingsStore, scenes: SceneRepository,
         keys: StreamKeyStore, assets: AssetLibrary, history: HistoryStore, remote: RemoteConfigRepository, feedback: FeedbackSender,
-        app: AppInfo, storage: LocalStorage, signIn: (any SignIn)? = nil, publicLives: (any PublicLiveFinder)? = nil,
+        app: AppInfo, legal: Legal, storage: LocalStorage, signIn: (any SignIn)? = nil, publicLives: (any PublicLiveFinder)? = nil,
         companion: CompanionNetwork? = nil
     ) {
         self.parts = parts
@@ -111,6 +113,7 @@ public struct AppServices: Sendable {
         self.remote = remote
         self.feedback = feedback
         self.app = app
+        self.legal = legal
         self.storage = storage
         self.signIn = signIn
         self.publicLives = publicLives

@@ -26,6 +26,10 @@
 
 上の部品が連れてくるもの（AndroidX の各部品、JetBrains Annotations、JSpecify、Guava とその ListenableFuture）も Apache-2.0。塗り分けの地図・メイクの色・フィルター・飾りの絵は自作。
 
+## 商標
+
+設定の画面の「developed with YouTube」のロゴは Google LLC の商標。使っている部品ではなく、YouTube API の[ブランドの決まり](https://developers.google.com/youtube/terms/branding-guidelines)に従って、公式の素材を変えずに使っている。このリポジトリのライセンスは、このロゴには及ばない。
+
 ## ビルドと試験だけに使い、アプリに入らないもの
 
 | 部品 | 版 | ライセンス |

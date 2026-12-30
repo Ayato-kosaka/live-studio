@@ -10,7 +10,8 @@ import Foundation
 ///     {"feature": "DUAL_CAMERA", "platforms": ["IOS"], "deviceModels": ["iPhone12,3"], "maxAppVersion": "1.4.2"}
 ///   ],
 ///   "thermal": {"warmBatteryC": 38, "hotBatteryC": 41, "criticalBatteryC": 44},
-///   "widgetFps": 10
+///   "widgetFps": 10,
+///   "quotaPerDevice": 20000
 /// }
 /// ```
 ///
@@ -27,6 +28,8 @@ public enum RemoteConfigReader {
     private static let hysteresisC = 0.5...5.0
     private static let hysteresisHeadroom = 0.02...0.3
     private static let maxRevisionUnits = 64
+    /// 下は、2時間の配信1本に足りる量。小さすぎる数の書き間違いで、全員のコメントを止めない。
+    private static let quotaPerDevice = 5_000...100_000
 
     public static func read(_ json: String?, context: RemoteContext) -> RemoteDecision {
         guard let root = json.flatMap({ JSONValue.parse(Data($0.utf8)) }), root.object != nil else { return RemoteDecision() }
@@ -39,6 +42,7 @@ public enum RemoteConfigReader {
             disabled: disabled(root.object?["disable"], context, &ignored),
             thermal: thermal(root.object?["thermal"], &ignored),
             widgetFps: widgetFps(root.object?["widgetFps"], &ignored),
+            quotaPerDevice: quotaPerDevice(root.object?["quotaPerDevice"], &ignored),
             ignored: ignored
         )
     }
@@ -126,6 +130,14 @@ public enum RemoteConfigReader {
         guard let value else { return fallback }
         if let fps = value.int, (1...fallback).contains(fps) { return fps }
         ignored.append("widgetFps")
+        return fallback
+    }
+
+    private static func quotaPerDevice(_ value: JSONValue?, _ ignored: inout [String]) -> Int {
+        let fallback = DailyQuotaLedger.defaultDailyLimit
+        guard let value else { return fallback }
+        if let units = value.int, quotaPerDevice.contains(units) { return units }
+        ignored.append("quotaPerDevice")
         return fallback
     }
 

@@ -53,6 +53,8 @@ extension BroadcastSetup {
 
 /// 利用者が選んだこと。配信キーはここに入れない（`StreamKeyStore`）。
 public struct AppSettings: Codable, Equatable, Sendable {
+    /// 同意した、プライバシーポリシーと利用規約の版。0 なら、まだ。
+    public var consentVersion = 0
     /// 選ぶまでは nil。
     public var destination: Destination?
     public var title = ""
@@ -97,6 +99,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        consentVersion = try c.value(.consentVersion, or: 0)
         destination = try c.decodeIfPresent(Destination.self, forKey: .destination)
         title = try c.value(.title, or: "")
         privacy = try c.value(.privacy, or: .unlisted)

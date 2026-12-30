@@ -136,6 +136,32 @@ struct ChatHubTests {
         #expect(rig.delivered.count == 5, "記録には全部渡す")
     }
 
+    @Test func このアプリの中だけで隠した人は_固定からも消えて出てこず_記録には渡し_戻すと続きから見える() throws {
+        let x = try #require(text("0", by: "x").author)
+        let rig = HubRig(stream: [
+            .pages([page(text("1", by: "x"), text("2", by: "y"))], holdMs: 10_000),
+            .pages([page(text("3", by: "x"), superChat("4", by: "x"), text("5", by: "y"))], holdMs: 10_000),
+            .pages([page(text("6", by: "x"))], holdMs: 10_000),
+        ])
+        rig.hub.start(liveChatId: "chat")
+        rig.time.advance(ms: 1_000)
+        #expect(rig.hub.pin(eventId: "1"))
+        rig.hub.hideAuthor(x)
+        rig.hub.hideAuthor(x)
+        #expect(rig.hub.hidden.value == [x])
+        #expect(rig.hub.pinned.value == nil)
+        #expect(!rig.hub.pin(eventId: "1"))
+        rig.time.advance(ms: 10_000)
+        #expect(rig.hub.display.value.events.map(\.id) == ["2", "5"])
+        rig.hub.showAuthor(channelId: x.channelId)
+        rig.time.advance(ms: 10_000)
+        #expect(rig.hub.display.value.events.map(\.id) == ["2", "5", "6"])
+        #expect(rig.delivered.count == 6)
+        rig.hub.hideAuthor(x)
+        rig.hub.start(liveChatId: "別の配信")
+        #expect(rig.hub.hidden.value.isEmpty)
+    }
+
     @Test func 追放より前の投稿は隠し_時間切れや解除の後の投稿は見せる() {
         let banned = ChatEvent.userBanned(.init(id: "b", publishedAtMs: startEpochMs + 100, bannedChannelId: "UC-x", durationSec: 60))
         let rig = HubRig(stream: [

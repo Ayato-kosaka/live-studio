@@ -9,9 +9,18 @@ final class SpamWatch: Sendable {
 
     private let detector = Mutex(SpamDetector())
     private let list = StateSource<[SpamSuspect]>([])
+    private let hidden = Mutex<Set<String>>([])
 
     /// 新しい順。
     var suspects: StateValue<[SpamSuspect]> { list.state }
+
+    /// 隠している人（F-10）の分は挙げない。
+    func hide(_ channelIds: Set<String>) {
+        detector.withLock { _ in
+            hidden.withLock { $0 = channelIds }
+            if !channelIds.isEmpty { list.send(list.value.filter { !channelIds.contains($0.event.author.channelId) }) }
+        }
+    }
 
     /// 届いた順に、1つの受け手から渡す。
     func accept(_ batch: ChatBatch) {
@@ -28,8 +37,9 @@ final class SpamWatch: Sendable {
                 }
             }
             if found.isEmpty && gone.isEmpty && banned.isEmpty { return }
+            let away = banned.union(hidden.withLock { $0 })
             let all = (found.reversed() + list.value).filter {
-                !gone.contains($0.event.id) && !banned.contains($0.event.author.channelId)
+                !gone.contains($0.event.id) && !away.contains($0.event.author.channelId)
             }
             list.send(Array(all.prefix(Self.max)))
         }

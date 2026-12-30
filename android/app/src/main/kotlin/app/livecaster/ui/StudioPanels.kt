@@ -46,6 +46,7 @@ import app.livecaster.live.Restriction
 import app.livecaster.ui.icons.AppIcons
 import app.livecaster.ui.icons.StudioIcons
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /** YouTube Studio の、その配信の管理画面。このアプリでできない操作（低速・メンバー限定・ブロックなど）はここへ送る。 */
@@ -70,6 +71,7 @@ fun AdsPanel(model: AppViewModel, onClose: () -> Unit) {
             SecondaryButton("YouTube Studio で変える", icon = AppIcons.OpenInNew, modifier = Modifier.fillMaxWidth(), onClick = { if (!context.openLink(studioUrl(broadcastId))) model.say(NO_APP) })
             return@BottomPanel
         }
+        ActingChannel(model)
         val now = rememberNow(model.graph.parts.clock)
         val waiting = ads.insertedAtMs?.let { now - it < AD_WAIT_MS } == true
         SecondaryButton(
@@ -158,7 +160,7 @@ fun AppointButton(model: AppViewModel, chatId: String, author: ChatAuthor, onDon
     if (confirming) {
         ConfirmDialog(
             title = "${author.displayName} をモデレーターにしますか",
-            body = "これからの配信でも、コメントを消したり、人を止めたりできるようになります。",
+            body = "${actingText(model)}これからの配信でも、コメントを消したり、人を止めたりできるようになります。\n\n任せる人: ${channelUrl(author.channelId)}",
             confirm = "モデレーターにする",
             danger = false,
             onConfirm = {
@@ -173,24 +175,31 @@ fun AppointButton(model: AppViewModel, chatId: String, author: ChatAuthor, onDon
 /** コメントの管理。書き込みを止めた人・モデレーター・Studio への道。 */
 @Composable
 fun RestrictionsScreen(model: AppViewModel, status: LiveStatus) {
-    val moderation = model.moderation ?: return
-    val restrictions by moderation.restrictions.collectAsStateWithLifecycle()
+    val hub = model.chat ?: return
+    val moderation = model.moderation
+    val restrictions by remember(moderation) { moderation?.restrictions ?: MutableStateFlow(emptyList()) }.collectAsStateWithLifecycle()
+    val hidden by hub.hidden.collectAsStateWithLifecycle()
     val moderators by model.studio.moderators.collectAsStateWithLifecycle()
     val broadcast = status.broadcast
     val context = LocalContext.current
     var removing by remember { mutableStateOf<Moderator?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
-            moderation.dropExpired()
+            moderation?.dropExpired()
             delay(5_000)
         }
     }
     LaunchedEffect(broadcast?.liveChatId) { broadcast?.liveChatId?.let(model.studio::loadModerators) }
     Page("コメントの管理", model::back) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 20.dp)) {
+            SectionTitle("隠した人")
+            Muted(if (hidden.isEmpty()) "まだいません。コメントを触ると、その人を隠せます。" else "この端末と配信の画面に出しません。配信が終わると元に戻ります。")
+            hidden.forEach { author -> PersonRow(model, author, detail = null) { SecondaryButton("戻す", onClick = { hub.showAuthor(author.channelId) }) } }
+            if (broadcast?.liveChatId == null) return@Column
+            ActingChannel(model, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), broadcast.title)
             SectionTitle("書き込みを止めた人")
             if (restrictions.isEmpty()) Muted("この配信で止めた人はいません。")
-            restrictions.forEach { RestrictedRow(it, onRelease = { model.release(it) }) }
+            restrictions.forEach { RestrictedRow(model, it, onRelease = { model.release(it) }) }
             if (model.studio.isAvailable) {
                 SectionTitle("モデレーター")
                 when {
@@ -199,24 +208,23 @@ fun RestrictionsScreen(model: AppViewModel, status: LiveStatus) {
                     moderators.items.isNullOrEmpty() -> Muted("まだいません。コメントを触ると、その人をモデレーターにできます。")
                 }
                 moderators.items.orEmpty().forEach { moderator ->
-                    PersonRow(ChatAuthor(moderator.channelId, moderator.name), detail = null) { SecondaryButton("外す", onClick = { removing = moderator }) }
+                    PersonRow(model, ChatAuthor(moderator.channelId, moderator.name), detail = null) { SecondaryButton("外す", onClick = { removing = moderator }) }
                 }
             }
-            if (broadcast != null) {
-                SectionTitle("ほかの設定")
-                Muted("低速モード・メンバー限定・ブロックは YouTube Studio で変えられます。")
-                SecondaryButton(
-                    "YouTube Studio を開く",
-                    icon = AppIcons.OpenInNew,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-                    onClick = { if (!context.openLink(studioUrl(broadcast.id))) model.say(NO_APP) },
-                )
-            }
+            SectionTitle("ほかの設定")
+            Muted("低速モード・メンバー限定・ブロックは YouTube Studio で変えられます。")
+            SecondaryButton(
+                "YouTube Studio を開く",
+                icon = AppIcons.OpenInNew,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                onClick = { if (!context.openLink(studioUrl(broadcast.id))) model.say(NO_APP) },
+            )
         }
     }
     removing?.let { moderator ->
         ConfirmDialog(
             title = "${moderator.name} をモデレーターから外しますか",
+            body = actingText(model),
             confirm = "外す",
             onConfirm = { model.studio.dismiss(moderator) },
             onDismiss = { removing = null },
@@ -230,15 +238,15 @@ private fun Muted(text: String) {
 }
 
 @Composable
-private fun RestrictedRow(restriction: Restriction, onRelease: () -> Unit) =
-    PersonRow(restriction.author, detail = restriction.untilEpochMs?.let { "${timeText(it)} まで" } ?: "解除するまで") { SecondaryButton("解除", onClick = onRelease) }
+private fun RestrictedRow(model: AppViewModel, restriction: Restriction, onRelease: () -> Unit) =
+    PersonRow(model, restriction.author, detail = restriction.untilEpochMs?.let { "${timeText(it)} まで" } ?: "解除するまで") { SecondaryButton("解除", onClick = onRelease) }
 
 @Composable
-private fun PersonRow(author: ChatAuthor, detail: String?, action: @Composable () -> Unit) {
+private fun PersonRow(model: AppViewModel, author: ChatAuthor, detail: String?, action: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
         Initial(author)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(author.displayName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ChannelLink(model, author)
             if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
         }
         action()

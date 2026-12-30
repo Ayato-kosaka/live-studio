@@ -21,7 +21,7 @@ public final class RtmpStreamPublisher: StreamPublisher {
     static let flushMs: Int64 = 3_000
     static let closeWaitMs: Int64 = 1_000
     /// 遅らせているとき、最初の絵を出す時刻のこれだけ前につなぐ。何も送らない接続は、相手に切られることがある。
-    static let delayedOpenMs: Int64 = 3_000
+    static let delayedOpenMs: Int64 = 5_000
     /// 遅らせているとき、送信待ちに移しておく長さ。残りは `DelayLine` が持つ（送信待ちは、長くなると映像を捨てるため）。
     private static let delayedQueueMs: Int64 = 1_000
     private static let delayTickMs: Int64 = 50
@@ -41,6 +41,8 @@ public final class RtmpStreamPublisher: StreamPublisher {
     /// 遅らせていなければ nil で、何もしない。
     private let delay = Mutex<DelayLine?>(nil)
     private let delayMs = Atomic<Int64>(0)
+    /// 遅らせる前に、鍵と回線を確かめ終えたか。それまでに届いた絵と音は溜めない。
+    private let checked = Atomic<Bool>(false)
     private let bytesSent = Atomic<Int64>(0)
     private let life = Mutex(Life())
 
@@ -104,6 +106,11 @@ public final class RtmpStreamPublisher: StreamPublisher {
     private func hold(_ item: DelayLine.Item) -> Bool {
         delay.withLock { line in
             guard line != nil else { return false }
+            if !checked.load(ordering: .acquiring) {
+                // 形は、確かめる接続と最初の絵に要るので、送信待ちに覚えさせる。
+                if case .frame = item { return true }
+                return false
+            }
             line?.append(item, nowMs: clock.monotonicMs(), keepAudio: stateSource.value.isLive)
             return true
         }
@@ -133,7 +140,10 @@ public final class RtmpStreamPublisher: StreamPublisher {
             bytesSent.store(0, ordering: .relaxed)
             queue.reset()
             let ms = delayMs.load(ordering: .relaxed)
-            delay.withLock { $0 = ms > 0 ? DelayLine(delayMs: ms) : nil }
+            delay.withLock {
+                checked.store(false, ordering: .releasing)
+                $0 = ms > 0 ? DelayLine(delayMs: ms) : nil
+            }
             stateSource.send(.connecting)
             report(sentKbps: 0, connected: false)
             life.job = launch { [weak self] in await self?.run(target, policy) }
@@ -220,6 +230,15 @@ public final class RtmpStreamPublisher: StreamPublisher {
         }
     }
 
+    fileprivate var isDelayed: Bool { delay.withLock { $0 != nil } }
+
+    /// 確かめ終えた。いまからの絵と音を溜め始める。
+    fileprivate func startHolding() {
+        delay.withLock { _ in checked.store(true, ordering: .releasing) }
+        askKeyFrame()
+        send(.delayed)
+    }
+
     /// 遅らせているなら、最初の絵を出す時刻が近づくまで待つ。
     fileprivate func waitForDelayed() async throws {
         while true {
@@ -279,7 +298,10 @@ private struct PublishSession {
     private let clock: any LiveClock
     private var timeline = Timeline()
     private var backoff: Backoff
+    /// 1度でもつながったか。つながったあとに断られたら、鍵の間違いとは見ない。
     private var everLive = false
+    /// 送るための接続が、1度でもつながったか。
+    private var linked = false
     private var reconnects = 0
     private var lostAtMs: Int64?
     private var attempt = 0
@@ -294,11 +316,23 @@ private struct PublishSession {
 
     /// 終わるまで続ける。利用者が終えたら nil、続けられなくなったら理由を返す。取り消されたら投げる。
     mutating func run() async throws -> PublishFailure? {
-        try await publisher.waitForDelayed()
-        if publisher.isStopping { return nil }
+        // 遅らせるときは、先に1回だけつないで閉じ、鍵と回線を確かめる。間違いに気づくのが、遅らせた後にならないようにする。
+        var checking = publisher.isDelayed
         while true {
             let changesAtStart = publisher.changes
-            guard let failure = try await connectOnce(changesAtStart) else { return nil }
+            let result = checking ? try await checkOnce(changesAtStart) : try await connectOnce(changesAtStart)
+            if checking, result == nil, !publisher.isStopping {
+                checking = false
+                everLive = true
+                lostAtMs = nil
+                attempt = 0
+                backoff.reset()
+                publisher.startHolding()
+                try await publisher.waitForDelayed()
+                if publisher.isStopping { return nil }
+                continue
+            }
+            guard let failure = result else { return nil }
             if publisher.isStopping { return nil }
             if !everLive, failure == .rejected { return failure }
 
@@ -319,6 +353,33 @@ private struct PublishSession {
         }
     }
 
+    /// つながるかだけを確かめて閉じる。何も送らないので、相手の配信は始まらない。つながったら nil。
+    private func checkOnce(_ changesAtStart: Int64) async throws -> PublishFailure? {
+        let link = publisher.makeLink()
+        defer { link.abort() }
+        do {
+            try await withTaskCancellationHandler {
+                try await open(link, changesAtStart)
+                // 終わりを告げ、相手が閉じるのを少しだけ待つ。残った接続のせいで、次の接続が断られないようにする。
+                try? await link.finish()
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask { try? await link.readUntilClosed() }
+                    group.addTask { [clock] in try? await clock.sleep(ms: Limits.closeWaitMs) }
+                    await group.next()
+                    link.abort()
+                    group.cancelAll()
+                }
+            } onCancel: {
+                link.abort()
+            }
+            try Task.checkCancellation()
+            return nil
+        } catch {
+            try Task.checkCancellation()
+            return PublishError(error).failure
+        }
+    }
+
     /// 1回つなぎ、切れるまで送る。利用者が終えたら nil。
     private mutating func connectOnce(_ changesAtStart: Int64) async throws -> PublishFailure? {
         let link = publisher.makeLink()
@@ -336,8 +397,9 @@ private struct PublishSession {
         do {
             return try await withTaskCancellationHandler {
                 try await open(link, changesAtStart)
-                if everLive { reconnects += 1 }
+                if linked { reconnects += 1 }
                 everLive = true
+                linked = true
                 publisher.sendQueue.resume()
                 publisher.askKeyFrame()
                 let now = clock.monotonicMs()

@@ -194,7 +194,7 @@ private struct RemoteControls: View {
 
     private var facts: [String] {
         [
-            status.viewers.map { "見ている人 \(countText($0))人" },
+            status.viewers.map { "YouTube で見ている人 \(countText($0))人" },
             status.live ? speedText(kbps: status.sentKbps) : nil,
             status.batteryPercent.map { "電池 \($0)%" },
             status.thermalLevel >= .hot ? "本体が熱い" : nil,

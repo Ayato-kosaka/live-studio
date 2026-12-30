@@ -52,6 +52,20 @@ class DailyQuotaLedgerTest {
     }
 
     @Test
+    fun 上限を配られたら_使った分はそのまま残りだけが変わる() {
+        val clock = WallClock("2026-12-30T10:00:00Z")
+        val ledger = DailyQuotaLedger(clock, FileQuotaStore(File(folder.root, "q.json")))
+        ledger.record(ApiMethod.CHAT_BAN_INSERT)
+        ledger.dailyLimit = 20_000
+        assertEquals(19_800, ledger.remaining())
+        ledger.dailyLimit = 100
+        assertEquals(0, ledger.remaining())
+        ledger.dailyLimit = 20_000
+        ledger.markExhausted()
+        assertEquals(0, ledger.remaining(), "サーバーが使い切ったと言ったら、上限を上げても戻らない")
+    }
+
+    @Test
     fun 壊れた記録や書けない場所でも落ちない() {
         val clock = WallClock("2026-12-30T10:00:00Z")
         val broken = folder.newFile().apply { writeText("{") }

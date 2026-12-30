@@ -51,7 +51,8 @@ public final class FileQuotaStore: QuotaStore {
 
 /// `QuotaLedger` の実装。アプリで1つだけ作り、コメントの取得と配信枠の操作の両方に渡す。
 public final class DailyQuotaLedger: QuotaLedger {
-    public let dailyLimit: Int
+    /// YouTube が既定で割り当てる量。
+    public static let defaultDailyLimit = 10_000
 
     private static let pacific: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
@@ -63,11 +64,17 @@ public final class DailyQuotaLedger: QuotaLedger {
     private let clock: any LiveClock
     private let store: any QuotaStore
     private let usage: Mutex<QuotaUsage>
+    private let limit: Atomic<Int>
 
-    public init(clock: any LiveClock, store: any QuotaStore, dailyLimit: Int = 10_000) {
+    /// この1台が1日に使ってよい量。遠隔の設定（`quotaPerDevice`）で変わる。
+    public var dailyLimit: Int { limit.load(ordering: .relaxed) }
+
+    public func setDailyLimit(_ units: Int) { limit.store(max(units, 1), ordering: .relaxed) }
+
+    public init(clock: any LiveClock, store: any QuotaStore, dailyLimit: Int = DailyQuotaLedger.defaultDailyLimit) {
         self.clock = clock
         self.store = store
-        self.dailyLimit = max(dailyLimit, 1)
+        limit = Atomic(max(dailyLimit, 1))
         usage = Mutex(store.load() ?? QuotaUsage(date: Self.day(clock.epochMs()), used: 0))
     }
 

@@ -25,6 +25,7 @@ extension LiveController {
             let alerts = alerts, spam = spam
             job { me in await alerts.run { await me.alerted($0, rings: $1) } }
             spam.clear()
+            jobs.append(follow([chat.hidden.changes], { _ in Set(chat.hidden.value.map(\.channelId)) }) { _, ids in spam.hide(ids) })
             let watched = chat.batches(subscriber: "spam")
             job { _ in for await batch in watched { spam.accept(batch) } }
             let arriving = chat.batches(subscriber: "records")
@@ -88,7 +89,7 @@ extension LiveController {
                 notes?.connected = true
                 if lost { mark(.reconnected) }
                 lost = false
-            case .idle, .connecting: continue
+            case .idle, .connecting, .delayed: continue
             }
         }
     }

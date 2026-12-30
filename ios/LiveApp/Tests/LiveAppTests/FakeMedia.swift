@@ -172,9 +172,8 @@ final class FakePublisher: StreamPublisher {
                 return .refuse
             }
             if told.neverConnect { return .lose }
-            if told.delayMs > 0 { return .buffer }
             defer { told.nextFailure = nil }
-            return told.nextFailure.map(Next.fail) ?? .connect
+            return told.nextFailure.map(Next.fail) ?? (told.delayMs > 0 ? .buffer : .connect)
         }
         switch next {
         case .refuse:
@@ -182,7 +181,7 @@ final class FakePublisher: StreamPublisher {
             stateSource.send(.failed(.rejected))
         case .lose: lose()
         case .connect: connected()
-        case .buffer: stateSource.send(.connecting)
+        case .buffer: stateSource.send(.delayed)
         case .fail(let failure): stateSource.send(.failed(failure))
         }
     }

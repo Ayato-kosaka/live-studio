@@ -3,13 +3,13 @@ package app.livecaster.live
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastSetup
 import app.livecaster.core.youtube.BroadcastSetupApi
-import app.livecaster.core.youtube.LiveApi
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.ThumbnailImage
 import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -92,8 +92,13 @@ class BroadcastSetups(
 /** 予約した枠と、できなかった設定。 */
 data class PlannedBroadcast(val broadcast: Broadcast, val problems: Set<SetupPart>)
 
-/** 予約を作る。枠を作れなければ [LiveApiException]。 */
-suspend fun LiveApi.plan(setups: BroadcastSetups, request: NewBroadcast, setup: BroadcastSetup, thumbnail: File?): PlannedBroadcast {
-    val made = createBroadcast(request.copy(description = setup.description))
-    return PlannedBroadcast(made, setups.beforeStart(made.id, setup) + setups.afterStart(made.id, setup, thumbnail))
+/** 予約を作る。枠を作れなければ [LiveApiException]。途中で取り消されたら、作った枠を残さない。 */
+suspend fun MadeBroadcasts.plan(setups: BroadcastSetups, request: NewBroadcast, setup: BroadcastSetup, thumbnail: File?): PlannedBroadcast {
+    val made = create(request.copy(description = setup.description))
+    return try {
+        PlannedBroadcast(made, setups.beforeStart(made.id, setup) + setups.afterStart(made.id, setup, thumbnail)).also { used(made.id) }
+    } catch (e: CancellationException) {
+        discard(made.id)
+        throw e
+    }
 }

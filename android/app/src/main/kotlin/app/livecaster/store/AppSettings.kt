@@ -66,6 +66,8 @@ data class SoundSettings(
 /** 利用者が選んだこと。配信キーはここに入れない（[StreamKeyStore]）。 */
 @Serializable
 data class AppSettings(
+    /** 同意した、プライバシーポリシーと利用規約の版。0 なら、まだ。 */
+    val consentVersion: Int = 0,
     /** 選ぶまでは null。 */
     val destination: Destination? = null,
     val title: String = "",

@@ -162,6 +162,16 @@ public protocol ChatHub: AnyObject, Sendable {
 
     /// 追放した直後に、その人のコメントを手元から消す。いままでに投稿した分は、後から届いても画面に出さない。
     func removeAuthorLocally(channelId: String)
+
+    /// このアプリの中だけで隠している人。新しい順。別の配信に替えるまで、メモリにだけ持つ。
+    /// `batches` には隠した人の分も渡す（数と投げ銭の記録のため）。画面や映像に出す受け手は、自分で除く。
+    var hidden: StateValue<[ChatAuthor]> { get }
+
+    /// その人の、これまでとこれからのコメントを画面に出さない。YouTube には知らせないので、割り当ても使わない。
+    func hideAuthor(_ author: ChatAuthor)
+
+    /// これから届く分から、また出す。
+    func showAuthor(channelId: String)
 }
 
 extension ChatHub {
