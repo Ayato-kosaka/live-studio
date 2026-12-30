@@ -16,9 +16,13 @@ let package = Package(
         .package(path: "../LiveStream"),
     ],
     targets: [
-        .target(name: "LiveMediaCore", dependencies: ["LiveCore"]),
+        .target(name: "LiveMediaCore", dependencies: ["LiveCore", "LiveStream"]),
         .target(name: "LiveMedia", dependencies: ["LiveMediaCore", "LiveCore", "LiveStream"]),
-        .testTarget(name: "LiveMediaCoreTests", dependencies: ["LiveMediaCore", "LiveCore"]),
+        .testTarget(name: "LiveMediaCoreTests", dependencies: [
+            "LiveMediaCore", "LiveCore", "LiveStream",
+            .product(name: "LiveCoreTesting", package: "LiveCore"),
+            .product(name: "LiveStreamTesting", package: "LiveStream"),
+        ]),
     ],
     swiftLanguageModes: [.v6]
 )
