@@ -11,7 +11,7 @@ public protocol ScreenFitter: AnyObject, Sendable {
 
 /// 端末の画面を撮って、アプリへ渡す（F-20）。拡張の側。
 ///
-/// 拡張に許されるメモリは 50MB しかないので、絵は1枚ずつ受け、間に合わなければ捨てる。
+/// 拡張に許されるメモリは小さい（公式文書に値は無い。50MB と言われている）ので、絵は1枚ずつ受け、間に合わなければ捨てる。
 /// 配信そのもの（YouTube への送信・声・録画・遅延）はアプリが1本で続けるので、拡張が落ちても配信は切れない。
 public final class ScreenSender: @unchecked Sendable {
     /// 撮るのをやめる理由。

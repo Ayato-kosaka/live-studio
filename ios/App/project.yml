@@ -1,5 +1,7 @@
 # iPhone のアプリ。`xcodegen generate --spec ios/App/project.yml` で LiveCaster.xcodeproj を作る（作ったものは git に入れない）。
 name: LiveCaster
+# 端末の画面を撮る拡張と、アプリとの共有の置き場（F-20）。
+include: [../Broadcast/broadcast.yml]
 options:
   bundleIdPrefix: app.livecaster
   deploymentTarget:

@@ -19,6 +19,8 @@ ios/
   LiveCore/         Swift Package。core と同じ中身。Linux で試験できる
   LiveStream/       Swift Package。RTMP(S) の送信と外部カメラの受信。通信（ByteChannel）だけを差し替えて Linux で試験する
   LiveMedia/        Swift Package。LiveMediaCore は撮影・合成・音・録画の判断と計算（Linux で試験）、LiveMedia は Apple の枠組みに触る薄い層
+                    LiveMediaBroadcast は画面を撮る拡張の中身、LiveMediaParts は両方が使う符号化などの薄い層
+  Broadcast/        画面を撮る拡張（F-20）の入口・申告・組み立ての設定。ios/App/project.yml が読み込む
   LiveApp/          Swift Package。iPhone のアプリの、画面以外の全部（進行・設定と記録の保存・ログイン・リモコン・画面の値と言葉）。Linux で試験する
   App/              SwiftUI の画面と、OS に触る薄い部品。XcodeGen の project.yml
 tools/fakeyt/       擬似 YouTube（JVM・試験用）。配信枠・コメント・1万人規模のコメントの発生
@@ -31,6 +33,7 @@ tools/e2e.sh        エミュレーター・端末での E2E を全部。tools/r
 - 担当どうしの約束は `core` ほかの interface の KDoc に書いてある。形を変えるときは、使う側も同じ変更で直す
 - 両 OS で同じ判断になるよう、自動制御・コメントの試験は `testdata/` の同じ JSON を読む（決まりは `testdata/README.md`。Kotlin の読み口は core の testFixtures）
 - パッケージ名 `app.livecaster`（仮。正式名が決まれば公開前に変える）
+- iPhone の画面配信は、拡張 → 端末の中だけの RTMP（127.0.0.1）→ アプリ、とつなぐ。待ち合わせは App Group（`group.<アプリの識別子>`）に置く `screen-link.json` で、アプリが、場面に画面を出した配信のあいだだけ置く。拡張の識別子は `<アプリの識別子>.broadcast`。3つの名前は `ScreenShare`（LiveMediaCore）・`ios/Broadcast/broadcast.yml`・画面の側のボタンでそろえる
 
 ## 並行して足すときの分担
 
