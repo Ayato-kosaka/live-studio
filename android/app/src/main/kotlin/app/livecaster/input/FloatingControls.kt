@@ -10,11 +10,11 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.isVisible
 import app.livecaster.MainActivity
 import kotlin.math.abs
 
@@ -133,7 +133,7 @@ class FloatingControls(private val context: Context, private val onMute: () -> U
 
         @SuppressLint("ClickableViewAccessibility") // 動かすだけ。押すのは中のボタン。
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_MOVE && visibility == View.VISIBLE) {
+            if (event.actionMasked == MotionEvent.ACTION_MOVE && isVisible) {
                 layout.x = startX + Math.round(event.rawX - downX)
                 layout.y = startY + Math.round(event.rawY - downY)
                 if (isAttachedToWindow) windows.updateViewLayout(this, layout)
