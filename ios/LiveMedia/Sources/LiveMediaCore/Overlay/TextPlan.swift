@@ -47,6 +47,8 @@ public struct TextPlan<Body> {
     }
 
     static var headingRatio: Float { 0.8 }
+    /// 1080 の画面での画素。これより小さい字は読めない。
+    static var minTextSize: Float { 10 }
     static var maxLines: Int { 40 }
     /// 流す文字の1行の長さ。GPU が受け取れる大きさの範囲。
     static var maxFlowingWidth: Int { 2_048 }
@@ -68,9 +70,27 @@ public struct TextPlan<Body> {
     public let content: ContentRect
 
     /// `imageSize` は添える画像の大きさ。描くものが無ければ nil。
+    ///
+    /// 枠に入らない大きさを選ばれても、消さずに、入る大きさまで小さくする。段を決めておくのは、もっと大きくしても同じ大きさに落ち着くように。
     public init?(_ art: TextArt, imageSize: (width: Int, height: Int)?, set: (Request) -> Set?) {
+        let wanted = art.style.size * Float(DesignCanvas.shortSide)
+        var size = wanted
+        var step = Float(DesignCanvas.shortSide) * 0.2
+        while true {
+            if let plan = Self(art, size: size, imageSize: imageSize, set: set) {
+                self = plan
+                return
+            }
+            while step >= wanted { step *= 0.95 }
+            guard step >= Self.minTextSize, !(art.lines.body.isBlank && art.lines.heading?.isBlank ?? true) else { return nil }
+            size = step
+            step *= 0.95
+        }
+    }
+
+    /// 見出しも本文も、1行ずつは入らなければ nil。
+    private init?(_ art: TextArt, size: Float, imageSize: (width: Int, height: Int)?, set: (Request) -> Set?) {
         let style = art.style
-        let size = style.size * Float(DesignCanvas.shortSide)
         let outline: Float = style.outlineColor == nil ? 0 : size * 0.12
         // 縁取りと下地のぶん、字を内側に寄せる。
         let padding = (outline / 2 + (style.backgroundColor == nil ? 1 : size * 0.35)).rounded(.up)
@@ -86,15 +106,16 @@ public struct TextPlan<Body> {
         }
         var left = roomY - (picture.map { $0.height + gap } ?? 0)
         var sets: [Set] = []
-        func add(_ text: String, _ size: Float, _ bold: Bool, _ lines: Int) {
-            guard !text.isBlank,
-                  let made = set(Request(text: text, size: size, bold: bold, width: roomX, maxHeight: left, maxLines: lines)) else { return }
+        func add(_ text: String, _ size: Float, _ bold: Bool, _ lines: Int) -> Bool {
+            if text.isBlank { return true }
+            guard let made = set(Request(text: text, size: size, bold: bold, width: roomX, maxHeight: left, maxLines: lines)) else { return false }
             sets.append(made)
             left -= made.height
+            return true
         }
-        if let heading = art.lines.heading { add(heading, size * Self.headingRatio, true, Self.maxLines) }
-        add(art.lines.body, size, style.bold, art.singleLine ? 1 : Self.maxLines)
-        guard !sets.isEmpty || picture != nil else { return nil }
+        guard add(art.lines.heading ?? "", size * Self.headingRatio, true, Self.maxLines),
+              add(art.lines.body, size, style.bold, art.singleLine ? 1 : Self.maxLines),
+              !sets.isEmpty || picture != nil else { return nil }
 
         let textHeight = sets.reduce(0) { $0 + $1.height }
         let contentHeight = textHeight + (picture.map { $0.height + (sets.isEmpty ? 0 : gap) } ?? 0)

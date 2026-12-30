@@ -62,8 +62,17 @@ struct TextPlanTests {
         #expect(try #require(TextPlan(art(text), imageSize: nil, set: set)).width <= 1_000)
     }
 
-    @Test func 入らない枠と空の文字は描かない() {
-        #expect(TextPlan(art("あ", height: 50), imageSize: nil, set: set) == nil)
+    @Test func 枠に入らない大きさを選んでも消えず_入る大きさで描く() throws {
+        let heights = try [100, 216, 540].map { size in
+            try #require(TextPlan(art("あ", TextStyle(size: Float(size) / 1_080, outlineColor: nil), height: 50), imageSize: nil, set: set)).height
+        }
+        #expect(heights.allSatisfy { (47...50).contains($0) } && Swift.Set(heights).count == 1)
+        // 名前だけが残って本文が消えることもない。
+        #expect(try #require(TextPlan(art("本文", heading: "名前", height: 150), imageSize: nil, set: set)).blocks.count == 2)
+    }
+
+    @Test func 低すぎる枠と空の文字は描かない() {
+        #expect(TextPlan(art("あ", height: 4), imageSize: nil, set: set) == nil)
         #expect(TextPlan(art("  "), imageSize: nil, set: set) == nil)
     }
 
