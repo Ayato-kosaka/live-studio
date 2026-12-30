@@ -38,6 +38,9 @@ class StandRunner : AndroidJUnitRunner() {
 /** E2E の相手の URL。`-Pandroid.testInstrumentationRunnerArguments.stand=http://10.0.2.2:18081` で渡す。無ければ null。 */
 fun standUrl(): String? = InstrumentationRegistry.getArguments().getString("stand")
 
+/** 押す前に見せておく長さ（ミリ秒）。`tools/e2e.sh` が画面を録画するときに渡す。 */
+fun lingerMs(): Long = InstrumentationRegistry.getArguments().getString("lingerMs")?.toLong() ?: 0
+
 /**
  * 待つ長さと、止まったとみなす長さを何倍にするか。KVM の無い機械のエミュレーターは、端末の数十分の1の速さしか出ない。
  * `-Pandroid.testInstrumentationRunnerArguments.pace=10` で渡す。実機では渡さない。
