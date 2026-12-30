@@ -104,8 +104,9 @@ class CompanionClient(
     private fun join(wire: CompanionWire): CompanionChannel {
         val hello = wire.readJson(CompanionHello.serializer())
         if (hello.v != COMPANION_VERSION) throw Ended(CompanionEnd.Refused(CompanionRefusal.VERSION))
-        // 相手の言うとおりの回数を計算すると、いくらでも待たされる。
-        if (hello.iterations !in 1..CompanionCrypto.ITERATIONS * 10) throw IOException("回数が正しくない")
+        // 相手の言うとおりの回数を計算すると、いくらでも待たされる。少なすぎる回数は、なりすました相手が、こちらの証明から
+        // 合言葉を総当たりで当てるためのもの（1回なら、合言葉の期限のうちに当たる）。
+        if (hello.iterations !in CompanionCrypto.ITERATIONS..CompanionCrypto.ITERATIONS * 10) throw IOException("回数が正しくない")
         val nonce = ByteArray(CompanionCrypto.NONCE_BYTES).also(random::nextBytes)
         val secret = when (credential) {
             is CompanionCredential.Code -> CompanionCrypto.stretch(credential.code, hello.salt.fromBase64(), hello.iterations)

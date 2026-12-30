@@ -72,7 +72,11 @@ internal class CompanionCipher(key: ByteArray) {
         val nonce = ByteArray(12)
         for (i in 0 until 8) nonce[11 - i] = (count shr (8 * i)).toByte()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(mode, key, GCMParameterSpec(128, nonce))
+        cipher.init(mode, key, GCMParameterSpec(TAG_BYTES * 8, nonce))
         return cipher.doFinal(data).also { count++ }
+    }
+
+    companion object {
+        const val TAG_BYTES = 16
     }
 }

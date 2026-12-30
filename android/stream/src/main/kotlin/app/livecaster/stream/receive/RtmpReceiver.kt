@@ -25,6 +25,7 @@ enum class ReceiveProblem {
  *
  * - 受けるのは [reaches] が通す相手だけ。[key] が違う機器には、同じ相手から [MAX_WRONG_KEYS] 回で、しばらく話を聞かない
  * - 同じ合言葉で新しくつながったら、前の接続を捨てて入れ替える。電波が切れた機器が戻ったとき、古い接続の時間切れを待たせないため
+ * - 名乗らずにつなぎ続ける相手が、ほかの機器の分の空きや電池を使い切れないようにする（1台から [MAX_GREETING] 本・間を空けて受ける）
  * - [Listener] は受信のスレッドから、1つずつ呼ぶ。待たせない
  *
  * @throws IOException どの番号でも待ち受けられない。
@@ -47,9 +48,12 @@ class RtmpReceiver(
     private val gate = KeyGate(clock)
     private val lock = Any()
 
-    // ここから3つは lock の中で触る。
+    // ここから4つは lock の中で触る。
     private var closed = false
     private val connections = HashSet<Socket>()
+
+    /** [connections] のうち、まだ合言葉を確かめていないものと、時間切れで切る見張り。 */
+    private val greeting = HashMap<Socket, Thread>()
     private var publishing: Socket? = null
 
     /** 待ち受けている番号。 */
@@ -70,10 +74,32 @@ class RtmpReceiver(
                 Thread.sleep(ACCEPT_RETRY_MS)
                 continue
             }
-            val welcome = reaches(socket.inetAddress) && !gate.isBlocked(socket.inetAddress)
-            val admitted = welcome && synchronized(lock) { !closed && connections.size < MAX_CONNECTIONS && connections.add(socket) }
-            if (admitted) start("rtmp-receive") { serve(socket) } else socket.closeQuietly()
+            if (admit(socket)) start("rtmp-receive") { serve(socket) } else socket.closeQuietly()
+            Thread.sleep(ACCEPT_GAP_MS)
         }
+    }
+
+    private fun admit(socket: Socket): Boolean {
+        val address = socket.inetAddress ?: return false
+        if (gate.isBlocked(address) || !reaches(address)) return false
+        return synchronized(lock) {
+            if (closed || connections.size >= MAX_CONNECTIONS || greeting.keys.count { it.inetAddress == address } >= MAX_GREETING) return false
+            // 返事を読まずに居座る相手では、こちらの書き込みが止まる。読む側の時間切れとは別に切る。
+            greeting[socket] = start("rtmp-deadline") {
+                try {
+                    Thread.sleep(PublisherSession.HANDSHAKE_MS)
+                    socket.closeQuietly()
+                } catch (_: InterruptedException) {
+                    // 間に合った。
+                }
+            }
+            connections.add(socket)
+        }
+    }
+
+    /** [lock] の中で呼ぶ。 */
+    private fun greeted(socket: Socket) {
+        greeting.remove(socket)?.interrupt()
     }
 
     private fun serve(socket: Socket) {
@@ -85,9 +111,12 @@ class RtmpReceiver(
             problem = e.problem
         } catch (_: IOException) {
             // 切れた・手順が合わない。どちらも、相手がつなぎ直すのを待つ。
+        } catch (_: RuntimeException) {
+            // 外から届いたもので、アプリごと落ちて配信が終わることだけは無いようにする。
         } finally {
             socket.closeQuietly()
             synchronized(lock) {
+                greeted(socket)
                 connections -= socket
                 if (publishing === socket) {
                     publishing = null
@@ -103,6 +132,7 @@ class RtmpReceiver(
         if (!right) return false
         synchronized(lock) {
             if (closed) return false
+            greeted(socket)
             val old = publishing
             publishing = socket
             if (old != null) {
@@ -140,8 +170,9 @@ class RtmpReceiver(
         open.forEach { it.closeQuietly() }
     }
 
-    private fun start(name: String, block: () -> Unit) {
-        Thread(block, name).apply { isDaemon = true }.start()
+    private fun start(name: String, block: () -> Unit) = Thread(block, name).apply {
+        isDaemon = true
+        start()
     }
 
     companion object {
@@ -153,6 +184,12 @@ class RtmpReceiver(
 
         const val MAX_WRONG_KEYS = 5
         private const val MAX_CONNECTIONS = 4
+
+        /** 合言葉を確かめる前の、1台あたりの本数。 */
+        private const val MAX_GREETING = 2
+
+        /** 続けてつながれても、ここで間が空くので、計算と電池を使わされない。 */
+        private const val ACCEPT_GAP_MS = 20L
         private const val ACCEPT_RETRY_MS = 1_000L
 
         private fun open(ports: List<Int>): ServerSocket {

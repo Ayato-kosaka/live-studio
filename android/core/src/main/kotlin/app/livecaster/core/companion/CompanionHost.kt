@@ -22,6 +22,7 @@ data class CompanionCode(val code: String, val expiresAtMs: Long)
  * - つなげるのは、[newCode] で出した合言葉を知っている相手だけ。合言葉は [CODE_LIFE_MS] で無効になり、1度つないでも、
  *   どこからでも合わせて [MAX_WRONG] 回間違えても無効になる
  * - 合言葉を知らない相手には、様子も名前も返さない
+ * - 名乗らずにつなぎ続ける相手が、ほかの端末の分の空きや電池を使い切れないようにする（1台から [MAX_GREETING] 本・間を空けて受ける）
  *
  * @throws IOException どの番号でも待ち受けられない。
  */
@@ -32,7 +33,7 @@ class CompanionHost(
     ports: List<Int> = DEFAULT_PORTS,
     private val random: SecureRandom = SecureRandom(),
 ) : AutoCloseable {
-    /** どれも、つながりごとのスレッドから呼ばれる。 */
+    /** どれも、つながりごとのスレッドから呼ばれる。待たせず、この口を呼び返さない。 */
     interface Listener {
         fun onCommand(command: CompanionCommand)
 
@@ -45,7 +46,7 @@ class CompanionHost(
 
     private class Secret(val code: CompanionCode, val salt: ByteArray, val key: ByteArray, var wrong: Int = 0)
 
-    private inner class Remote(val name: String, val channel: CompanionChannel) {
+    private inner class Remote(val name: String, val ticket: String, val channel: CompanionChannel) {
         private val slot = ArrayBlockingQueue<ByteArray>(1)
 
         /** 遅いリモコンには、途中を飛ばしていちばん新しい様子だけを送る。 */
@@ -77,6 +78,9 @@ class CompanionHost(
     private var closed = false
     private var secret: Secret? = null
     private val sockets = HashSet<Socket>()
+
+    /** [sockets] のうち、まだ合言葉を確かめていないもの。 */
+    private val greeting = HashSet<Socket>()
     private val remotes = ArrayList<Remote>()
     private val tickets = HashMap<String, ByteArray>()
     private var status: ByteArray? = null
@@ -101,6 +105,7 @@ class CompanionHost(
     /** つながっているリモコン全部に、いまの様子を送る。待たない。 */
     fun publish(status: CompanionStatus) {
         val message = encode(CompanionMessage.Status(status))
+        if (message.size > CompanionWire.MAX_BODY - CompanionCipher.TAG_BYTES) return
         val open = synchronized(lock) {
             this.status = message
             remotes.toList()
@@ -126,8 +131,18 @@ class CompanionHost(
                 Thread.sleep(ACCEPT_RETRY_MS)
                 continue
             }
-            val admitted = reaches(socket.inetAddress) && synchronized(lock) { !closed && sockets.size < MAX_CONNECTIONS && sockets.add(socket) }
-            if (admitted) start("companion-remote") { serve(socket) } else closeQuietly(socket)
+            if (admit(socket)) start("companion-remote") { serve(socket) } else closeQuietly(socket)
+            Thread.sleep(ACCEPT_GAP_MS)
+        }
+    }
+
+    private fun admit(socket: Socket): Boolean {
+        val address = socket.inetAddress ?: return false
+        if (!reaches(address)) return false
+        return synchronized(lock) {
+            if (closed || sockets.size >= MAX_CONNECTIONS || greeting.count { it.inetAddress == address } >= MAX_GREETING) return false
+            greeting += socket
+            sockets.add(socket)
         }
     }
 
@@ -147,21 +162,24 @@ class CompanionHost(
             socket.soTimeout = HANDSHAKE_MS
             val joined = greet(CompanionWire(socket)) ?: return
             watchdog.interrupt()
+            synchronized(lock) { greeting -= socket }
             remote = joined
             socket.soTimeout = CompanionChannel.SILENCE_MS
             start("companion-write", joined::write)
             while (true) accept(joined.channel.receive())
         } catch (_: IOException) {
             // 切れた・手順が合わない。どちらも、相手がつなぎ直すのを待つ。
+        } catch (_: RuntimeException) {
+            // 外から届いたもので、アプリごと落ちて配信が終わることだけは無いようにする。
         } finally {
             watchdog.interrupt()
             remote?.close()
             closeQuietly(socket)
-            val names = synchronized(lock) {
+            synchronized(lock) {
                 sockets -= socket
-                if (remote != null && remotes.remove(remote)) remotes.map { it.name } else null
+                greeting -= socket
+                if (remote != null && remotes.remove(remote)) listener.onRemotes(remotes.map { it.name })
             }
-            if (names != null) listener.onRemotes(names)
         }
     }
 
@@ -206,7 +224,7 @@ class CompanionHost(
                     codeGone = false
                 }
                 null
-            } else if (closed || remotes.size >= MAX_REMOTES) {
+            } else if (closed || remotes.count { it.ticket != join.ticket } >= MAX_REMOTES) {
                 full = true
                 null
             } else {
@@ -223,20 +241,24 @@ class CompanionHost(
 
         wire.writeJson(CompanionAnswer.serializer(), CompanionAnswer(ok = true, proof = keys.hostProof.base64()))
         val channel = CompanionChannel(wire, sendKey = keys.hostKey, receiveKey = keys.remoteKey)
-        if (join.ticket == null) {
-            val id = bytes(CompanionCrypto.NONCE_BYTES).base64()
+        val id = join.ticket ?: bytes(CompanionCrypto.NONCE_BYTES).base64().also { id ->
             val ticket = bytes(CompanionCrypto.KEY_BYTES)
             synchronized(lock) { tickets[id] = ticket }
             channel.send(encode(CompanionMessage.Ticket(id, ticket.base64())))
         }
-        val remote = Remote(join.name.filterNot(Char::isISOControl).trim().take(MAX_NAME).ifEmpty { "リモコン" }, channel)
-        val names = synchronized(lock) {
-            if (closed) throw IOException("もう閉じた")
+        val remote = Remote(join.name.filterNot(Char::isISOControl).trim().take(MAX_NAME).ifEmpty { "リモコン" }, id, channel)
+        synchronized(lock) {
+            // 「全部切る」が、名乗りの途中に割り込んだときも、ここで切る。
+            if (closed || id !in tickets) throw IOException("もう閉じた")
+            // 電波が切れた端末が戻ったとき、残った古いつながりの時間切れを待たせない。
+            remotes.filter { it.ticket == id }.forEach {
+                remotes -= it
+                it.close()
+            }
             remotes += remote
             status?.let(remote::offer)
-            remotes.map { it.name }
+            listener.onRemotes(remotes.map { it.name })
         }
-        listener.onRemotes(names)
         return remote
     }
 
@@ -282,6 +304,12 @@ class CompanionHost(
         const val MAX_WRONG = 5
         const val MAX_REMOTES = 3
         private const val MAX_CONNECTIONS = 8
+
+        /** 合言葉を確かめる前の、1台あたりの本数。 */
+        private const val MAX_GREETING = 2
+
+        /** 続けてつながれても、ここで間が空くので、計算と電池を使わされない。 */
+        private const val ACCEPT_GAP_MS = 20L
         private const val HANDSHAKE_MS = 5_000
         private const val ACCEPT_RETRY_MS = 1_000L
         private const val MAX_NAME = 40

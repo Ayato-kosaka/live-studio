@@ -88,6 +88,10 @@ internal class DecodedVideo(private val clock: PlayoutClock) : FrameSource, Stre
     @Volatile
     private var handler: Handler? = null
 
+    /** 場面から外しても、相手はつながったまま送ってくる。終わったスレッドに積もうとすると、1コマごとに苦情を書くだけの計算になる。 */
+    @Volatile
+    private var closed = false
+
     // ここから下は復号のスレッドだけで触る。
     private lateinit var decoder: StreamDecoder
     private lateinit var listener: FrameSource.Listener
@@ -127,6 +131,7 @@ internal class DecodedVideo(private val clock: PlayoutClock) : FrameSource, Stre
 
     /** 受信のスレッドから。 */
     fun onFormat(format: VideoFormat) {
+        if (closed) return
         val target = synchronized(lock) {
             early = format
             handler
@@ -144,6 +149,7 @@ internal class DecodedVideo(private val clock: PlayoutClock) : FrameSource, Stre
 
     /** 受信のスレッドから。 */
     fun onFrame(frame: EncodedFrame) {
+        if (closed) return
         handler?.post {
             if (surface == null) return@post
             waiting.addLast(frame)
@@ -153,6 +159,7 @@ internal class DecodedVideo(private val clock: PlayoutClock) : FrameSource, Stre
 
     /** 受信のスレッドから。 */
     fun onEnded() {
+        if (closed) return
         synchronized(lock) { early = null }
         handler?.post {
             if (surface == null) return@post
@@ -225,6 +232,7 @@ internal class DecodedVideo(private val clock: PlayoutClock) : FrameSource, Stre
     }
 
     override fun close(onClosed: () -> Unit) {
+        closed = true
         val open = handler
         if (open == null) {
             onClosed()
@@ -261,6 +269,7 @@ internal class FeedSound : FeedAudio, StreamDecoder.Listener, AutoCloseable {
     /** 受信のスレッドだけで触る。 */
     private var handler: Handler? = null
     private var format: AudioFormat? = null
+    private var decoding = false
 
     @Volatile
     private var readAtMs = -READ_WITHIN_MS
@@ -291,6 +300,7 @@ internal class FeedSound : FeedAudio, StreamDecoder.Listener, AutoCloseable {
             stop()
             return
         }
+        decoding = true
         val target = handler ?: Handler(thread.looper).also { handler = it }
         target.post {
             val open = decoder ?: StreamDecoder(target, this).also { decoder = it }
@@ -307,6 +317,8 @@ internal class FeedSound : FeedAudio, StreamDecoder.Listener, AutoCloseable {
     }
 
     private fun stop() {
+        if (!decoding) return
+        decoding = false
         handler?.post { decoder?.close() }
     }
 

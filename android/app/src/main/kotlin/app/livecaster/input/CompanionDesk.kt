@@ -85,7 +85,8 @@ class CompanionDesk(
 
     private suspend fun renew(host: CompanionHost) {
         val code = withContext(Dispatchers.Default) { host.newCode() }
-        current.update { it.copy(code = code, blocked = false) }
+        // 計算のあいだに、待ち受けをやめた。
+        if (this.host === host) current.update { it.copy(code = code, blocked = false) }
     }
 
     private suspend fun serve() {
