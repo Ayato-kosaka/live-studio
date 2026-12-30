@@ -1,0 +1,85 @@
+import Foundation
+
+/// 記録の置き場。1配信1ファイル（`<sessionId>.jsonl`）。途中で落ちた回の記録も、同じように読める。
+public final class SessionLogDirectory: Sendable {
+    private static let suffix = ".jsonl"
+
+    private let directory: URL
+    private let lane = FileLane("session-logs")
+
+    public init(directory: URL) {
+        self.directory = directory
+    }
+
+    /// 新しい記録を始める。`sessionId` は英数字と `_` `-` で64字まで。
+    public func create(_ header: SessionHeader) throws -> any SessionLog {
+        FileSessionLog(file: try file(header.sessionId), header: header)
+    }
+
+    /// 新しい順。読めないファイルは入れない。
+    public func list() async -> [SessionHeader] {
+        await lane.run { [self] in entries().map(\.header) }
+    }
+
+    /// 無い、または読めなければ投げる。
+    public func summary(sessionId: String) async throws -> SessionSummary {
+        let source = try file(sessionId)
+        return try await lane.run { try SessionLogFile.summarize(source) }
+    }
+
+    /// 終わった回を書き出す。形は `SessionLog.export` と同じ。
+    public func export(sessionId: String, to target: URL) async throws {
+        let source = try file(sessionId)
+        try await lane.run {
+            let summary = try SessionLogFile.summarize(source)
+            try SessionLogFile.export(source, header: summary.header, summary: summary, to: target)
+        }
+    }
+
+    public func delete(sessionId: String) async throws {
+        let source = try file(sessionId)
+        await lane.run { try? FileManager.default.removeItem(at: source) }
+    }
+
+    /// 古い回から消して、`maxSessions` 回・`maxBytes` に収める。いちばん新しい回は、大きくても残す。配信を始める前に呼ぶ。
+    public func prune(maxSessions: Int = 50, maxBytes: Int64 = 500_000_000) async {
+        await lane.run { [self] in
+            var bytes: Int64 = 0
+            for (i, entry) in entries().enumerated() {
+                bytes += entry.bytes
+                if i > 0, i >= maxSessions || bytes > maxBytes { try? FileManager.default.removeItem(at: entry.file) }
+            }
+        }
+    }
+
+    private struct Entry {
+        let header: SessionHeader
+        let file: URL
+        let bytes: Int64
+    }
+
+    private func entries() -> [Entry] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files
+            .filter { $0.lastPathComponent.hasSuffix(Self.suffix) }
+            .compactMap { file in
+                guard let header = try? SessionLogFile.header(file) else { return nil }
+                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+                return Entry(header: header, file: file, bytes: Int64(size))
+            }
+            .sorted { $0.header.startedAtEpochMs > $1.header.startedAtEpochMs }
+    }
+
+    /// ファイル名にそのまま使うので、置き場の外を指せないようにする。
+    private func file(_ sessionId: String) throws -> URL {
+        let allowed = sessionId.utf8.allSatisfy { byte in
+            switch byte {
+            case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "a")...UInt8(ascii: "z"),
+                 UInt8(ascii: "A")...UInt8(ascii: "Z"), UInt8(ascii: "_"), UInt8(ascii: "-"): true
+            default: false
+            }
+        }
+        try require(allowed && (1...64).contains(sessionId.utf8.count), "記録の番号が正しくない")
+        return directory.appendingPathComponent(sessionId + Self.suffix)
+    }
+}
