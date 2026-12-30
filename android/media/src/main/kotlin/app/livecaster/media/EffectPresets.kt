@@ -19,7 +19,7 @@ object EffectPresets {
             "natural", "ナチュラル",
             EffectSettings(
                 smoothing = 0.45f, brightness = 0.05f,
-                shape = FaceShape(slim = 0.35f, jaw = 0.2f, eyeSize = 0.25f, noseWing = 0.2f),
+                shape = FaceShape(slim = 0.5f, jaw = 0.25f, eyeSize = 0.4f, noseWing = 0.25f),
                 skin = SkinCare(brightness = 0.2f, tone = 0.15f, darkCircle = 0.5f, smileLine = 0.4f, teeth = 0.3f, eyes = 0.3f),
             ),
         ),
@@ -27,7 +27,7 @@ object EffectPresets {
             "clear", "すっぴん風",
             EffectSettings(
                 smoothing = 0.6f,
-                shape = FaceShape(slim = 0.45f, jaw = 0.3f, eyeSize = 0.35f, noseWing = 0.3f),
+                shape = FaceShape(slim = 0.6f, jaw = 0.35f, eyeSize = 0.5f, noseWing = 0.35f),
                 skin = SkinCare(brightness = 0.3f, tone = 0.2f, gloss = 0.5f, darkCircle = 0.7f, smileLine = 0.6f, teeth = 0.5f, eyes = 0.4f),
                 makeup = Makeup("dew", 0.7f),
             ),
@@ -36,7 +36,7 @@ object EffectPresets {
             "sweet", "愛らしく",
             EffectSettings(
                 smoothing = 0.65f,
-                shape = FaceShape(slim = 0.6f, chin = 0.3f, jaw = 0.4f, eyeSize = 0.65f, eyeTilt = -0.15f, noseWing = 0.4f, mouthCorner = 0.4f),
+                shape = FaceShape(slim = 0.8f, chin = 0.2f, jaw = 0.4f, eyeSize = 0.8f, eyeTilt = -0.15f, noseWing = 0.4f, mouthCorner = 0.4f),
                 skin = SkinCare(brightness = 0.35f, tone = 0.35f, gloss = 0.4f, darkCircle = 0.7f, smileLine = 0.7f, teeth = 0.6f, eyes = 0.6f),
                 makeup = Makeup("sakura", 0.85f),
             ),
@@ -45,7 +45,7 @@ object EffectPresets {
             "crisp", "凛と",
             EffectSettings(
                 smoothing = 0.5f,
-                shape = FaceShape(slim = 0.5f, chin = -0.15f, jaw = 0.6f, cheekbone = 0.4f, eyeSize = 0.3f, eyeTilt = 0.35f, noseBridge = 0.6f, noseWing = 0.4f),
+                shape = FaceShape(slim = 0.65f, chin = -0.15f, jaw = 0.6f, cheekbone = 0.3f, eyeSize = 0.4f, eyeTilt = 0.35f, noseBridge = 0.6f, noseWing = 0.4f),
                 skin = SkinCare(brightness = 0.15f, darkCircle = 0.6f, smileLine = 0.6f, teeth = 0.5f, eyes = 0.5f, contour = 0.6f),
                 makeup = Makeup("chestnut", 0.7f),
             ),
@@ -54,7 +54,7 @@ object EffectPresets {
             "gala", "華やか",
             EffectSettings(
                 smoothing = 0.7f,
-                shape = FaceShape(slim = 0.7f, chin = 0.15f, jaw = 0.5f, cheekbone = 0.3f, eyeSize = 0.6f, eyeTilt = 0.2f, noseBridge = 0.5f, noseWing = 0.5f, mouthCorner = 0.3f),
+                shape = FaceShape(slim = 0.85f, chin = 0.1f, jaw = 0.5f, cheekbone = 0.25f, eyeSize = 0.75f, eyeTilt = 0.2f, noseBridge = 0.5f, noseWing = 0.5f, mouthCorner = 0.3f),
                 skin = SkinCare(brightness = 0.35f, tone = 0.2f, gloss = 0.5f, darkCircle = 0.8f, smileLine = 0.8f, teeth = 0.7f, eyes = 0.7f, contour = 0.5f),
                 makeup = Makeup("rose", 0.9f),
             ),

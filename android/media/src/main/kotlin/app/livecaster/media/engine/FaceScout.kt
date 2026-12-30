@@ -40,6 +40,10 @@ internal class FaceScout(
         fun run(block: () -> Unit)
 
         fun close()
+
+        fun failed(message: String, cause: Throwable) {
+            Log.e("FaceScout", message, cause)
+        }
     }
 
     private class Background : Work {
@@ -69,6 +73,9 @@ internal class FaceScout(
     private var broken = false
     private var lastNs = Long.MIN_VALUE
     private var lastSearchNs = Long.MIN_VALUE
+
+    /** 次に探す区切り（[Roi.sections]）。 */
+    private var section = 0
     private var lastKey: Any? = null
 
     // 検出のスレッドだけで触る。
@@ -87,6 +94,7 @@ internal class FaceScout(
             reading?.let { gl.cancelRead(it.second) }
             reading = null
             lastSearchNs = Long.MIN_VALUE
+            section = 0
         }
         collect()
         reports.getAndSet(null)?.let { if (it.source == key) tracker.accept(it) }
@@ -104,7 +112,8 @@ internal class FaceScout(
         if (faces.isEmpty() && !search) return
         lastNs = atNs
         if (search) lastSearchNs = atNs
-        val job = FaceSheet(atNs, faces, if (search) Roi.whole(space.width, space.height) else null, key)
+        val sections = Roi.sections(space.width, space.height)
+        val job = FaceSheet(atNs, faces, if (search) sections[section++ % sections.size] else null, key)
         val target = sheet ?: gl.createTarget(FaceNets.MESH_SIZE, SHEET_ROWS).also { sheet = it }
         gl.bindTarget(target, target.width, target.height)
         gl.clear()
@@ -112,7 +121,7 @@ internal class FaceScout(
         for ((i, face) in faces.withIndex()) {
             painter.copy(item.texture, space, face.second, FaceNets.MESH_SIZE, cell(i * FaceNets.MESH_SIZE, FaceNets.MESH_SIZE))
         }
-        job.whole?.let {
+        job.searched?.let {
             painter.copy(item.texture, space, it, FaceNets.DETECT_SIZE, cell(faces.size * FaceNets.MESH_SIZE, FaceNets.DETECT_SIZE))
         }
         reading = job to gl.startRead(target, job.rows)
@@ -137,10 +146,10 @@ internal class FaceScout(
                 val ready = reader ?: FaceReader(openNets().also { nets = it }).also { reader = it }
                 reports.set(ready.read(job, into))
             } catch (e: RuntimeException) {
-                Log.e(TAG, "顔を探せない", e)
+                work.failed("顔を探せない", e)
                 broken = true
             } catch (e: LinkageError) {
-                Log.e(TAG, "顔を探す部品を読めない", e)
+                work.failed("顔を探す部品を読めない", e)
                 broken = true
             } finally {
                 busy = false
@@ -162,7 +171,6 @@ internal class FaceScout(
     }
 
     private companion object {
-        const val TAG = "FaceScout"
         const val SHEET_ROWS = FaceReader.MAX_FACES * FaceNets.MESH_SIZE + FaceNets.DETECT_SIZE
 
         /** 顔が映っているあいだ、ほかの顔を探す間隔。 */

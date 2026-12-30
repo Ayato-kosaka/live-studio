@@ -21,6 +21,23 @@ internal data class Roi(val cx: Float, val cy: Float, val size: Float, val angle
         /** 絵の全体が入る正方形。余った所は端の色が延びる。 */
         fun whole(width: Int, height: Int) = Roi(width / 2f, height / 2f, max(width, height).toFloat(), 0f)
 
+        /**
+         * 顔を探す場所。1回に1か所ずつ、順に見る。
+         *
+         * 絵の全体を 128 画素に縮めると、短い辺の 16% より小さい顔（自撮り棒や、離れて置いた端末）は潰れて見つからない。
+         * 全体のあとに、短い辺を1辺とする正方形を長い辺に沿って重ねながら見て、その約半分の大きさまで拾う。
+         */
+        fun sections(width: Int, height: Int): List<Roi> {
+            val short = min(width, height).toFloat()
+            val spare = max(width, height) - short
+            // 正方形に近い絵では、全体と変わらない。
+            if (spare < 0.2f * short) return listOf(whole(width, height))
+            return listOf(whole(width, height)) + listOf(0.5f, 0f, 1f).map { along ->
+                val at = short / 2 + spare * along
+                if (width > height) Roi(at, short / 2, short, 0f) else Roi(short / 2, at, short, 0f)
+            }
+        }
+
         /** 目を結ぶ線が水平になるように回し、少し広く取る（モデルが覚えた切り方と同じ）。 */
         fun around(points: FloatArray, stride: Int = 3): Roi {
             val a = FacePoint.RIGHT_EYE_OUTER * stride

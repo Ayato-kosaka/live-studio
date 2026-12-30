@@ -148,7 +148,8 @@ def paint(uv):
     forehead = P.polygon(np.vstack([uv[TOP_RING], (uv[TOP_RING] + (top - uv[TOP_RING]) * 0.80)[::-1]]))
     skin = np.clip(gaussian_filter(np.maximum(oval, forehead), 0.018 * SIZE) * 2 - 1, 0, 1)
     nostril = both(lambda: P.blob(uv[[98, 97, 2, 60, 75]].mean(0), 0.028, 0.014))
-    keep_out = 1 - (1 - grow(eye, 0.008, 2.2)) * (1 - grow(brow_shape, 0.007, 1.9)) * (1 - grow(lips, 0.006, 1.7)) * (1 - 0.9 * nostril)
+    # まゆの毛は、シェーダーが強い境目として避ける。形で抜くと、まゆの細い人のまわりに肌の粗い所が残る
+    keep_out = 1 - (1 - grow(eye, 0.008, 2.2)) * (1 - 0.15 * grow(brow_shape, 0.007, 1.9)) * (1 - grow(lips, 0.006, 1.7)) * (1 - 0.9 * nostril)
     skin = skin * (1 - keep_out)
     under = both(lambda: P.polygon(np.vstack([smooth(lerp(LOW1, LOW2, 0.1)[1:8]), smooth(lerp(LOW2, LOW3, 0.75)[1:8])[::-1]]), 0.012))
     under = np.clip(under * 1.25, 0, 1) * (0.6 + 0.4 * np.clip((0.40 - side * 1.0) * 4, 0, 1)) * (1 - grow(eye, 0.004, 1.5))
@@ -171,8 +172,8 @@ def paint(uv):
     line = np.clip(oval - gaussian_filter(oval, 0.045 * SIZE), 0, 1) * 2.2
     shade = np.maximum(np.clip(hollow * 1.15, 0, 1), np.clip(line, 0, 1) * (0.55 + 0.45 * np.clip((yy - 0.55) * 4, 0, 1)))
     shade = gaussian_filter(np.clip(shade, 0, 1), 0.010 * SIZE) * (1 - grow(lips, 0.02, 1.5))
-    ridge = P.stroke(smooth(pt([8, 168, 6, 197, 195, 5, 4])), [0.010, 0.012, 0.012, 0.013, 0.020], 0.007)
-    ridge = np.clip(ridge * 1.35, 0, 1)
+    ridge = P.stroke(smooth(pt([8, 168, 6, 197, 195, 5, 4])), [0.010, 0.012, 0.012, 0.013, 0.020], 0.012)
+    ridge = np.clip(ridge * 1.45, 0, 1)
     wall = both(lambda: P.stroke(smooth(pt([193, 122, 196, 236, 198])), [0.026, 0.020, 0.018, 0.020, 0.018], 0.010))
     wall = np.clip(wall * 1.2, 0, 1) * (1 - ridge)
     b = np.stack([shade, ridge, wall, np.zeros_like(shade)], -1)
@@ -182,17 +183,19 @@ def paint(uv):
     dist = np.abs(yy - np.interp(xx, *smooth(pt([61, 78, 80, 13, 310, 308, 291])).T))
     inner = lip * np.exp(-((dist / 0.021) ** 2)) * np.clip(1.25 - (side / 0.105) ** 2, 0, 1)
     lip = lip * (1 - 0.0 * slit)
-    cheek = both(lambda: P.blob(uv[[50, 123, 117, 205]].mean(0) + [0.012, -0.010], 0.125, 0.075, -20, 1.0))
-    cheek = np.clip(cheek * 1.05, 0, 1) * (1 - grow(eye, 0.012, 2)) * np.clip(gaussian_filter(oval, 0.012 * SIZE) * 2 - 1, 0, 1)
-    # まゆ: 上下の点の間を、眉山から眉尻へ細くして塗る
+    cheek = both(lambda: P.blob(uv[[50, 123, 117, 205]].mean(0) + [0.006, -0.012], 0.140, 0.085, -24, 0.85))
+    cheek = np.clip(cheek * 0.95, 0, 1) * (1 - grow(eye, 0.012, 2)) * np.clip(gaussian_filter(oval, 0.012 * SIZE) * 2 - 1, 0, 1)
+    # まゆ: 色を付けてよい範囲。実際に塗る所は、シェーダーが生えている毛に沿って決めるので、広めに取る
     mid = (smooth(pt(BROW_UP)) + smooth(pt(BROW_LOW))) / 2
-    brow = both(lambda: P.stroke(mid, [0.006, 0.017, 0.024, 0.026, 0.020], 0.0055))
+    brow = both(lambda: P.stroke(mid, [0.022, 0.034, 0.042, 0.044, 0.036], 0.0080))
     hair = 0.94 + 0.06 * np.sin((xx * np.where(xx < .5, 1, -1) * 0.9 + yy * 0.6) * 2 * np.pi * 85)
     brow = np.clip(brow * 1.12, 0, 1) * hair
     c = np.stack([lip, inner, cheek, brow], -1)
 
     # --- 面4: まぶたの色・締める色・アイライン・涙袋
-    lid = both(lambda: P.polygon(np.vstack([smooth(pt(EYE_UP)), smooth(lerp(LID1, LID2, 0.62))[::-1]]), 0.012))
+    lid = both(lambda: P.polygon(np.vstack([smooth(pt(EYE_UP)), smooth(lerp(LID1, LID2, 0.66))[::-1]]), 0.016))
+    # 目頭の側は薄くする。同じ濃さで塗ると、色の板を貼ったように見える
+    lid = lid * (0.45 + 0.55 * np.clip((side - 0.075) / 0.085, 0, 1))
     shadow = np.clip(lid * 1.3, 0, 1) * (1 - grow(eye, 0.0015, 1.2)) * (1 - 0.75 * brow_shape)
     outer = lambda: np.clip((0.5 - xx - 0.105) / 0.10, 0, 1)
     deep = both(lambda: np.clip(P.polygon(np.vstack([smooth(pt(EYE_UP)), smooth(lerp(LID1, LID2, 0.10))[::-1]]), 0.007) * 1.35, 0, 1) * (0.35 + 0.65 * outer()))

@@ -58,12 +58,31 @@ float bodySkin(vec3 c) {
 }
 #endif
 
+#if SKIN || MAKEUP
+// 粗いぼかし（uSoft）を、髪と肌の境目で階段にせずに読む。まわりの4つのうち、その画素と明るさの近い側だけを使う。
+vec3 softAt(vec3 like) {
+    vec3 sum = vec3(0.0);
+    float weight = 0.0;
+    float y = luma(like);
+    float reach = 5.0 / max(0.12, uSkinTone.a);
+    for (int i = 0; i < 4; i++) {
+        vec2 to = vec2(i < 2 ? -1.0 : 1.0, (i == 0 || i == 2) ? -1.0 : 1.0) * 0.0045;
+        vec3 s = texture(uSoft, vMap + to).rgb;
+        float d = (luma(s) - y) * reach;
+        float w = exp(-d * d) + 0.002;
+        sum += s * w;
+        weight += w;
+    }
+    return sum / weight;
+}
+#endif
+
 vec3 face(vec3 c) {
 #if SKIN || MAKEUP
     vec2 edge = min(vMap, 1.0 - vMap);
     float inBox = smoothstep(0.0, 0.03, min(edge.x, edge.y)) * uStrength;
     vec3 tile = texture(uTile, vMap).rgb;
-    vec3 soft = texture(uSoft, vMap).rgb;
+    vec3 soft = softAt(tile);
     vec4 skinMap = texture(uMapSkin, vMap) * inBox;
     float light = uSkinTone.a / 0.72;
 #endif
@@ -97,7 +116,9 @@ vec3 face(vec3 c) {
 
     // 顔と、つながって見える首・耳へ。
     float body = max(skin, 0.85 * bodySkin(c) * uStrength);
-    vec3 lifted = c + uCare.y * (uCare.y > 0.0 ? 0.62 : 0.55) * c * (1.0 - c);
+    // 色ごとに持ち上げると、濃い肌では赤みが抜けて灰色に寄る。暗い所ほど、色の比を保って持ち上げる。
+    float depth = luma(c);
+    vec3 lifted = c + uCare.y * (uCare.y > 0.0 ? 0.62 : 0.55) * c * (1.0 - mix(vec3(depth), c, smoothstep(0.35, 0.75, depth)));
     vec3 rosy = uCare.z > 0.0
         ? vec3(1.0, 1.0, 1.0) + uCare.z * vec3(0.045, -0.040, 0.012)
         : vec3(1.0, 1.0, 1.0) - uCare.z * vec3(-0.01, -0.085, -0.17);
@@ -108,7 +129,7 @@ vec3 face(vec3 c) {
     vec3 deepSkin = vec3(0.80, 0.70, 0.66);
     c *= mix(vec3(1.0), deepSkin, form.r * uForm.x * 0.75 * like);
     c *= mix(vec3(1.0), vec3(0.90, 0.85, 0.83), form.b * max(uForm.x * 0.8, uForm.y));
-    c += (1.0 - c) * c * form.g * max(uForm.x, uForm.y) * 0.55;
+    c += (1.0 - c) * c * form.g * max(uForm.x, uForm.y) * 0.40;
 
     // つや。もともと光の当たっている所を中心に、白でなく肌の明るい色を足す。
     float lit = smoothstep(0.80, 1.25, luma(soft) / uSkinTone.a);
@@ -149,7 +170,19 @@ vec3 face(vec3 c) {
     c = mix(c, lip, lipMap.r * uLip.a * clamp(inner, 0.0, 1.0));
 
     // まゆ・まぶた・目のきわ。肌に色を重ねて沈める。
-    c = mix(c, min(c, uBrow.rgb * exposure * (0.55 + 0.9 * luma(c))), lipMap.a * uBrow.a);
+    // まゆは、いま生えている所に沿わせる。点から決めた形だけで塗ると、まゆの細い人・剃った人で二重になる。
+    if (lipMap.a * uBrow.a > 0.002) {
+        float skinY = max(luma(soft), 0.05);
+        float near = 0.0;
+        for (int i = -3; i <= 3; i++) {
+            float dark = 1.0 - luma(texture(uTile, vMap + vec2(0.0, float(i) * 0.0045)).rgb) / skinY;
+            near += clamp(dark, 0.0, 1.0) * (4.0 - abs(float(i))) / 16.0;
+        }
+        float hair = smoothstep(0.10, 0.42, 1.0 - shade / skinY);
+        float beside = smoothstep(0.05, 0.32, near);
+        float grown = max(hair, 0.55 * beside);
+        c = mix(c, min(c, uBrow.rgb * exposure * (0.55 + 0.9 * luma(c))), lipMap.a * uBrow.a * grown);
+    }
     vec3 lid = uShadow.rgb / 0.86;
     c = mix(c, c * lid, eyeMap.r * uShadow.a);
     c += eyeMap.r * uEyeLook.x * uShadow.a * c * (1.0 - c) * 0.85 * smoothstep(0.75, 1.2, luma(soft) / uSkinTone.a);

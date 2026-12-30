@@ -206,7 +206,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("05-effects")
         reach("愛らしく")
         reach("顔の形")
-        reach("小顔 60")
+        reach("小顔 80")
         shot("05-effects-shape")
         reach("メイク")
         shot("05-effects-makeup")

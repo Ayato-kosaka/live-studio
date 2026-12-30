@@ -28,15 +28,16 @@ internal class ShapeField {
     /**
      * [out] に、[Grid] の点ごとのずれ（x, y）を書く。
      * @param local 顔の中の座標の点（x, y, z）。[pose] はそれに合わせた頭の向き。
+     * @param others ほかの顔の中心（x, y）、その顔の幅を 1 とした自分の大きさ、効かせている割合。
      * @return 動かすものがあったか。無ければ [out] は 0。
      */
-    fun compute(shape: FaceShape, local: FloatArray, pose: HeadPose, out: FloatArray): Boolean {
+    fun compute(shape: FaceShape, local: FloatArray, pose: HeadPose, out: FloatArray, others: List<FloatArray> = emptyList()): Boolean {
         out.fill(0f)
         // 横を向くほど点の位置があいまいになるので、弱めていく。
         val turned = kotlin.math.abs(pose.yawDeg)
         val k = 1f - smoothStep(38f, 68f, turned)
         if (shape.isNeutral || k <= 0f) return false
-        place(shape, local, pose, k)
+        place(shape, local, pose, k, others)
         if (!solve()) return false
         evaluate(out)
         // 点が近すぎて行き先がぶつかると、絵が折り重なる。そうなる手前まで、全体を弱める。
@@ -116,7 +117,7 @@ internal class ShapeField {
         count++
     }
 
-    private fun place(s: FaceShape, p: FloatArray, pose: HeadPose, k: Float) {
+    private fun place(s: FaceShape, p: FloatArray, pose: HeadPose, k: Float, others: List<FloatArray>) {
         count = 0
         val r = pose.rotation
         // 頭の横・縦の軸を絵の上に写したもの。横を向くと、横の動きがそのぶん短く写る。
@@ -148,13 +149,18 @@ internal class ShapeField {
         val rightRoom = kotlin.math.min(room(127, 33), room(58, 61))
         val leftRoom = kotlin.math.min(room(356, 263), room(288, 291))
 
+        /**
+         * 横だけを細くすると、顔が縦に長く見えて小さくならない。鼻の下からあご先までを、口ごと短くする。
+         */
+        fun lift(t: Float) = -SLIM_UP * s.slim * smoothStep(0.30f, 1.02f, t)
+
         // --- 輪郭
         for (i in FacePoint.OVAL) {
             val t = height(i)
             val side = cm(i, ax, ay, az) * pose.scale
             // 横の動きは1本の曲線に足し合わせてから頭打ちにする。別々に押すと、強くしたときに輪郭が波打つ。
             val narrow = SLIM * s.slim * slimProfile(t) + JAW * s.jaw * bump(t, 0.60f, 0.46f) +
-                CHEEKBONE * s.cheekbone * bump(t, 0.20f, 0.46f) +
+                CHEEKBONE * s.cheekbone * bump(t, 0.25f, 0.44f) +
                 // 短くするときは先を丸く、長くするときは先を細く。
                 (if (s.chin < 0) -0.09f * s.chin else -0.04f * s.chin) * bump(t, 0.90f, 0.34f)
             var kept = kotlin.math.abs(side) * (1 - softLimit(narrow, MAX_NARROW))
@@ -163,12 +169,13 @@ internal class ShapeField {
             val room = eye + 0.62f * (kotlin.math.abs(side) - eye)
             kept = max(kept, room + (kept - room) * smoothStep(0.10f, 0.42f, kotlin.math.abs(t)))
             val across = (kept - kotlin.math.abs(side)) * if (side < 0) -rightRoom else leftRoom
-            var down = -SLIM_UP * s.slim * smoothStep(0.45f, 1f, t)
+            var down = lift(t)
             down -= CHIN * s.chin * smoothStep(0.62f, 1f, t)
             down += FOREHEAD * s.forehead * smoothStep(-0.05f, -0.42f, t)
             move(i, across, down)
         }
-        // --- 輪郭の外で、動かさない輪
+        // --- 輪郭の外。動かさない輪と、その手前で動きを半分にする輪。
+        // 半分の輪が無いと、こめかみの外の髪が輪郭より大きく引き込まれて、頭の形が波打つ。
         val cx = pose.tx
         val cy = pose.ty
         for (n in FacePoint.OVAL.indices step 2) {
@@ -176,7 +183,11 @@ internal class ShapeField {
             val dx = p[i * 3] - cx
             val dy = p[i * 3 + 1] - cy
             val length = max(hypot(dx, dy), 0.2f)
-            control(p[i * 3] + dx / length * RING, p[i * 3 + 1] + dy / length * RING)
+            val away = clearance(p[i * 3], p[i * 3 + 1], dx / length, dy / length, others)
+            control(p[i * 3] + dx / length * away, p[i * 3 + 1] + dy / length * away)
+            val half = away * HALF_WAY
+            // 輪郭の点は、出す側から見た向きで持っている。
+            control(p[i * 3] + dx / length * half, p[i * 3 + 1] + dy / length * half, -vx[n] * HALF, -vy[n] * HALF)
         }
         // --- 目
         for ((eye, outward) in EYES) {
@@ -210,9 +221,9 @@ internal class ShapeField {
 
         // --- 鼻
         val noseSide = { i: Int -> cm(i, ax, ay, az) * pose.scale }
-        for (i in FacePoint.RIGHT_WING + FacePoint.LEFT_WING) move(i, -noseSide(i) * (NOSE_WING * s.noseWing + SLIM_INNER * s.slim), 0f)
+        for (i in FacePoint.RIGHT_WING + FacePoint.LEFT_WING) move(i, -noseSide(i) * (NOSE_WING * s.noseWing + SLIM_INNER * s.slim), lift(height(i)))
         for (i in FacePoint.RIGHT_BRIDGE + FacePoint.LEFT_BRIDGE) move(i, -noseSide(i) * NOSE_BRIDGE * s.noseBridge, 0f)
-        for (i in FacePoint.MID_LINE) move(i, 0f, 0f)
+        for (i in FacePoint.MID_LINE) move(i, 0f, lift(height(i)))
 
         // --- 口
         var mx = 0f
@@ -230,11 +241,34 @@ internal class ShapeField {
                 else -> 0f
             }
             val side = if (noseSide(i) < 0) -1f else 1f
-            val lift = MOUTH_CORNER * s.mouthCorner * edge
-            val dx = (p[i * 3] - mx) * grow + lift * (side * 0.45f * ax - bx)
-            val dy = (p[i * 3 + 1] - my) * grow + lift * (side * 0.45f * ay - by)
+            val corner = MOUTH_CORNER * s.mouthCorner * edge
+            val rise = lift(height(i))
+            val dx = (p[i * 3] - mx) * grow + corner * (side * 0.45f * ax - bx) + rise * bx
+            val dy = (p[i * 3 + 1] - my) * grow + corner * (side * 0.45f * ay - by) + rise * by
             control(p[i * 3], p[i * 3 + 1], dx * k, dy * k)
         }
+    }
+
+    /**
+     * 輪郭の1点から外へ、動かしてよい長さ。となりの顔に近い側では、2人の境目の手前までにする。
+     * 境目まで動かすと、間にある髪が両側へ引かれてとがる。
+     */
+    private fun clearance(x: Float, y: Float, dx: Float, dy: Float, others: List<FloatArray>): Float {
+        var away = RING
+        for ((ox, oy, scale, strength) in others) {
+            // 0 より大きければ、境目を越えている。
+            fun over(t: Float) = hypot(x + dx * t, y + dy * t) - hypot(x + dx * t - ox, y + dy * t - oy) * scale + NEAR_BORDER
+            var t = MIN_RING
+            var last = over(t)
+            while (last < 0f && t < RING) {
+                val next = over(t + STEP)
+                // 刻みの間は比で割り出す。刻みのままだと、2人が動くたびに輪が跳ぶ。
+                t += if (next > 0f) STEP * last / (last - next) else STEP
+                last = next
+            }
+            away = kotlin.math.min(away, RING + (t.coerceAtMost(RING) - RING) * strength)
+        }
+        return away
     }
 
     /** 全部の点をちょうど満たす重みを、コレスキー分解で解く。 */
@@ -281,7 +315,7 @@ internal class ShapeField {
     }
 
     private fun slimProfile(t: Float): Float =
-        smoothStep(-0.45f, 0.45f, t)
+        smoothStep(-1.05f, 0.70f, t)
 
     /** 小さいうちはそのまま、[limit] に近づくほど伸びにくくする。 */
     private fun softLimit(x: Float, limit: Float): Float = limit * tanh(x / limit)
@@ -294,7 +328,7 @@ internal class ShapeField {
     companion object {
         // どれも、いちばん強くしたとき（値 1）の量。長さは顔の幅に対する割合。
         const val SLIM = 0.19f
-        const val SLIM_UP = 0.030f
+        const val SLIM_UP = 0.080f
         const val JAW = 0.13f
         const val CHEEKBONE = 0.10f
         const val CHIN = 0.060f
@@ -314,11 +348,20 @@ internal class ShapeField {
 
         private const val REACH = 0.62f
         private const val RING = 0.34f
+
+        /** となりの顔が近いときの、[RING] のいちばん短い長さと、境目からの余裕。 */
+        private const val MIN_RING = 0.10f
+        private const val NEAR_BORDER = 0.10f
+        private const val STEP = 0.04f
+
+        /** 動きを半分にする輪の、輪郭からの近さと割合。 */
+        private const val HALF_WAY = 0.50f
+        private const val HALF = 0.5f
         private const val RIDGE = 0.004f
         private const val MIN_AREA = 0.18f
         private const val EYE_CM = 2.6f
         private const val FACE_CM = 12f
-        private const val MAX_CONTROLS = 160
+        private const val MAX_CONTROLS = 176
         private val UNDER_EYES = intArrayOf(230, 232, 121, 450, 452, 350)
         private val EYES = listOf(FacePoint.RIGHT_EYE to -1f, FacePoint.LEFT_EYE to 1f)
     }

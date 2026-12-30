@@ -144,8 +144,13 @@ internal class FaceLab(private val gl: JvmGl, private val nets: FaceNets) : Auto
 
     var scout = newScout()
 
-    fun item(texture: Int, w: Int, h: Int, frame: Frame = Frame.FULL, radius: Float = 0f, opacity: Float = 1f, face: FacePass? = null) =
-        DrawItem.Camera(texture, Geometry.FLIP_Y, SourceShape(w, h, followsDevice = false), 0, frame, opacity, radius, face)
+    /** 端末の向きと、OS による左右の反転。ふだんは、はじめから立っている絵。 */
+    var turned: Pair<SourceShape, Int>? = null
+
+    fun item(texture: Int, w: Int, h: Int, frame: Frame = Frame.FULL, radius: Float = 0f, opacity: Float = 1f, face: FacePass? = null): DrawItem.Camera {
+        val (source, rotation) = turned ?: (SourceShape(w, h, followsDevice = false) to 0)
+        return DrawItem.Camera(texture, Geometry.FLIP_Y, source, rotation, frame, opacity, radius, face)
+    }
 
     /** 止まった絵を、追跡が落ち着くまで見せる。 */
     fun settle(texture: Int, w: Int, h: Int, frames: Int = 24): List<FaceView> {

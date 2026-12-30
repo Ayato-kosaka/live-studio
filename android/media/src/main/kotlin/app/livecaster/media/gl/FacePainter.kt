@@ -12,6 +12,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * 顔の補正を描く。1つの顔につき、
@@ -80,13 +81,15 @@ internal class FacePainter(
         for ((i, face) in pass.faces.withIndex()) {
             val slot = slots[i]
             slot.face = face
-            slot.moved = slot.field.compute(look.shape, face.points, face.pose, slot.offsets)
+            val others = pass.faces.filter { it !== face }.map { floatArrayOf(face.localX(it.cx, it.cy), face.localY(it.cx, it.cy), face.size / it.size, it.strength) }
+            slot.moved = slot.field.compute(look.shape, face.points, face.pose, slot.offsets, others)
+            // 混ぜる前に弱める。片方だけ現れかけ・消えかけのときも、境目で両方の値がそろう。
+            if (face.strength < 1f) for (n in slot.offsets.indices) slot.offsets[n] *= face.strength
         }
         if (active > 1) keepApart()
         for (i in 0 until active) {
             val slot = slots[i]
-            val k = slot.face.strength
-            if (k < 1f) for (n in slot.offsets.indices) slot.offsets[n] *= k
+            if (slot.moved) keepInside(slot)
             gl.updateMesh(slot.patch, slot.offsets)
             if (look.hasSkin || look.makeup != null) drawTiles(item, slot)
         }
@@ -122,6 +125,33 @@ internal class FacePainter(
                 out[n * 2] = out[n * 2] * mine + dx * (1 - mine)
                 out[n * 2 + 1] = out[n * 2 + 1] * mine + dy * (1 - mine)
             }
+        }
+    }
+
+    /**
+     * 顔が画面の端にあるとき、絵の外を引き込まない。外には、端の色が延びた筋か、切り落とす前の要らない画素しか無い。
+     * 端までの残りの半分を超えさせない。残りいっぱいまで許すと、端の数画素が筋のように延びる。
+     */
+    private fun keepInside(slot: Slot) {
+        val face = slot.face
+        val reach = 1.7f * face.size
+        if (face.cx > reach && face.cy > reach && face.cx < space.width - reach && face.cy < space.height - reach) return
+        val c = cos(face.roll) * face.size
+        val s = sin(face.roll) * face.size
+        fun held(at: Float, by: Float, end: Float): Float {
+            val left = (if (by < 0) at else end - at).coerceAtLeast(0f) / 2
+            return if (by == 0f || left == 0f) 0f else left * tanh(by / left)
+        }
+        for (n in 0 until ShapeField.Grid.POINTS) {
+            val ox = slot.offsets[n * 2]
+            val oy = slot.offsets[n * 2 + 1]
+            if (ox == 0f && oy == 0f) continue
+            val x = ShapeField.Grid.x(n)
+            val y = ShapeField.Grid.y(n)
+            val dx = held(face.viewX(x, y), ox * c - oy * s, space.width.toFloat())
+            val dy = held(face.viewY(x, y), ox * s + oy * c, space.height.toFloat())
+            slot.offsets[n * 2] = (dx * c + dy * s) / (face.size * face.size)
+            slot.offsets[n * 2 + 1] = (-dx * s + dy * c) / (face.size * face.size)
         }
     }
 
@@ -420,7 +450,7 @@ internal class FacePainter(
             }
             wearPoints[n++] = x
             wearPoints[n++] = y
-            wearPoints[n++] = facing(part, pose.rotation, u, v)
+            wearPoints[n++] = facing(part, pose.rotation, u, v) * part.shown(u)
         }
         val mesh = checkNotNull(wearMesh)
         gl.updateMesh(mesh, wearPoints)
@@ -490,7 +520,7 @@ internal class FacePainter(
         const val BOX_H = 1.48f
 
         /** 額をひろげる長さ。 */
-        const val FOREHEAD = 0.20f
+        const val FOREHEAD = 0.30f
 
         /** ぼかしの1歩。四角の幅に対する割合。 */
         const val SPREAD = 0.0078f

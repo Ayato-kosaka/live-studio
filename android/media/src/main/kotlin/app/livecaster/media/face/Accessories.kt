@@ -28,6 +28,8 @@ class Accessory internal constructor(
         val v1: Float,
         val columns: Int,
         val rows: Int,
+        /** 板の左右の位置（0〜1）ごとの濃さ。髪の中へ入って見えなくなる端を、宙に浮かせず消す。 */
+        val shown: (across: Float) -> Float = { 1f },
         val at: (across: Float, down: Float) -> FloatArray,
     )
 
@@ -74,16 +76,20 @@ object Accessories {
 
     private fun temple(side: Float): Accessory.Part = Accessory.Part(
         if (side < 0) 1f else 0f, 0.75f, if (side < 0) 0f else 1f, 1f, 6, 1,
+        shown = { across -> 1f - smoothStep(0.25f, 0.85f, if (side < 0) 1 - across else across) },
     ) { across, down ->
         val back = if (side < 0) 1 - across else across
         floatArrayOf(side * (7.35f + 0.75f * back), 3.15f - 0.6f * back * back + (0.5f - down) * 1.6f, 3.5f - 5.2f * back)
     }
 
     /** 頭を囲む輪の前側。 */
-    private fun crown() = Accessory.Part(0f, 0f, 1f, 1f, 28, 3) { across, down ->
+    private fun crown() = Accessory.Part(
+        0f, 0f, 1f, 1f, 28, 3,
+        shown = { across -> 1f - smoothStep(0.72f, 0.96f, kotlin.math.abs(across - 0.5f) * 2) },
+    ) { across, down ->
         val a = (across - 0.5f) * Math.toRadians(168.0).toFloat()
         val tall = (0.5f - down) * 6.6f
-        floatArrayOf(8.7f * sin(a), 9.9f + tall + 0.5f * (1 - cos(a)), -2.6f + (9.3f - 0.12f * tall) * cos(a))
+        floatArrayOf(8.3f * sin(a), 9.9f + tall - 0.6f * (1 - cos(a)), -2.6f + (9.3f - 0.12f * tall) * cos(a))
     }
 
     private const val EAR_CM = 8.4f

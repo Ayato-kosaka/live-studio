@@ -35,9 +35,7 @@ import app.livecaster.media.camera.CameraPlan
 import app.livecaster.media.encode.SinkHub
 import app.livecaster.media.encode.VideoEncoder
 import app.livecaster.media.encode.VideoSpec
-import app.livecaster.media.face.FaceBudget
 import app.livecaster.media.face.FaceLook
-import app.livecaster.media.face.LiteRtNets
 import app.livecaster.media.gl.AndroidGl
 import app.livecaster.media.gl.ColorAdjust
 import app.livecaster.media.gl.ColorStage
@@ -45,7 +43,6 @@ import app.livecaster.media.gl.Compositor
 import app.livecaster.media.gl.ContentRect
 import app.livecaster.media.gl.DrawItem
 import app.livecaster.media.gl.EglCore
-import app.livecaster.media.gl.FacePass
 import app.livecaster.media.gl.Geometry
 import app.livecaster.media.gl.GlException
 import app.livecaster.media.gl.GpuTimer
@@ -163,13 +160,12 @@ internal class VideoPipeline(
     private lateinit var egl: EglCore
     private lateinit var gl: AndroidGl
     private lateinit var compositor: Compositor
+    private lateinit var faces: FaceDesk
     private lateinit var gpuTimer: GpuTimer
     private lateinit var overlays: OverlayTextures
     private lateinit var widgets: WidgetTextures
     private val clockText = ClockText()
     private val alerts = AlertTimeline()
-    private val faceBudget = FaceBudget()
-    private var scout: FaceScout? = null
     private val pins = PinTimeline()
     private val comments = CommentFlow()
     private val reactions = ReactionStage()
@@ -345,6 +341,7 @@ internal class VideoPipeline(
         egl = EglCore()
         gl = AndroidGl()
         compositor = Compositor(gl)
+        faces = FaceDesk(gl, compositor)
         gpuTimer = GpuTimer()
         animations = AnimatedTextures(gl, assets, ::post)
         overlays = OverlayTextures(gl, ArtworkPainter(assets, design.shortSide), ::post)
@@ -380,7 +377,7 @@ internal class VideoPipeline(
             closing { overlays.close() }
             closing { animations.close() }
             closing { gpuTimer.close() }
-            closing { scout?.close() }
+            closing { faces.close() }
             closing { compositor.close() }
         }
         composed?.let { closing { gl.deleteTarget(it) } }
@@ -755,8 +752,7 @@ internal class VideoPipeline(
         val pip = plan.pip?.let { sources[it] }?.takeIf { it.hasImage }
         // 2台のときは、顔が映っている側（前のカメラ）だけを補正する。
         val corrected = if (pip?.facing == CameraFacing.FRONT) pip else shown
-        val look = faceBudget.next(settings.effects, quality, nowMs)
-        if (look == null) dropFaces()
+        val look = faces.plan(settings.effects, quality, nowMs)
 
         val moving = allows(OptionalLoad.MOTION)
         val drawnOverlays = HashSet<String>()
@@ -798,7 +794,7 @@ internal class VideoPipeline(
     }
 
     private fun camera(source: VideoSource, layer: Layer, radius: Float, mirrored: Boolean, look: FaceLook?): DrawItem.Camera {
-        fun item(face: FacePass?) = DrawItem.Camera(
+        val plain = DrawItem.Camera(
             texture = source.texture,
             surfaceMatrix = source.matrix,
             source = checkNotNull(source.shape).let { it.copy(mirrored = it.mirrored != mirrored) },
@@ -806,20 +802,8 @@ internal class VideoPipeline(
             frame = layer.frame,
             opacity = layer.opacity,
             cornerRadius = radius,
-            face = face,
         )
-        val plain = item(null)
-        if (look == null) return plain
-        val finder = scout ?: FaceScout(gl, ::LiteRtNets).also { scout = it }
-        val faces = finder.look(plain, compositor.facePainter(), System.nanoTime(), look.lookupsPerSec)
-        return if (faces.isEmpty()) plain else item(FacePass(look, faces))
-    }
-
-    /** 使わないあいだは、検出のスレッドも下ごしらえの置き場も持たない。 */
-    private fun dropFaces() {
-        scout?.close() ?: return
-        scout = null
-        compositor.releaseFaces()
+        return if (look == null) plain else faces.put(plain, look, System.nanoTime())
     }
 
     private fun feed(source: VideoSource, layer: Layer.Feed): DrawItem {

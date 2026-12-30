@@ -11,11 +11,11 @@ internal class FaceSheet(
     /** 番号（負は新しい顔）と切り抜いた場所。 */
     val faces: List<Pair<Int, Roi>>,
     /** 顔を探す用の切り抜き。このコマで探さないなら null。 */
-    val whole: Roi?,
+    val searched: Roi?,
     /** どのカメラの絵か。 */
     val source: Any,
 ) {
-    val rows: Int get() = faces.size * FaceNets.MESH_SIZE + if (whole != null) FaceNets.DETECT_SIZE else 0
+    val rows: Int get() = faces.size * FaceNets.MESH_SIZE + if (searched != null) FaceNets.DETECT_SIZE else 0
 }
 
 /** 小さい絵をモデルにかけ、元の絵の座標に直す。映像を扱わないスレッドで動く。状態を持つのは入れ物だけ。 */
@@ -35,10 +35,10 @@ internal class FaceReader(private val nets: FaceNets) {
             val colors = measure(pixels, at)
             FaceSample(id, toView(roi), presence, colors)
         }
-        val found = sheet.whole?.let { whole ->
+        val found = sheet.searched?.let { from ->
             fill(detectInput, pixels, sheet.faces.size * FaceNets.MESH_SIZE, FaceNets.DETECT_SIZE, 2f / 255, -1f)
             nets.detect(detectInput, boxes, scores)
-            FaceBoxes.decode(boxes, scores, whole, MAX_FACES)
+            FaceBoxes.decode(boxes, scores, from, MAX_FACES)
         }
         return FaceReport(sheet.atNs, samples, found, sheet.source)
     }
