@@ -1,0 +1,85 @@
+{
+ "name": "連打は同じ番号の1行で、数は大きい方。鳴らしたあとに増えたら、その分をもう一度鳴らす。遅れて届いた小さい数は無視する",
+ "sessionId": "s1",
+ "broadcastId": "b1",
+ "steps": [
+  {
+   "events": [
+    {
+     "type": "gift",
+     "id": "g1",
+     "publishedAtMs": 1798452001000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "name": "見本のギフト",
+     "jewels": 10,
+     "comboCount": 1
+    }
+   ]
+  },
+  {
+   "shown": [
+    "g1#1"
+   ]
+  },
+  {
+   "events": [
+    {
+     "type": "gift",
+     "id": "g1",
+     "publishedAtMs": 1798452001000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "name": "見本のギフト",
+     "jewels": 10,
+     "comboCount": 4
+    }
+   ]
+  },
+  {
+   "shown": [
+    "g1#1"
+   ]
+  },
+  {
+   "events": [
+    {
+     "type": "gift",
+     "id": "g1",
+     "publishedAtMs": 1798452001000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "name": "見本のギフト",
+     "jewels": 10,
+     "comboCount": 2
+    }
+   ]
+  }
+ ],
+ "sinceMs": 1798452000000,
+ "expect": {
+  "support_event": [
+   {
+    "support_id": "g1",
+    "combo_count": 4,
+    "alerted": 0
+   }
+  ],
+  "totals": {
+   "jewels": 40,
+   "money": []
+  },
+  "list": [
+   "g1"
+  ],
+  "toAlert": [
+   "g1#4"
+  ]
+ }
+}

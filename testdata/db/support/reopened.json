@@ -1,0 +1,174 @@
+{
+ "name": "落ちて再開すると一覧と合計が戻る。鳴らした分は鳴らさず、行の配信の番号は最初のまま",
+ "sessionId": "s1",
+ "broadcastId": "b1",
+ "steps": [
+  {
+   "events": [
+    {
+     "type": "superChat",
+     "id": "sc1",
+     "publishedAtMs": 1798452002000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    },
+    {
+     "type": "superChat",
+     "id": "sc2",
+     "publishedAtMs": 1798452003000,
+     "author": {
+      "channelId": "UC-2",
+      "displayName": "見本2"
+     },
+     "amount": {
+      "micros": 500000000,
+      "currency": "JPY",
+      "display": "¥500"
+     },
+     "tier": 2,
+     "text": "見本"
+    },
+    {
+     "type": "gift",
+     "id": "g1",
+     "publishedAtMs": 1798452004000,
+     "author": {
+      "channelId": "UC-3",
+      "displayName": "見本3"
+     },
+     "name": "見本のギフト",
+     "jewels": 10,
+     "comboCount": 2
+    }
+   ]
+  },
+  {
+   "shown": [
+    "sc1",
+    "g1#2"
+   ]
+  },
+  {
+   "reopenAs": "s2"
+  },
+  {
+   "events": [
+    {
+     "type": "superChat",
+     "id": "sc1",
+     "publishedAtMs": 1798452002000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    },
+    {
+     "type": "superChat",
+     "id": "sc2",
+     "publishedAtMs": 1798452003000,
+     "author": {
+      "channelId": "UC-2",
+      "displayName": "見本2"
+     },
+     "amount": {
+      "micros": 500000000,
+      "currency": "JPY",
+      "display": "¥500"
+     },
+     "tier": 2,
+     "text": "見本"
+    },
+    {
+     "type": "gift",
+     "id": "g1",
+     "publishedAtMs": 1798452004000,
+     "author": {
+      "channelId": "UC-3",
+      "displayName": "見本3"
+     },
+     "name": "見本のギフト",
+     "jewels": 10,
+     "comboCount": 2
+    },
+    {
+     "type": "superChat",
+     "id": "sc3",
+     "publishedAtMs": 1798452009000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    }
+   ]
+  }
+ ],
+ "sinceMs": 1798451990000,
+ "expect": {
+  "support_event": [
+   {
+    "support_id": "sc1",
+    "session_id": "s1",
+    "alerted": 1
+   },
+   {
+    "support_id": "sc2",
+    "session_id": "s1",
+    "alerted": 0
+   },
+   {
+    "support_id": "g1",
+    "session_id": "s1",
+    "combo_count": 2,
+    "alerted": 1
+   },
+   {
+    "support_id": "sc3",
+    "session_id": "s2",
+    "alerted": 0
+   }
+  ],
+  "totals": {
+   "money": [
+    {
+     "currency": "JPY",
+     "micros": 2500000000,
+     "count": 3
+    }
+   ],
+   "jewels": 20
+  },
+  "list": [
+   "sc1",
+   "sc2",
+   "g1",
+   "sc3"
+  ],
+  "toAlert": [
+   "sc2",
+   "sc3"
+  ]
+ }
+}

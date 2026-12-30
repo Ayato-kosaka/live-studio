@@ -233,6 +233,27 @@ public struct SessionSummary: Codable, Equatable, Sendable {
     public var severeMs: Int64?
     public var peakViewers: Int64?
     public var chatReceived: Int64
+
+    public init(
+        header: SessionHeader, durationMs: Int64, sampleCount: Int64, averageKbps: Int, averageFps: Float, disconnects: Int,
+        disconnectedMs: Int64, droppedByEncoder: Int64, droppedByNetwork: Int64, maxBatteryC: Float?, batteryPercentUsed: Int?,
+        severeMs: Int64?, peakViewers: Int64?, chatReceived: Int64
+    ) {
+        self.header = header
+        self.durationMs = durationMs
+        self.sampleCount = sampleCount
+        self.averageKbps = averageKbps
+        self.averageFps = averageFps
+        self.disconnects = disconnects
+        self.disconnectedMs = disconnectedMs
+        self.droppedByEncoder = droppedByEncoder
+        self.droppedByNetwork = droppedByNetwork
+        self.maxBatteryC = maxBatteryC
+        self.batteryPercentUsed = batteryPercentUsed
+        self.severeMs = severeMs
+        self.peakViewers = peakViewers
+        self.chatReceived = chatReceived
+    }
 }
 
 /// 配信1回の記録。

@@ -1,0 +1,91 @@
+{
+ "name": "再開より前に投稿された分は、一覧と合計には入れるが、鳴らさない",
+ "sessionId": "s1",
+ "broadcastId": "b1",
+ "steps": [
+  {
+   "events": [
+    {
+     "type": "superChat",
+     "id": "old",
+     "publishedAtMs": 1798452002000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    },
+    {
+     "type": "superChat",
+     "id": "edge",
+     "publishedAtMs": 1798452050000,
+     "author": {
+      "channelId": "UC-2",
+      "displayName": "見本2"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    },
+    {
+     "type": "superChat",
+     "id": "new",
+     "publishedAtMs": 1798452061000,
+     "author": {
+      "channelId": "UC-3",
+      "displayName": "見本3"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    }
+   ]
+  }
+ ],
+ "sinceMs": 1798452050000,
+ "expect": {
+  "support_event": [
+   {
+    "support_id": "old"
+   },
+   {
+    "support_id": "edge"
+   },
+   {
+    "support_id": "new"
+   }
+  ],
+  "totals": {
+   "money": [
+    {
+     "currency": "JPY",
+     "micros": 3000000000,
+     "count": 3
+    }
+   ]
+  },
+  "list": [
+   "old",
+   "edge",
+   "new"
+  ],
+  "toAlert": [
+   "edge",
+   "new"
+  ]
+ }
+}

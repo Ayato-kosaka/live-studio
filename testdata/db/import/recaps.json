@@ -1,0 +1,262 @@
+{
+ "name": "まとめを1回だけ取り込む。YouTube の値は始めた時刻から28日で消える枠に付け、過ぎた回では入れない。録画は名前だけにする",
+ "nowMs": 1801044000000,
+ "files": {
+  "recaps.json": {
+   "recaps": [
+    {
+     "summary": {
+      "header": {
+       "version": 1,
+       "sessionId": "r1",
+       "startedAtEpochMs": 1800957600000,
+       "deviceModel": "見本の機種",
+       "osVersion": "見本 1",
+       "appVersion": "0.1"
+      },
+      "durationMs": 120000,
+      "sampleCount": 120,
+      "averageKbps": 5800,
+      "averageFps": 29.5,
+      "disconnects": 1,
+      "disconnectedMs": 2000,
+      "droppedByEncoder": 3,
+      "droppedByNetwork": 4,
+      "maxBatteryC": 39.5,
+      "batteryPercentUsed": 2,
+      "severeMs": 0,
+      "peakViewers": 40,
+      "chatReceived": 7
+     },
+     "title": "読んだ題",
+     "watchUrl": "https://www.youtube.com/watch?v=vid00000001",
+     "recordings": [
+      "/data/user/0/app/files/recordings/live-a-01.mp4",
+      "live-a-02.mp4"
+     ],
+     "recordingInterrupted": true,
+     "leftOpenBroadcastId": "vid00000001",
+     "insights": {
+      "stepMs": 60000,
+      "viewers": [
+       {
+        "atMs": 0,
+        "value": 30
+       },
+       {
+        "atMs": 60000,
+        "value": 40
+       }
+      ],
+      "chat": [
+       {
+        "atMs": 60000,
+        "value": 7
+       }
+      ],
+      "chatPeaks": [],
+      "money": [
+       {
+        "currency": "JPY",
+        "micros": 1000000,
+        "count": 1
+       }
+      ],
+      "newMembers": 1,
+      "giftedMembers": 0,
+      "jewels": 0,
+      "likes": 9
+     }
+    },
+    {
+     "summary": {
+      "header": {
+       "version": 1,
+       "sessionId": "r2",
+       "startedAtEpochMs": 1800871200000,
+       "deviceModel": "見本の機種",
+       "osVersion": "見本 1",
+       "appVersion": "0.1"
+      },
+      "durationMs": 120000,
+      "sampleCount": 120,
+      "averageKbps": 5800,
+      "averageFps": 29.5,
+      "disconnects": 1,
+      "disconnectedMs": 2000,
+      "droppedByEncoder": 3,
+      "droppedByNetwork": 4,
+      "maxBatteryC": 39.5,
+      "batteryPercentUsed": 2,
+      "severeMs": 0,
+      "peakViewers": 5,
+      "chatReceived": 3
+     },
+     "title": "読んだ題2",
+     "watchUrl": "https://www.youtube.com/watch?v=vid00000002",
+     "recordings": [],
+     "recordingInterrupted": false
+    },
+    {
+     "summary": {
+      "header": {
+       "version": 1,
+       "sessionId": "r3",
+       "startedAtEpochMs": 1798452000000,
+       "deviceModel": "見本の機種",
+       "osVersion": "見本 1",
+       "appVersion": "0.1"
+      },
+      "durationMs": 120000,
+      "sampleCount": 120,
+      "averageKbps": 5800,
+      "averageFps": 29.5,
+      "disconnects": 1,
+      "disconnectedMs": 2000,
+      "droppedByEncoder": 3,
+      "droppedByNetwork": 4,
+      "maxBatteryC": 39.5,
+      "batteryPercentUsed": 2,
+      "severeMs": 0,
+      "peakViewers": 8,
+      "chatReceived": 1
+     },
+     "title": "古い題",
+     "watchUrl": "https://www.youtube.com/watch?v=vid00000003",
+     "recordings": [],
+     "recordingInterrupted": false
+    },
+    {
+     "summary": {
+      "header": {
+       "version": 1,
+       "sessionId": "r4",
+       "startedAtEpochMs": 1800784800000,
+       "deviceModel": "見本の機種",
+       "osVersion": "見本 1",
+       "appVersion": "0.1"
+      },
+      "durationMs": 120000,
+      "sampleCount": 120,
+      "averageKbps": 5800,
+      "averageFps": 29.5,
+      "disconnects": 1,
+      "disconnectedMs": 2000,
+      "droppedByEncoder": 3,
+      "droppedByNetwork": 4,
+      "maxBatteryC": 39.5,
+      "batteryPercentUsed": 2,
+      "severeMs": 0,
+      "peakViewers": null,
+      "chatReceived": 0
+     },
+     "title": "",
+     "recordings": [],
+     "recordingInterrupted": false
+    }
+   ]
+  }
+ },
+ "expect": {
+  "youtube_broadcast": [
+   {
+    "broadcast_id": "vid00000001",
+    "channel_id": null,
+    "access": "ACCOUNT",
+    "title": "読んだ題",
+    "needs_complete": 1,
+    "saved_at_ms": 1800957600000,
+    "expires_at_ms": 1803376800000
+   },
+   {
+    "broadcast_id": "vid00000002",
+    "title": "読んだ題2",
+    "needs_complete": 0,
+    "expires_at_ms": 1803290400000
+   }
+  ],
+  "live_session": [
+   {
+    "session_id": "r1",
+    "broadcast_id": "vid00000001",
+    "state": "ENDED",
+    "destination": "ACCOUNT",
+    "title_input": null,
+    "orientation": "PORTRAIT",
+    "started_at_ms": 1800957600000,
+    "last_alive_at_ms": 1800957720000,
+    "ended_at_ms": 1800957720000,
+    "duration_ms": 120000,
+    "device_model": "見本の機種",
+    "os_version": "見本 1",
+    "app_version": "0.1",
+    "target_resolution": "P1080",
+    "target_fps": 30,
+    "target_kbps": 0,
+    "sample_count": 120,
+    "average_kbps": 5800,
+    "average_fps": 29.5,
+    "disconnects": 1,
+    "disconnected_ms": 2000,
+    "dropped_by_encoder": 3,
+    "dropped_by_network": 4,
+    "max_battery_c": 39.5,
+    "battery_percent_used": 2,
+    "severe_ms": 0,
+    "recording_interrupted": 1
+   },
+   {
+    "session_id": "r2",
+    "broadcast_id": "vid00000002"
+   },
+   {
+    "session_id": "r3",
+    "broadcast_id": null,
+    "destination": "ACCOUNT"
+   },
+   {
+    "session_id": "r4",
+    "broadcast_id": null,
+    "destination": "STREAM_KEY"
+   }
+  ],
+  "recording_file": [
+   {
+    "file_name": "live-a-01.mp4",
+    "session_id": "r1",
+    "part": 1,
+    "state": "READY",
+    "started_at_ms": 1800957600000
+   },
+   {
+    "file_name": "live-a-02.mp4",
+    "part": 2
+   }
+  ],
+  "youtube_minute": [
+   {
+    "session_id": "r1",
+    "minute_index": 0,
+    "broadcast_id": "vid00000001",
+    "viewers_max": 30,
+    "likes_last": null,
+    "chat_count": 0
+   },
+   {
+    "session_id": "r1",
+    "minute_index": 1,
+    "viewers_max": 40,
+    "likes_last": 9,
+    "chat_count": 7
+   },
+   {
+    "session_id": "r2",
+    "minute_index": 0,
+    "viewers_max": 5,
+    "chat_count": 3
+   }
+  ],
+  "support_event": [],
+  "session_minute": []
+ }
+}

@@ -33,15 +33,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [LiveCore, LiveStream, LiveMedia, LiveApp]
+        package: [LiveCore, LiveStore, LiveStream, LiveMedia, LiveApp]
     env:
       LC_ALL: C.UTF-8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 送信の結合試験に使う ffmpeg を入れる
-        run: apt-get update && apt-get install -y --no-install-recommends ffmpeg
+      - name: 送信の結合試験に使う ffmpeg と、SQLite（iPhone では OS に入っている）を入れる
+        run: apt-get update && apt-get install -y --no-install-recommends ffmpeg libsqlite3-dev
       - run: swift test --package-path ios/${{ matrix.package }}
 
   stand:
@@ -59,7 +59,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - run: apt-get update && apt-get install -y --no-install-recommends curl ffmpeg
+      - run: apt-get update && apt-get install -y --no-install-recommends curl ffmpeg libsqlite3-dev
       - run: tools/e2e-ios.sh
 
   app:

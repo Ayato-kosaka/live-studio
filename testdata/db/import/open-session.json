@@ -1,0 +1,37 @@
+{
+ "name": "途中の配信は、配信中のまま取り込む。次に開いたときの「続きから」に出る",
+ "nowMs": 1801044000000,
+ "files": {
+  "open-session.json": {
+   "sessionId": "o1",
+   "startedAtEpochMs": 1801040400000,
+   "destination": "ACCOUNT",
+   "orientation": "LANDSCAPE",
+   "broadcastId": "vid00000009",
+   "title": "読んだ題"
+  }
+ },
+ "expect": {
+  "youtube_broadcast": [
+   {
+    "broadcast_id": "vid00000009",
+    "title": "読んだ題",
+    "saved_at_ms": 1801040400000
+   }
+  ],
+  "live_session": [
+   {
+    "session_id": "o1",
+    "broadcast_id": "vid00000009",
+    "state": "LIVE",
+    "destination": "ACCOUNT",
+    "title_input": null,
+    "orientation": "LANDSCAPE",
+    "started_at_ms": 1801040400000,
+    "last_alive_at_ms": 1801040400000,
+    "ended_at_ms": null,
+    "duration_ms": 0
+   }
+  ]
+ }
+}

@@ -1,0 +1,125 @@
+{
+ "name": "1秒ごとの計測を1分1行にまとめる。平均の速度はつながっていた間だけ、落ちた枚数はその分の増えた数、画質は最後、熱はいちばん高い段",
+ "samples": [
+  {
+   "atMs": 0,
+   "quality": {
+    "resolution": "P1080",
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "beauty": "FULL",
+    "preview": "FULL",
+    "widgetFps": 15,
+    "thermalLevel": "NORMAL"
+   },
+   "encodedFps": 30.0,
+   "sentKbps": 6000,
+   "queuedMs": 0,
+   "droppedByEncoder": 5,
+   "droppedByNetwork": 0,
+   "connected": true,
+   "network": "WIFI",
+   "batteryPercent": 80,
+   "cpuPercent": 50.0,
+   "memoryMb": 300,
+   "batteryC": 36.5
+  },
+  {
+   "atMs": 30000,
+   "quality": {
+    "resolution": "P1080",
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "beauty": "FULL",
+    "preview": "FULL",
+    "widgetFps": 15,
+    "thermalLevel": "HOT"
+   },
+   "encodedFps": 20.0,
+   "sentKbps": 0,
+   "queuedMs": 700,
+   "droppedByEncoder": 7,
+   "droppedByNetwork": 3,
+   "connected": false
+  },
+  {
+   "atMs": 59999,
+   "quality": {
+    "resolution": "P720",
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "beauty": "FULL",
+    "preview": "FULL",
+    "widgetFps": 15,
+    "thermalLevel": "WARM"
+   },
+   "encodedFps": 30.0,
+   "sentKbps": 5001,
+   "queuedMs": 0,
+   "droppedByEncoder": 7,
+   "droppedByNetwork": 4,
+   "connected": true,
+   "batteryPercent": 79,
+   "cpuPercent": 70.0,
+   "memoryMb": 280,
+   "batteryC": 38.0,
+   "network": "CELLULAR"
+  },
+  {
+   "atMs": 60000,
+   "quality": {
+    "resolution": "P1080",
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "beauty": "FULL",
+    "preview": "FULL",
+    "widgetFps": 15,
+    "thermalLevel": "NORMAL"
+   },
+   "encodedFps": 30.0,
+   "sentKbps": 4000,
+   "queuedMs": 0,
+   "droppedByEncoder": 9,
+   "droppedByNetwork": 4,
+   "connected": true
+  }
+ ],
+ "expect": {
+  "session_minute": [
+   {
+    "minute_index": 0,
+    "sample_count": 3,
+    "connected_sec": 2,
+    "average_kbps": 5500,
+    "average_fps": {
+     "gt": 26.6,
+     "lt": 26.7
+    },
+    "max_queued_ms": 700,
+    "dropped_by_encoder": 7,
+    "dropped_by_network": 4,
+    "resolution": "P720",
+    "target_fps": 30,
+    "thermal_level": "HOT",
+    "max_battery_c": 38.0,
+    "battery_percent": 79,
+    "average_cpu_percent": 60.0,
+    "max_memory_mb": 300,
+    "network_kind": "CELLULAR"
+   },
+   {
+    "minute_index": 1,
+    "sample_count": 1,
+    "connected_sec": 1,
+    "average_kbps": 4000,
+    "dropped_by_encoder": 2,
+    "dropped_by_network": 0,
+    "max_battery_c": null,
+    "battery_percent": null,
+    "average_cpu_percent": null,
+    "max_memory_mb": null,
+    "network_kind": null
+   }
+  ]
+ }
+}

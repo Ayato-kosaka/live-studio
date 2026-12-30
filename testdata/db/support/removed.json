@@ -1,0 +1,160 @@
+{
+ "name": "削除・追放で、名前・本文・送った人の番号を空にする。金額と種類は残し、再び届いても戻さない。追放より後の投稿は残す",
+ "sessionId": "s1",
+ "broadcastId": "b1",
+ "steps": [
+  {
+   "events": [
+    {
+     "type": "superChat",
+     "id": "sc1",
+     "publishedAtMs": 1798452001000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    },
+    {
+     "type": "superChat",
+     "id": "sc2",
+     "publishedAtMs": 1798452002000,
+     "author": {
+      "channelId": "UC-2",
+      "displayName": "見本2"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    },
+    {
+     "type": "superChat",
+     "id": "sc3",
+     "publishedAtMs": 1798452003000,
+     "author": {
+      "channelId": "UC-2",
+      "displayName": "見本2"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    }
+   ]
+  },
+  {
+   "events": [
+    {
+     "type": "deleted",
+     "id": "sc1",
+     "publishedAtMs": 1798452004000
+    },
+    {
+     "type": "userBanned",
+     "id": "ban1",
+     "publishedAtMs": 1798452005000,
+     "bannedChannelId": "UC-2"
+    },
+    {
+     "type": "superChat",
+     "id": "sc4",
+     "publishedAtMs": 1798452006000,
+     "author": {
+      "channelId": "UC-2",
+      "displayName": "見本2"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    }
+   ]
+  },
+  {
+   "reopenAs": "s2"
+  },
+  {
+   "events": [
+    {
+     "type": "superChat",
+     "id": "sc1",
+     "publishedAtMs": 1798452001000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    }
+   ]
+  }
+ ],
+ "sinceMs": 1798452000000,
+ "expect": {
+  "support_event": [
+   {
+    "support_id": "sc1",
+    "kind": "SUPER_CHAT",
+    "author_channel_id": null,
+    "author_name": null,
+    "message": null,
+    "amount_micros": 1000000000,
+    "tier": 4,
+    "removed_at_ms": 1798452004000
+   },
+   {
+    "support_id": "sc2",
+    "author_channel_id": null,
+    "author_name": null,
+    "message": null,
+    "removed_at_ms": 1798452005000
+   },
+   {
+    "support_id": "sc3",
+    "author_name": null,
+    "removed_at_ms": 1798452005000
+   },
+   {
+    "support_id": "sc4",
+    "author_name": "見本2",
+    "removed_at_ms": null
+   }
+  ],
+  "totals": {
+   "money": [
+    {
+     "currency": "JPY",
+     "micros": 4000000000,
+     "count": 4
+    }
+   ]
+  },
+  "list": [
+   "sc4"
+  ],
+  "toAlert": [
+   "sc4"
+  ]
+ }
+}

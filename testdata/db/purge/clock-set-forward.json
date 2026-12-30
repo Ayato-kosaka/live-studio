@@ -1,0 +1,51 @@
+{
+ "name": "時計が先に進んでいるあいだに保存したものは、期限があてにならないので消す。1日以内のずれは残す",
+ "rows": {
+  "youtube_channel": [
+   {
+    "channel_id": "UC-a",
+    "title": "見本の部屋",
+    "is_current": 1,
+    "verified_at_ms": 1798538400001
+   },
+   {
+    "channel_id": "UC-b",
+    "title": "見本の部屋",
+    "is_current": 1,
+    "verified_at_ms": 1798538400000
+   }
+  ],
+  "youtube_broadcast": [
+   {
+    "broadcast_id": "b1",
+    "channel_id": null,
+    "access": "ACCOUNT",
+    "title": "読んだ題",
+    "saved_at_ms": 1798538400001,
+    "expires_at_ms": 1800957600001
+   },
+   {
+    "broadcast_id": "b2",
+    "channel_id": null,
+    "access": "ACCOUNT",
+    "title": "読んだ題",
+    "saved_at_ms": 1798538400000,
+    "expires_at_ms": 1800957600000
+   }
+  ]
+ },
+ "action": "EXPIRE",
+ "nowMs": 1798452000000,
+ "expect": {
+  "youtube_channel": [
+   {
+    "channel_id": "UC-b"
+   }
+  ],
+  "youtube_broadcast": [
+   {
+    "broadcast_id": "b2"
+   }
+  ]
+ }
+}

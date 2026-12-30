@@ -1,0 +1,75 @@
+{
+ "name": "計測の無い分は行を作らない。映像を作り直して累計が0に戻っても、負の数にしない",
+ "samples": [
+  {
+   "atMs": 0,
+   "quality": {
+    "resolution": "P1080",
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "beauty": "FULL",
+    "preview": "FULL",
+    "widgetFps": 15,
+    "thermalLevel": "NORMAL"
+   },
+   "encodedFps": 30.0,
+   "sentKbps": 6000,
+   "queuedMs": 0,
+   "droppedByEncoder": 50,
+   "droppedByNetwork": 0,
+   "connected": true
+  },
+  {
+   "atMs": 180000,
+   "quality": {
+    "resolution": "P1080",
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "beauty": "FULL",
+    "preview": "FULL",
+    "widgetFps": 15,
+    "thermalLevel": "NORMAL"
+   },
+   "encodedFps": 30.0,
+   "sentKbps": 6000,
+   "queuedMs": 0,
+   "droppedByEncoder": 3,
+   "droppedByNetwork": 0,
+   "connected": true
+  },
+  {
+   "atMs": 181000,
+   "quality": {
+    "resolution": "P1080",
+    "fps": 30,
+    "videoBitrateKbps": 6000,
+    "beauty": "FULL",
+    "preview": "FULL",
+    "widgetFps": 15,
+    "thermalLevel": "NORMAL"
+   },
+   "encodedFps": 0.0,
+   "sentKbps": 0,
+   "queuedMs": 0,
+   "droppedByEncoder": 4,
+   "droppedByNetwork": 0,
+   "connected": false
+  }
+ ],
+ "expect": {
+  "session_minute": [
+   {
+    "minute_index": 0,
+    "dropped_by_encoder": 50
+   },
+   {
+    "minute_index": 3,
+    "sample_count": 2,
+    "connected_sec": 1,
+    "dropped_by_encoder": 4,
+    "average_kbps": 6000,
+    "average_fps": 15.0
+   }
+  ]
+ }
+}

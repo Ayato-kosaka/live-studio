@@ -1,0 +1,224 @@
+{
+ "name": "投げ銭・加入の種類ごとに、決めた欄へ1件1行で入る。普通のコメントと、贈られた側の1人ずつの知らせは入れない",
+ "sessionId": "s1",
+ "broadcastId": "b1",
+ "steps": [
+  {
+   "events": [
+    {
+     "type": "text",
+     "id": "t1",
+     "publishedAtMs": 1798452001000,
+     "author": {
+      "channelId": "UC-9",
+      "displayName": "見本9"
+     },
+     "text": "ふつうのコメント"
+    },
+    {
+     "type": "superChat",
+     "id": "sc1",
+     "publishedAtMs": 1798452002000,
+     "author": {
+      "channelId": "UC-1",
+      "displayName": "見本1"
+     },
+     "amount": {
+      "micros": 1000000000,
+      "currency": "JPY",
+      "display": "¥1,000"
+     },
+     "tier": 4,
+     "text": "見本"
+    },
+    {
+     "type": "superSticker",
+     "id": "ss1",
+     "publishedAtMs": 1798452003000,
+     "author": {
+      "channelId": "UC-2",
+      "displayName": "見本2"
+     },
+     "amount": {
+      "micros": 1750000,
+      "currency": "USD",
+      "display": "$1.75"
+     },
+     "tier": 2,
+     "stickerId": "stk",
+     "altText": "手を振る絵"
+    },
+    {
+     "type": "newMember",
+     "id": "nm1",
+     "publishedAtMs": 1798452004000,
+     "author": {
+      "channelId": "UC-3",
+      "displayName": "見本3"
+     },
+     "level": "見本の段"
+    },
+    {
+     "type": "newMember",
+     "id": "up1",
+     "publishedAtMs": 1798452005000,
+     "author": {
+      "channelId": "UC-4",
+      "displayName": "見本4"
+     },
+     "level": "上の段",
+     "isUpgrade": true
+    },
+    {
+     "type": "memberMilestone",
+     "id": "mm1",
+     "publishedAtMs": 1798452006000,
+     "author": {
+      "channelId": "UC-5",
+      "displayName": "見本5"
+     },
+     "level": "見本の段",
+     "months": 12,
+     "text": "1年"
+    },
+    {
+     "type": "membershipGift",
+     "id": "mg1",
+     "publishedAtMs": 1798452007000,
+     "author": {
+      "channelId": "UC-6",
+      "displayName": "見本6"
+     },
+     "level": "見本の段",
+     "count": 5
+    },
+    {
+     "type": "membershipGiftReceived",
+     "id": "mr1",
+     "publishedAtMs": 1798452007100,
+     "author": {
+      "channelId": "UC-7",
+      "displayName": "見本7"
+     },
+     "level": "見本の段",
+     "gifterChannelId": "UC-6",
+     "giftEventId": "mg1"
+    },
+    {
+     "type": "gift",
+     "id": "g1",
+     "publishedAtMs": 1798452008000,
+     "author": {
+      "channelId": "UC-8",
+      "displayName": "見本8"
+     },
+     "name": "見本のギフト",
+     "jewels": 10,
+     "comboCount": 3
+    }
+   ]
+  }
+ ],
+ "sinceMs": 1798451990000,
+ "expect": {
+  "support_event": [
+   {
+    "support_id": "sc1",
+    "session_id": "s1",
+    "broadcast_id": "b1",
+    "kind": "SUPER_CHAT",
+    "published_at_ms": 1798452002000,
+    "author_channel_id": "UC-1",
+    "author_name": "見本1",
+    "message": "見本",
+    "amount_micros": 1000000000,
+    "currency": "JPY",
+    "amount_display": "¥1,000",
+    "tier": 4,
+    "item_name": null,
+    "months": null,
+    "gift_count": null,
+    "jewels": null,
+    "combo_count": null,
+    "alerted": 0,
+    "removed_at_ms": null
+   },
+   {
+    "support_id": "ss1",
+    "kind": "SUPER_STICKER",
+    "message": null,
+    "amount_micros": 1750000,
+    "currency": "USD",
+    "amount_display": "$1.75",
+    "tier": 2,
+    "item_name": "手を振る絵"
+   },
+   {
+    "support_id": "nm1",
+    "kind": "NEW_MEMBER",
+    "item_name": "見本の段",
+    "amount_micros": null
+   },
+   {
+    "support_id": "up1",
+    "kind": "MEMBER_UPGRADE",
+    "item_name": "上の段"
+   },
+   {
+    "support_id": "mm1",
+    "kind": "MILESTONE",
+    "item_name": "見本の段",
+    "months": 12,
+    "message": "1年"
+   },
+   {
+    "support_id": "mg1",
+    "kind": "MEMBERSHIP_GIFT",
+    "item_name": "見本の段",
+    "gift_count": 5
+   },
+   {
+    "support_id": "g1",
+    "kind": "GIFT",
+    "item_name": "見本のギフト",
+    "jewels": 10,
+    "combo_count": 3
+   }
+  ],
+  "totals": {
+   "money": [
+    {
+     "currency": "JPY",
+     "micros": 1000000000,
+     "count": 1
+    },
+    {
+     "currency": "USD",
+     "micros": 1750000,
+     "count": 1
+    }
+   ],
+   "newMembers": 1,
+   "giftedMembers": 5,
+   "jewels": 30
+  },
+  "list": [
+   "sc1",
+   "ss1",
+   "nm1",
+   "up1",
+   "mm1",
+   "mg1",
+   "g1"
+  ],
+  "toAlert": [
+   "sc1",
+   "ss1",
+   "nm1",
+   "up1",
+   "mm1",
+   "mg1",
+   "g1#3"
+  ]
+ }
+}

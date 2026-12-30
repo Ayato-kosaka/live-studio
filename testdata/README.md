@@ -37,6 +37,12 @@ Android（Kotlin）と iOS（Swift）が**同じファイル**を読む。片方
 | `metrics/` | `header`・`records` と、まとめの `expect` | 順に数えて、まとめを比べる |
 | `insights/` | `startedAtEpochMs`・`steps` と、移り変わりの `expect` | 各 `step` の `atMs`（開始から）に、`events`・`texts`（その件数の普通のコメント）・`viewers`・`likes` を渡す。`times` と `everyMs` があれば、`atMs` を進めてくり返す |
 | `remote/` | 届いた設定 `remote`（無ければ、届かなかった）・端末 `context` と、読んだ結果の `expect` | 設定を文字のまま読ませて比べる |
+| `db/*.sql` | 端末の中のデータベースを作る文（`docs/data/database.md`） | 両 OS が作った表・列・外部キー・索引が、これと同じこと |
+| `db/support/` | 投げ銭・加入の `steps`（届いた `events`、通知の順番が済んだ `shown`、落ちて開き直した `reopenAs`）と、`support_event` の行・合計・一覧・これから知らせるもの | 1つ渡すごとに書く。`sinceMs` より前のものは知らせない |
+| `db/minutes/` | 1秒ごとの `samples` と、`session_minute` の行 | 順に渡して書く |
+| `db/purge/` | 入れておく `rows` と、消し方 `action`（`EXPIRE`・`SIGN_OUT`・`FORGET_YOUTUBE`）、残る行 | 行を入れて消し、残りを主キーの順に比べる |
+| `db/import/` | 前の版のファイル `files` と、取り込んだ行 | 2回取り込んでも同じで、ファイルが消えること |
+| `db/studio/` | 素材の `rows`・場面 `scenes` と、保存した行 | `secrets` の字が、どのファイルにも残らないこと |
 | `load/` | コメントの負荷の形 | 下の決まりで発生させる |
 
 ### `control-trace/` の直し方

@@ -104,15 +104,31 @@ public struct InsightsRecorder: Sendable {
         for event in events where event.publishedAtMs >= startedAtEpochMs - slackMs {
             // 端末より先の時刻が届いても、まだ来ていない区切りには入れない。
             if event.isText || event.isSupport { chat[slot(min(event.publishedAtMs, nowEpochMs) - startedAtEpochMs)] += 1 }
-            switch event {
-            case .superChat(let e): add(e.amount)
-            case .superSticker(let e): add(e.amount)
-            case .newMember(let e): if !e.isUpgrade { newMembers += 1 }
-            case .membershipGift(let e): giftedMembers += e.count
-            case .gift(let e): add(e)
-            default: break
-            }
+            count(event)
         }
+    }
+
+    private mutating func count(_ event: ChatEvent) {
+        switch event {
+        case .superChat(let e): add(e.amount)
+        case .superSticker(let e): add(e.amount)
+        case .newMember(let e): if !e.isUpgrade { newMembers += 1 }
+        case .membershipGift(let e): giftedMembers += e.count
+        case .gift(let e): add(e)
+        default: break
+        }
+    }
+
+    /// 1分ごとに残しておいた数を戻す。
+    public mutating func restore(minute: Int64, viewers: Int64?, likes: Int64?, chat: Int64) {
+        let atMs = max(minute, 0) * Self.minuteMs
+        statistics(atEpochMs: startedAtEpochMs + atMs, viewers: viewers, likes: likes)
+        if chat > 0 { self.chat[slot(atMs)] += chat }
+    }
+
+    /// 残しておいた投げ銭・加入を戻す。コメントの件数には、もう入っている。
+    public mutating func restore(support: [ChatEvent]) {
+        for event in support where event.publishedAtMs >= startedAtEpochMs - slackMs { count(event) }
     }
 
     /// 読めた数。nil は「分からない」なので、前の値を消さない。

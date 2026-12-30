@@ -1,0 +1,143 @@
+{
+ "name": "場面を保存すると、使う素材の表が部品から作り直される。無くなった素材は表に入れない。ウィジェットの URL は、表にも控えにも字で残さない",
+ "rows": {
+  "asset": [
+   {
+    "asset_id": "a1.png",
+    "kind": "IMAGE",
+    "byte_size": 10,
+    "added_at_ms": 1
+   },
+   {
+    "asset_id": "a2.mp4",
+    "kind": "VIDEO",
+    "byte_size": 10,
+    "added_at_ms": 2
+   }
+  ]
+ },
+ "nowMs": 1798452000000,
+ "scenes": {
+  "version": 1,
+  "activeSceneId": "s1",
+  "scenes": [
+   {
+    "id": "s1",
+    "name": "街歩き",
+    "orientation": "PORTRAIT",
+    "layers": [
+     {
+      "type": "camera",
+      "id": "c",
+      "frame": {
+       "x": 0,
+       "y": 0,
+       "width": 1,
+       "height": 1
+      },
+      "facing": "BACK"
+     },
+     {
+      "type": "image",
+      "id": "i1",
+      "frame": {
+       "x": 0,
+       "y": 0,
+       "width": 0.5,
+       "height": 0.2
+      },
+      "assetId": "a1.png"
+     },
+     {
+      "type": "image",
+      "id": "i2",
+      "frame": {
+       "x": 0,
+       "y": 0,
+       "width": 0.5,
+       "height": 0.2
+      },
+      "assetId": "a1.png"
+     },
+     {
+      "type": "widget",
+      "id": "w1",
+      "frame": {
+       "x": 0,
+       "y": 0,
+       "width": 0.5,
+       "height": 0.2
+      },
+      "url": "https://widget.example/alert?token=mihon-no-kagi",
+      "pageWidth": 800,
+      "pageHeight": 600,
+      "maxFps": 15
+     }
+    ]
+   },
+   {
+    "id": "s2",
+    "name": "始まり",
+    "orientation": "PORTRAIT",
+    "layers": [
+     {
+      "type": "playlist",
+      "id": "p",
+      "frame": {
+       "x": 0,
+       "y": 0,
+       "width": 0.5,
+       "height": 0.2
+      },
+      "assetIds": [
+       "a2.mp4",
+       "gone.png"
+      ]
+     }
+    ]
+   }
+  ],
+  "opening": {
+   "sceneId": "s2",
+   "durationMs": 20000
+  }
+ },
+ "expect": {
+  "scene": [
+   {
+    "scene_id": "s1",
+    "name": "街歩き",
+    "orientation": "PORTRAIT",
+    "position": 0,
+    "format_version": 1,
+    "updated_at_ms": 1798452000000
+   },
+   {
+    "scene_id": "s2",
+    "position": 1
+   }
+  ],
+  "studio_state": [
+   {
+    "id": 1,
+    "active_scene_id": "s1",
+    "opening_scene_id": "s2",
+    "opening_duration_ms": 20000
+   }
+  ],
+  "scene_asset": [
+   {
+    "scene_id": "s1",
+    "asset_id": "a1.png"
+   },
+   {
+    "scene_id": "s2",
+    "asset_id": "a2.mp4"
+   }
+  ]
+ },
+ "secrets": [
+  "mihon-no-kagi",
+  "widget.example"
+ ]
+}

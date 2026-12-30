@@ -1,0 +1,49 @@
+{
+ "name": "壊れた1回は飛ばし、ほかの回は取り込む",
+ "nowMs": 1801044000000,
+ "files": {
+  "recaps.json": {
+   "recaps": [
+    {
+     "summary": "こわれている"
+    },
+    {
+     "summary": {
+      "header": {
+       "version": 1,
+       "sessionId": "r1",
+       "startedAtEpochMs": 1800957600000,
+       "deviceModel": "見本の機種",
+       "osVersion": "見本 1",
+       "appVersion": "0.1"
+      },
+      "durationMs": 120000,
+      "sampleCount": 120,
+      "averageKbps": 5800,
+      "averageFps": 29.5,
+      "disconnects": 1,
+      "disconnectedMs": 2000,
+      "droppedByEncoder": 3,
+      "droppedByNetwork": 4,
+      "maxBatteryC": 39.5,
+      "batteryPercentUsed": 2,
+      "severeMs": 0,
+      "peakViewers": null,
+      "chatReceived": 0
+     },
+     "title": "",
+     "recordings": [],
+     "recordingInterrupted": false
+    }
+   ]
+  }
+ },
+ "expect": {
+  "live_session": [
+   {
+    "session_id": "r1"
+   }
+  ],
+  "youtube_broadcast": []
+ }
+}
