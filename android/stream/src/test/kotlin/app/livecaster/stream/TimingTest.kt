@@ -49,4 +49,37 @@ class TimingTest {
         assertEquals(100, timeline.map(Kind.VIDEO, 90_000, 10))
         assertEquals(110, timeline.map(Kind.VIDEO, 110_000, 20))
     }
+
+    /** 熱で映像の符号化だけが何秒も遅れて出てくることがある。作り直しと取り違えると、遅れるたびに配信の時刻が先へ飛ぶ。 */
+    @Test
+    fun 片方だけが何秒遅れて届いても_時刻は先へ飛ばない() {
+        val timeline = Timeline()
+        for (second in 1..60L) {
+            val nowMs = second * 1_000
+            assertEquals(nowMs, timeline.map(Kind.AUDIO, nowMs * 1_000, nowMs))
+            if (second > 5) assertEquals(nowMs - 5_000, timeline.map(Kind.VIDEO, (nowMs - 5_000) * 1_000, nowMs))
+        }
+    }
+
+    @Test
+    fun 作り直しの前の残りが後から届いても_もう片方の続きはずれない() {
+        val timeline = Timeline()
+        timeline.map(Kind.VIDEO, 60_000_000, 60_000)
+        timeline.map(Kind.AUDIO, 59_000_000, 60_000)
+        assertEquals(62_000, timeline.map(Kind.VIDEO, 0, 62_000))
+        assertEquals(59_500, timeline.map(Kind.AUDIO, 59_500_000, 62_001), "前の回の残り")
+        assertEquals(62_100, timeline.map(Kind.AUDIO, 100_000, 62_100))
+        assertEquals(63_000, timeline.map(Kind.VIDEO, 1_000_000, 63_000))
+        assertEquals(63_100, timeline.map(Kind.AUDIO, 1_100_000, 63_100))
+    }
+
+    /** 作り直しがすぐに続くと、遅れて始まる方の時刻は、前の回より大きいことがある。 */
+    @Test
+    fun 始まってすぐの作り直しでも_映像と音は同じだけずれる() {
+        val timeline = Timeline()
+        timeline.map(Kind.AUDIO, 1_000_000, 1_000)
+        timeline.map(Kind.VIDEO, 4_000_000, 4_000)
+        assertEquals(5_000, timeline.map(Kind.VIDEO, 0, 5_000))
+        assertEquals(6_200, timeline.map(Kind.AUDIO, 1_200_000, 6_200))
+    }
 }

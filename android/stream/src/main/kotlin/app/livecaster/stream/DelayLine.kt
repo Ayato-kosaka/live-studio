@@ -23,7 +23,7 @@ internal class DelayLine(private val delayMs: Long, private val maxBytes: Long) 
     private var startedAtMs = 0L
     private var started = false
     private var needsKeyFrame = true
-    private var offsetUs = 0L
+    private val restarts = Restarts()
     private var newestUs = 0L
     private var headUs = -delayMs * 1_000
     private var steppedAtMs = 0L
@@ -53,12 +53,10 @@ internal class DelayLine(private val delayMs: Long, private val maxBytes: Long) 
             started = true
             startedAtMs = nowMs
             steppedAtMs = nowMs
-            offsetUs = -frame.ptsUs
-        } else if (frame.ptsUs + offsetUs < newestUs - RESTART_US) {
-            offsetUs = maxOf((nowMs - startedAtMs) * 1_000, newestUs + MIN_GAP_US) - frame.ptsUs
+            restarts.begin(-frame.ptsUs)
         }
         needsKeyFrame = false
-        val us = frame.ptsUs + offsetUs
+        val us = restarts.map(frame.kind, frame.ptsUs, newestUs) { maxOf((nowMs - startedAtMs) * 1_000, newestUs + MIN_GAP_US) }
         // 最初の絵より前の音。
         if (us < 0) return
         newestUs = maxOf(newestUs, us)
@@ -113,8 +111,6 @@ internal class DelayLine(private val delayMs: Long, private val maxBytes: Long) 
         /** 遅れを取り戻す速さ。これより速く送ると、細い回線がまた詰まる。 */
         const val CATCH_UP = 1.25
 
-        /** 映像と音の届く順の前後を、作り直しと取り違えない幅。 */
-        private const val RESTART_US = 2_000_000L
         private const val MIN_GAP_US = 20_000L
     }
 }

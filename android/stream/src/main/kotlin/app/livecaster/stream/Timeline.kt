@@ -9,17 +9,13 @@ import app.livecaster.core.encoded.EncodedFrame.Kind
  * 符号化器の作り直しで元の時刻が 0 に戻ったときだけ、ずらして続きにつなげる（戻った時刻を送ると、受け手が絵を捨てる）。
  */
 internal class Timeline {
-    private var offsetUs = 0L
+    private val restarts = Restarts()
     private var newestUs = -1L
     private var newestAtMs = 0L
     private val lastMs = LongArray(Kind.entries.size) { -1 }
 
     fun map(kind: Kind, ptsUs: Long, nowMs: Long): Long {
-        if (newestUs >= 0 && ptsUs + offsetUs < newestUs - RESTART_US) {
-            val gapUs = ((nowMs - newestAtMs) * 1_000).coerceAtLeast(MIN_GAP_US)
-            offsetUs = newestUs + gapUs - ptsUs
-        }
-        val us = ptsUs + offsetUs
+        val us = restarts.map(kind, ptsUs, newestUs) { newestUs + ((nowMs - newestAtMs) * 1_000).coerceAtLeast(MIN_GAP_US) }
         if (us > newestUs) {
             newestUs = us
             newestAtMs = nowMs
@@ -30,8 +26,6 @@ internal class Timeline {
     }
 
     private companion object {
-        /** 映像と音の届く順の前後（長くて数百ミリ秒）を、作り直しと取り違えない幅。 */
-        const val RESTART_US = 2_000_000L
         const val MIN_GAP_US = 20_000L
     }
 }
