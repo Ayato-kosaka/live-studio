@@ -11,7 +11,15 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** 肌と唇の色の実測（0〜1）。顔ごとに測るので、肌の色や照明を決めつけない。 */
-internal class FaceColors(val skin: FloatArray, val lip: FloatArray)
+internal class FaceColors(
+    val skin: FloatArray,
+    val lip: FloatArray,
+    /** 上下の唇の間の線の濃さ。 */
+    val mouthLine: Float = 1f,
+    /** 目のまわりの肌が見えている割合。絵の左側・右側。 */
+    val leftEyeSeen: Float = 1f,
+    val rightEyeSeen: Float = 1f,
+)
 
 /** 1回の検出で分かった顔1つ。[points] は立てた元の絵の画素（x, y, z の並び）。 */
 internal class FaceSample(val trackId: Int, val points: FloatArray, val presence: Float, val colors: FaceColors)
@@ -42,6 +50,9 @@ internal class FaceView(val id: Int) {
 
     /** 唇が見えている割合。手などで隠れると 0 へ。 */
     var lipVisible = 1f
+
+    /** 前髪などに隠れていない割合。絵の左側・右側。 */
+    val eyeVisible = floatArrayOf(1f, 1f)
 
     fun localX(x: Float, y: Float) = ((x - cx) * cos(roll) + (y - cy) * sin(roll)) / size
 
@@ -182,10 +193,13 @@ internal class FaceTracker {
         val now = FloatArray(2) { ratio(colors.lip, it) - ratio(colors.skin, it) }
         val base = track.lipBase ?: now.copyOf().also { track.lipBase = it }
         val change = hypot(now[0] - base[0], now[1] - base[1])
-        track.lipTarget = 1f - smoothStep(0.045f, 0.085f, change)
+        track.lipTarget = (1f - smoothStep(0.045f, 0.085f, change)) * smoothStep(0.03f, 0.10f, colors.mouthLine)
         val learn = slow * track.lipTarget
         for (k in 0..1) base[k] += learn * (now[k] - base[k])
         val seen = if (track.fresh) 1f else slow * track.lipTarget
+        val eyes = if (track.fresh) 1f else 1f - exp(-dt / 0.2f)
+        view.eyeVisible[0] += eyes * (smoothStep(0.35f, 0.75f, colors.leftEyeSeen) - view.eyeVisible[0])
+        view.eyeVisible[1] += eyes * (smoothStep(0.35f, 0.75f, colors.rightEyeSeen) - view.eyeVisible[1])
         for (k in 0..2) view.lip[k] += seen * (colors.lip[k] - view.lip[k])
         track.fresh = false
     }

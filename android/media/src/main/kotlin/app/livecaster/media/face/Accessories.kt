@@ -61,7 +61,7 @@ object Accessories {
             val ly = -side * x * sin(lean) + y * cos(lean)
             // 中ほどを奥へくぼませる
             val bowl = -0.10f * (EAR_CM / 2 - kotlin.math.abs(x))
-            floatArrayOf(side * 5.0f + lx * cos(face), 10.1f + ly, 0.6f - side * lx * sin(face) + bowl)
+            floatArrayOf(side * 4.7f + lx * cos(face), 9.7f + ly, 0.6f - side * lx * sin(face) + bowl)
         }
     }
 
@@ -82,9 +82,9 @@ object Accessories {
     /** 頭を囲む輪の前側。 */
     private fun crown() = Accessory.Part(0f, 0f, 1f, 1f, 28, 3) { across, down ->
         val a = (across - 0.5f) * Math.toRadians(168.0).toFloat()
-        val tall = (0.5f - down) * 6.0f
-        floatArrayOf(8.7f * sin(a), 9.0f + tall + 0.9f * (1 - cos(a)), -2.6f + (9.3f - 0.12f * tall) * cos(a))
+        val tall = (0.5f - down) * 6.6f
+        floatArrayOf(8.7f * sin(a), 9.9f + tall + 0.5f * (1 - cos(a)), -2.6f + (9.3f - 0.12f * tall) * cos(a))
     }
 
-    private const val EAR_CM = 7.6f
+    private const val EAR_CM = 8.4f
 }

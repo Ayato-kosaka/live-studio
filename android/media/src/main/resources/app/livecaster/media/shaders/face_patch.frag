@@ -29,7 +29,7 @@ uniform float uStrength;
 #if SKIN
 uniform vec4 uCare;        // なめらか・明るさ・血色・つや
 uniform vec4 uLines;       // くま・ほうれい線・歯・目
-uniform vec4 uForm;        // 立体感・鼻筋の光・口より下かの境目・（空き）
+uniform vec4 uForm;        // 立体感・鼻筋の光・口より下かの境目・口が隠れていない割合
 #endif
 #if MAKEUP
 uniform sampler2D uMapLip;
@@ -41,7 +41,7 @@ uniform vec4 uBrow;
 uniform vec4 uShadow;
 uniform vec4 uDeep;
 uniform vec4 uLiner;
-uniform vec4 uEyeLook;     // きらめき・涙袋
+uniform vec4 uEyeLook;     // きらめき・涙袋・左右の目が隠れていない割合
 #endif
 
 float luma(vec3 c) { return dot(c, LUMA); }
@@ -68,6 +68,9 @@ vec3 face(vec3 c) {
     float light = uSkinTone.a / 0.72;
 #endif
 #if SKIN
+    // 手やマイクが口の前にあるときは、口から下に何もしない。
+    float shown = mix(1.0, uForm.w, smoothstep(uForm.z - 0.06, uForm.z + 0.02, vFace.y));
+    skinMap *= shown;
     // 前髪やひげ・めがねの上では弱める。肌の実測と、明るさか色みが大きく違う所。
     vec3 q = (soft / max(luma(soft), 0.03) - uSkinTone.rgb / uSkinTone.a);
     float like = exp(-dot(q, q) * 5.0) * smoothstep(0.18, 0.45, luma(soft) / uSkinTone.a);
@@ -76,7 +79,9 @@ vec3 face(vec3 c) {
     // なめらかさ。毛穴より細かい質感（元 − 小さい写し）は残し、むら・にきび跡・小じわの太さだけを引く。
     vec3 band = tile - soft;
     vec3 fine = c - tile;
-    float k = uCare.x * skin;
+    // 生え際・めがねの縁のような強い境目は、肌のむらではないので触らない。
+    float edges = smoothstep(0.10, 0.22, abs(luma(fine)) / uSkinTone.a) + smoothstep(0.16, 0.34, abs(luma(band)) / uSkinTone.a);
+    float k = uCare.x * skin * (1.0 - min(edges, 1.0));
     c -= band * k * 0.94 + fine * k * (0.12 + 0.28 * uCare.x);
 
     // くま・ほうれい線。まわりの肌より暗いぶんだけ持ち上げる。明るければ何もしない。
@@ -94,7 +99,7 @@ vec3 face(vec3 c) {
     c = mix(c, lifted * rosy, body);
 
     // 立体感。影は肌の色を深くし、光は明るくする。
-    vec4 form = texture(uMapLight, vMap) * inBox;
+    vec4 form = texture(uMapLight, vMap) * inBox * shown;
     vec3 deepSkin = vec3(0.80, 0.70, 0.66);
     c *= mix(vec3(1.0), deepSkin, form.r * uForm.x * 0.75 * like);
     c *= mix(vec3(1.0), vec3(0.90, 0.85, 0.83), form.b * max(uForm.x * 0.8, uForm.y));
@@ -117,12 +122,17 @@ vec3 face(vec3 c) {
     c = clamp(c + (c - tile) * 0.7 * iris + (tile - soft * 0.35) * 0.10 * iris, 0.0, 1.0);
 #endif
 #if MAKEUP
-    float exposure = light;
+    // 暗い肌と暗い照明は見分けられないので、色を沈めすぎない。
+    float exposure = pow(light, 0.6);
     vec4 lipMap = texture(uMapLip, vMap) * inBox;
-    vec4 eyeMap = texture(uMapEye, vMap) * inBox;
+    float seen = mix(uEyeLook.z, uEyeLook.w, smoothstep(-0.06, 0.06, vFace.x));
+    vec4 eyeMap = texture(uMapEye, vMap) * inBox * seen;
+    lipMap.a *= seen;
     float shade = luma(c);
 
     // 頬。肌の明暗を残して色みだけを寄せる。
+    vec3 qc = soft / max(luma(soft), 0.03) - uSkinTone.rgb / uSkinTone.a;
+    lipMap.b *= exp(-dot(qc, qc) * 5.0) * smoothstep(0.18, 0.45, luma(soft) / uSkinTone.a);
     vec3 blush = uCheek.rgb / max(luma(uCheek.rgb), 0.05);
     c = mix(c, shade * blush * 0.985 + 0.015, lipMap.b * uCheek.a * 0.50);
 

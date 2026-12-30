@@ -172,6 +172,17 @@ internal class FacePainter(
             meshPoints[i * 2] = face.points[i * 3]
             meshPoints[i * 2 + 1] = face.points[i * 3 + 1]
         }
+        // 口を開けると、唇の内側の縁が細く残りやすい。内側へ少しかぶせる。
+        var mx = 0f
+        var my = 0f
+        for (i in INNER_LIP) {
+            mx += meshPoints[i * 2] / INNER_LIP.size
+            my += meshPoints[i * 2 + 1] / INNER_LIP.size
+        }
+        for (i in INNER_LIP) {
+            meshPoints[i * 2] += (mx - meshPoints[i * 2]) * 0.05f
+            meshPoints[i * 2 + 1] += (my - meshPoints[i * 2 + 1]) * 0.16f
+        }
         // 額は、頭の上の向きへひろげる。
         val up = face.pose.rotation
         for (n in mesh.topOf.indices) {
@@ -186,7 +197,9 @@ internal class FacePainter(
         gl.uniform(map["uInside"], 0f)
         gl.drawMesh(net, 0, mesh.skin.size)
         gl.uniform(map["uInside"], 1f)
-        gl.drawMesh(net, mesh.skin.size, mesh.eyes.size + mesh.mouth.size)
+        // 閉じた口の内側は線ほどの細さで、描くと唇の色が途切れる。
+        val gap = face.points[14 * 3 + 1] - face.points[13 * 3 + 1]
+        gl.drawMesh(net, mesh.skin.size, mesh.eyes.size + if (gap > CLOSED_MOUTH) mesh.mouth.size else 0)
 
         val blur = programs.use(ProgramKey.FaceBlur)
         gl.uniform(blur["uSource"], 0)
@@ -297,7 +310,7 @@ internal class FacePainter(
             gl.uniform(program["uCare"], look.smoothing, s.brightness, s.tone, s.gloss)
             gl.uniform(program["uLines"], s.darkCircle, s.smileLine, s.teeth, s.eyes)
             val mouthTop = (face.points[4 * 3 + 1] + face.points[13 * 3 + 1]) / 2
-            gl.uniform(program["uForm"], s.contour, look.shape.noseBridge * 0.6f, mouthTop, 0f)
+            gl.uniform(program["uForm"], s.contour, look.shape.noseBridge * 0.6f, mouthTop, face.lipVisible)
         }
         val m = look.makeup ?: return
         bind(5, "uMapLip", tiles.maps.textures[2])
@@ -313,7 +326,7 @@ internal class FacePainter(
         color("uShadow", m.shadow, m.shadowAmount * k[3])
         color("uDeep", m.deep, m.deepAmount * k[3])
         color("uLiner", m.liner, m.linerAmount * k[4])
-        gl.uniform(program["uEyeLook"], m.shimmer, m.tearBag * k[3], 0f, 0f)
+        gl.uniform(program["uEyeLook"], m.shimmer, m.tearBag * k[3], face.eyeVisible[0], face.eyeVisible[1])
     }
 
     private fun loadWear(accessory: Accessory) {
@@ -430,6 +443,8 @@ internal class FacePainter(
     private fun luma(c: FloatArray) = 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]
 
     private companion object {
+        val INNER_LIP = intArrayOf(78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95)
+        const val CLOSED_MOUTH = 0.014f
         const val TILE = 384
         const val MAP = 512
         const val SOFT = 192

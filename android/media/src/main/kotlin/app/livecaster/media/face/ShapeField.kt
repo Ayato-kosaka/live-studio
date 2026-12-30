@@ -38,6 +38,39 @@ internal class ShapeField {
         if (shape.isNeutral || k <= 0f) return false
         place(shape, local, pose, k)
         if (!solve()) return false
+        evaluate(out)
+        // 点が近すぎて行き先がぶつかると、絵が折り重なる。そうなる手前まで、全体を弱める。
+        val tightest = tightest(out)
+        if (tightest < MIN_AREA) {
+            val keep = ((1 - MIN_AREA) / (1 - tightest)).coerceIn(0f, 1f)
+            for (i in out.indices) out[i] *= keep
+            for (i in 0 until count) {
+                vx[i] *= keep
+                vy[i] *= keep
+            }
+        }
+        return true
+    }
+
+    /** 升目1つぶんの元の絵の広さの、いちばん小さい値。1 なら動いていない。0 以下は折り重なり。 */
+    private fun tightest(field: FloatArray): Float {
+        var least = 1f
+        for (r in 0 until Grid.ROWS - 1) for (c in 0 until Grid.COLUMNS - 1) {
+            val a = r * Grid.COLUMNS + c
+            val b = a + 1
+            val d = a + Grid.COLUMNS
+            val w = Grid.x(b) - Grid.x(a)
+            val h = Grid.y(d) - Grid.y(a)
+            val xx = 1 + (field[b * 2] - field[a * 2]) / w
+            val yx = (field[b * 2 + 1] - field[a * 2 + 1]) / w
+            val xy = (field[d * 2] - field[a * 2]) / h
+            val yy = 1 + (field[d * 2 + 1] - field[a * 2 + 1]) / h
+            least = kotlin.math.min(least, xx * yy - xy * yx)
+        }
+        return least
+    }
+
+    private fun evaluate(out: FloatArray) {
         for (i in 0 until Grid.POINTS) {
             val x = Grid.x(i)
             val y = Grid.y(i)
@@ -53,7 +86,6 @@ internal class ShapeField {
             out[i * 2] = dx * fade
             out[i * 2 + 1] = dy * fade
         }
-        return true
     }
 
     /** 動かした先（[compute] のすぐあと）。飾りを、補正した顔に合わせて置くのに使う。元の位置から、出す位置を探す。 */
@@ -103,6 +135,19 @@ internal class ShapeField {
         fun move(i: Int, across: Float, down: Float) =
             control(p[i * 3], p[i * 3 + 1], (across * ax + down * bx) * k, (across * ay + down * by) * k)
 
+        /**
+         * 斜めを向いたとき、向こう側の輪郭は目尻と口角のすぐ外にある。同じだけ押すと、そこだけくぼむので、
+         * 絵の上に残っている間の広さに合わせて弱める。
+         */
+        fun room(contour: Int, feature: Int): Float {
+            val sign = if (cm(contour, ax, ay, az) < 0) -1f else 1f
+            val real = sign * (cm(contour, ax, ay, az) - cm(feature, ax, ay, az)) * pose.scale
+            val shown = sign * (p[contour * 3] - p[feature * 3])
+            return smoothStep(0.10f, 0.85f, shown / max(real, 0.02f))
+        }
+        val rightRoom = kotlin.math.min(room(127, 33), room(58, 61))
+        val leftRoom = kotlin.math.min(room(356, 263), room(288, 291))
+
         // --- 輪郭
         for (i in FacePoint.OVAL) {
             val t = height(i)
@@ -117,7 +162,7 @@ internal class ShapeField {
             val eye = kotlin.math.abs(cm(if (side < 0) FacePoint.RIGHT_EYE_OUTER else FacePoint.LEFT_EYE_OUTER, ax, ay, az)) * pose.scale
             val room = eye + 0.62f * (kotlin.math.abs(side) - eye)
             kept = max(kept, room + (kept - room) * smoothStep(0.10f, 0.42f, kotlin.math.abs(t)))
-            val across = (kept - kotlin.math.abs(side)) * if (side < 0) -1 else 1
+            val across = (kept - kotlin.math.abs(side)) * if (side < 0) -rightRoom else leftRoom
             var down = -SLIM_UP * s.slim * smoothStep(0.45f, 1f, t)
             down -= CHIN * s.chin * smoothStep(0.62f, 1f, t)
             down += FOREHEAD * s.forehead * smoothStep(-0.05f, -0.42f, t)
@@ -269,11 +314,12 @@ internal class ShapeField {
 
         private const val REACH = 0.62f
         private const val RING = 0.34f
-        private const val RIDGE = 1e-4f
+        private const val RIDGE = 0.004f
+        private const val MIN_AREA = 0.18f
         private const val EYE_CM = 2.6f
         private const val FACE_CM = 12f
         private const val MAX_CONTROLS = 160
-        private val UNDER_EYES = intArrayOf(117, 119, 121, 346, 348, 350)
+        private val UNDER_EYES = intArrayOf(230, 232, 121, 450, 452, 350)
         private val EYES = listOf(FacePoint.RIGHT_EYE to -1f, FacePoint.LEFT_EYE to 1f)
     }
 
