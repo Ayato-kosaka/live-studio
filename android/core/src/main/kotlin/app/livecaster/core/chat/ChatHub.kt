@@ -5,8 +5,10 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** 既定値は仕様6章。 */
 data class ChatHubConfig(
-    /** 画面用に持つ件数の上限。超えたら古い普通のコメントから捨てる。 */
+    /** 画面用に持つ普通のコメントの上限。超えたら古いものから捨てる。 */
     val retainedEvents: Int = 2_000,
+    /** 画面用に持つ投げ銭・加入の上限。普通のコメントとは別に数え、超えたら古いものから捨てる。件数と合計は変わらない。 */
+    val retainedSupport: Int = 2_000,
     /** 重複を見分けるために覚えておく [ChatEvent.dedupeKey] の数。先頭から開き直したときに再び届く量より十分大きくする。 */
     val dedupeWindow: Int = 50_000,
     /** 画面への通知の最短の間隔。毎秒4回。 */
@@ -17,8 +19,8 @@ data class ChatHubConfig(
     val subscriberCapacity: Int = 10_000,
 ) {
     init {
-        require(retainedEvents > 0)
-        require(dedupeWindow >= retainedEvents)
+        require(retainedEvents > 0 && retainedSupport > 0)
+        require(dedupeWindow >= maxOf(retainedEvents, retainedSupport))
         require(displayIntervalMs >= 250) { "画面への通知は毎秒4回まで（仕様6章）" }
         require(displayTextPerUpdate > 0)
         require(subscriberCapacity > 0)
@@ -53,7 +55,7 @@ data class ChatHubState(
     val duplicates: Long = 0,
     /** 今日の割り当ての残り（単位）。 */
     val quotaRemaining: Int? = null,
-    /** 割り当てを保たせるために、開き直しの前に空けている間隔。 */
+    /** 割り当てを保たせるために、開き直しの前に空けている間隔。この間に届いた分は、次に開いたときにまとめて届く（遅れるだけで、失わない）。 */
     val currentIntervalMs: Long = 0,
 )
 
@@ -82,7 +84,7 @@ data class ChatBatch(
  * - 取得は streamList、使えないとき（[ChatSourceError.UNSUPPORTED]・くり返す失敗）は list に切り替える
  * - 要求の前に [app.livecaster.core.youtube.QuotaLedger] に記録し、残りに応じて間隔を延ばす。残りが無ければ止める
  * - 受け手の1つが遅くても、ほかの受け手と取得を止めない
- * - [ChatEvent.Support] は、どこでも捨てない
+ * - [ChatEvent.Support] は間引かず、受け手（[batches]）には全件を渡す。画面用の一覧だけは、新しい順に [ChatHubConfig.retainedSupport] 件まで
  * - 端末の中だけで動き、コメントの本文と投稿者をログに書かない
  *
  * どの関数も、どのスレッドから呼んでもよい。

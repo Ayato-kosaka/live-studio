@@ -1,7 +1,9 @@
 /// 既定値は仕様6章。
 public struct ChatHubConfig: Equatable, Sendable {
-    /// 画面用に持つ件数の上限（投げ銭・加入は数に入れない）。超えたら古い普通のコメントから捨てる。
+    /// 画面用に持つ普通のコメントの上限。超えたら古いものから捨てる。
     public let retainedEvents: Int
+    /// 画面用に持つ投げ銭・加入の上限。普通のコメントとは別に数え、超えたら古いものから捨てる。件数と合計は変わらない。
+    public let retainedSupport: Int
     /// 重複を見分けるために覚えておく `ChatEvent.dedupeKey` の数。先頭から開き直したときに再び届く量より十分大きくする。
     public let dedupeWindow: Int
     /// 画面への通知の最短の間隔。毎秒4回。
@@ -14,6 +16,7 @@ public struct ChatHubConfig: Equatable, Sendable {
     /// 仕様6章の既定値。
     public init() {
         retainedEvents = 2_000
+        retainedSupport = 2_000
         dedupeWindow = 50_000
         displayIntervalMs = 250
         displayTextPerUpdate = 10
@@ -22,17 +25,19 @@ public struct ChatHubConfig: Equatable, Sendable {
 
     public init(
         retainedEvents: Int = 2_000,
+        retainedSupport: Int = 2_000,
         dedupeWindow: Int = 50_000,
         displayIntervalMs: Int64 = 250,
         displayTextPerUpdate: Int = 10,
         subscriberCapacity: Int = 10_000
     ) throws {
-        try require(retainedEvents > 0, "保持の上限は1以上")
-        try require(dedupeWindow >= retainedEvents, "重複の記憶は保持の上限以上")
+        try require(retainedEvents > 0 && retainedSupport > 0, "保持の上限は1以上")
+        try require(dedupeWindow >= max(retainedEvents, retainedSupport), "重複の記憶は保持の上限以上")
         try require(displayIntervalMs >= 250, "画面への通知は毎秒4回まで（仕様6章）")
         try require(displayTextPerUpdate > 0, "画面に足す数は1以上")
         try require(subscriberCapacity > 0, "渡し待ちの上限は1以上")
         self.retainedEvents = retainedEvents
+        self.retainedSupport = retainedSupport
         self.dedupeWindow = dedupeWindow
         self.displayIntervalMs = displayIntervalMs
         self.displayTextPerUpdate = displayTextPerUpdate
@@ -68,7 +73,7 @@ public struct ChatHubState: Equatable, Sendable {
     public var duplicates: Int64 = 0
     /// 今日の割り当ての残り（単位）。
     public var quotaRemaining: Int?
-    /// 割り当てを保たせるために、開き直しの前に空けている間隔。
+    /// 割り当てを保たせるために、開き直しの前に空けている間隔。この間に届いた分は、次に開いたときにまとめて届く（遅れるだけで、失わない）。
     public var currentIntervalMs: Int64 = 0
 
     public init() {}
@@ -108,7 +113,7 @@ public struct ChatBatch: Equatable, Sendable {
 /// - 取得は streamList、使えないとき（`unsupported`・くり返す失敗）は list に切り替える
 /// - 要求の前に `QuotaLedger` に記録し、残りに応じて間隔を延ばす。残りが無ければ止める
 /// - 受け手の1つが遅くても、ほかの受け手と取得を止めない
-/// - 投げ銭・メンバー加入は、どこでも捨てない
+/// - 投げ銭・メンバー加入は間引かず、受け手（`batches`）には全件を渡す。画面用の一覧だけは、新しい順に `retainedSupport` 件まで
 /// - 端末の中だけで動き、コメントの本文と投稿者をログに書かない
 ///
 /// どの関数も、どのスレッドから呼んでもよい。

@@ -116,21 +116,22 @@ class DefaultChatHubTest {
     }
 
     @Test
-    fun 保持は上限まで_投げ銭は数に入れず_普通のコメントを押し出さない() = runTest {
-        val config = ChatHubConfig(retainedEvents = 20, dedupeWindow = 100)
+    fun 保持は普通のコメントと投げ銭で別に数え_それぞれ新しい順に上限まで() = runTest {
+        val config = ChatHubConfig(retainedEvents = 20, retainedSupport = 12, dedupeWindow = 100)
         val pages = (0 until 30).map { s -> page(*Array(10) { if (it == 0) superChat("s$s") else text("t$s-$it") }) }
         val rig = Rig(this, pages.map { Script.Pages(listOf(it), 10_000) }, config = config)
         rig.hub.start("chat")
         advance(310_000)
         val shown = rig.hub.display.value.events
-        assertEquals(30, shown.count { it is ChatEvent.SuperChat })
+        assertEquals((18 until 30).map { "s$it" }, shown.filter { it is ChatEvent.SuperChat }.map { it.id })
+        assertEquals(30, rig.hub.state.value.receivedSupport, "一覧から外しても、数は変わらない")
         assertEquals(20, shown.count { it is ChatEvent.Text })
         assertEquals("t29-9", shown.last().id)
     }
 
     @Test
     fun 普通のコメントが大量に流れた後で_固定中の投げ銭が再び届いても二度渡さない() = runTest {
-        val config = ChatHubConfig(retainedEvents = 10, dedupeWindow = 50)
+        val config = ChatHubConfig(retainedEvents = 10, retainedSupport = 10, dedupeWindow = 50)
         val rig = Rig(
             this,
             listOf(
@@ -377,7 +378,7 @@ class DefaultChatHubTest {
 
     @Test
     fun 使うほど間隔が延び_追放と終了の分を残して止まる() = runTest {
-        val rig = Rig(this, emptyList(), streamRest = Script.Pages(listOf(page()), 10_000))
+        val rig = Rig(this, emptyList(), streamRest = Script.Pages(listOf(page(text("a"))), 10_000))
         rig.ledger.resetsAt = START_EPOCH_MS + 40 * 3_600_000L
         rig.hub.start("chat")
         advance(2 * 3_600_000L)
@@ -385,12 +386,36 @@ class DefaultChatHubTest {
         assertEquals(10_000, opened[1] - opened[0])
         assertTrue(opened.last() - opened[opened.size - 2] in 11_000..13_000, "2時間では、まだほとんど休まない")
         advance(8 * 3_600_000L)
-        assertEquals(ChatConnection.LIVE, rig.connection, "10時間は保つ")
         val at10h = opened.last() - opened[opened.size - 2]
-        assertTrue(at10h in 40_000..60_000, "$at10h")
-        advance(20 * 3_600_000L)
+        assertTrue(at10h in 60_000..100_000, "$at10h")
+        advance(13 * 3_600_000L)
+        assertEquals(ChatConnection.LIVE, rig.connection, "23時間は保つ")
+        assertTrue(opened.last() - opened[opened.size - 2] <= 15 * 60_000)
+        advance(10 * 3_600_000L)
         assertEquals(ChatConnection.QUOTA_EXHAUSTED, rig.connection)
         assertTrue(rig.ledger.left in 200..225, "${rig.ledger.left}")
+    }
+
+    @Test
+    fun 節約が要るようになったら_静かなあいだだけ長く休み_1件届けば戻す() = runTest {
+        val rig = Rig(this, emptyList(), streamRest = Script.Pages(listOf(page()), 10_000))
+        rig.ledger.left = 6_220
+        rig.hub.start("chat")
+        advance(10 * 60_000L)
+        val gaps = rig.stream.openedAt.zipWithNext { a, b -> b - a }
+        assertTrue(gaps.first() in 11_900..12_200, "はじめは、残りから決まる間隔だけ: ${gaps.first()}")
+        assertTrue(gaps.last() in 21_900..22_500, "静かなら10秒まで足す: ${gaps.last()}")
+
+        val fresh = Rig(this, emptyList(), streamRest = Script.Pages(listOf(page()), 10_000))
+        fresh.hub.start("chat")
+        advance(10 * 60_000L)
+        assertEquals(setOf(10_000L), fresh.stream.openedAt.zipWithNext { a, b -> b - a }.toSet(), "余っているあいだは、静かでも休まない")
+    }
+
+    @Test
+    fun 視聴者数は_残りが減ったら読む間隔を延ばす() {
+        val pacer = QuotaPacer()
+        assertEquals(listOf(60_000L, 180_000L, 600_000L), listOf(10_000, 4_999, 1_499).map(pacer::statisticsPeriodMs))
     }
 
     @Test

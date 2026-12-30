@@ -41,7 +41,7 @@ sealed interface ChatEvent {
     val publishedAtMs: Long
     val dedupeKey: String get() = id
 
-    /** 間引いてはいけない出来事（投げ銭・メンバー加入）。画面の間引きも、保持の上限も、これには効かせない。 */
+    /** 間引いてはいけない出来事（投げ銭・メンバー加入）。画面の間引きは効かせず、一覧に残す数も普通のコメントとは別に数える。 */
     @Serializable
     sealed interface Support : ChatEvent {
         val author: ChatAuthor

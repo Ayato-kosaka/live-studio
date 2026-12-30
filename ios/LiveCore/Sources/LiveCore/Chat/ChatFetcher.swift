@@ -49,6 +49,9 @@ actor ChatFetcher {
         /// 失敗が続いて poll に替えた時刻。しばらくしたら stream に戻してみる。
         var leftStreamAtMs: Int64?
         var tokenRejectedAtMs: Int64?
+
+        /// 1件も届かなかった接続が続いた数。
+        var quietOpens = 0
     }
 
     init(
@@ -81,12 +84,14 @@ actor ChatFetcher {
             let openedAt = clock.monotonicMs()
             quota.record(method)
             var last: ChatPage?
+            var got = 0
             var failure: ChatSourceError?
             do {
                 for try await page in source.open(liveChatId: liveChatId, pageToken: pageToken) {
                     // 取り消しと同時に届いた分で、続きの位置を進めない（渡らないまま飛ばすことになる）。
                     try Task.checkCancellation()
                     last = page
+                    got += page.events.count
                     pageToken = page.nextPageToken
                     listener.onPage(page)
                     if connection != .live { status(.live) }
@@ -115,8 +120,9 @@ actor ChatFetcher {
             } else {
                 if connection != .live { status(.live) }
                 attempts.rateLimitGapMs /= 2
+                attempts.quietOpens = got == 0 ? attempts.quietOpens + 1 : 0
                 maybeReturnToStream(&attempts)
-                gapMs = max(gapAfter(openedAt, last), attempts.rateLimitGapMs)
+                gapMs = max(gapAfter(openedAt, last, quietOpens: attempts.quietOpens), attempts.rateLimitGapMs)
             }
             status(connection, gapMs)
             try await clock.sleep(ms: gapMs)
@@ -153,7 +159,7 @@ actor ChatFetcher {
             let previous = attempts.tokenRejectedAtMs
             attempts.tokenRejectedAtMs = openedAt
             // 開くたびに断られるなら、割り当てを一気に使い切らないように間を空ける。
-            if let previous, openedAt - previous <= Self.tokenRejectWindowMs { return .wait(gapAfter(openedAt, last)) }
+            if let previous, openedAt - previous <= Self.tokenRejectWindowMs { return .wait(gapAfter(openedAt, last, quietOpens: 0)) }
             return .wait(0)
         case .unsupported:
             attempts.unsupported.insert(kind)
@@ -171,14 +177,14 @@ actor ChatFetcher {
         }
     }
 
-    private func gapAfter(_ openedAt: Int64, _ last: ChatPage?) -> Int64 {
+    private func gapAfter(_ openedAt: Int64, _ last: ChatPage?, quietOpens: Int) -> Int64 {
         let elapsed = clock.monotonicMs() - openedAt
         let paced = pacer.periodMs(
             remaining: quota.remaining(),
             msToReset: quota.resetsAtEpochMs() - clock.epochMs(),
             units: method.units
         ) - elapsed
-        if kind == .stream { return max(paced, 0) }
+        if kind == .stream { return paced <= 0 ? 0 : paced + pacer.quietExtraMs(quietOpens: quietOpens) }
         let shortest = last?.pollingIntervalMs ?? Self.defaultPollMs
         // 1回で読み切れない量が来ているときは、節約より取りこぼさないことを優先する。
         if let last, last.events.count >= Self.nearlyFullPage { return shortest }

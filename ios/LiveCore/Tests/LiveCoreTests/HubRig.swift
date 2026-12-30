@@ -23,10 +23,11 @@ final class HubRig: Sendable {
         streamRest: ScriptedChatSource.Step? = nil,
         pollRest: ScriptedChatSource.Step? = nil,
         config: ChatHubConfig = ChatHubConfig(),
+        left: Int = 10_000,
         resetsInMs: Int64 = 20 * 3_600_000
     ) {
         time = VirtualTime()
-        ledger = FakeQuotaLedger(time: time, resetsInMs: resetsInMs)
+        ledger = FakeQuotaLedger(time: time, left: left, resetsInMs: resetsInMs)
         self.stream = ScriptedChatSource(.stream, time: time, script: stream, rest: streamRest)
         self.poll = ScriptedChatSource(.poll, time: time, script: poll, rest: pollRest)
         hub = DefaultChatHub(

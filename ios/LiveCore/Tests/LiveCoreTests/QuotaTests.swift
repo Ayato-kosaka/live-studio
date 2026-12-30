@@ -66,10 +66,11 @@ struct QuotaTests {
     @Test func 間隔の決め方() throws {
         let pacer = QuotaPacer()
         #expect(pacer.periodMs(remaining: 10_000, msToReset: 86_400_000, units: 5) < 10_000)
-        #expect(pacer.periodMs(remaining: 300, msToReset: 86_400_000, units: 5) == 60_000)
+        #expect(pacer.periodMs(remaining: 300, msToReset: 86_400_000, units: 5) == 15 * 60_000)
         #expect(pacer.periodMs(remaining: 300, msToReset: 16_000, units: 5) == 1_000, "もうすぐ戻るなら節約しない")
         #expect(pacer.canOpen(remaining: 225, units: 5))
         #expect(!pacer.canOpen(remaining: 224, units: 5))
+        #expect([10_000, 4_999, 1_499].map(pacer.statisticsPeriodMs(remaining:)) == [60_000, 180_000, 600_000])
         #expect(throws: ContractError.self) { try QuotaPacer(horizonMs: 0) }
     }
 }

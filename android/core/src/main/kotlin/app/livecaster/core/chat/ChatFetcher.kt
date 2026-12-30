@@ -45,6 +45,9 @@ internal class ChatFetcher(
 
         /** 失敗が続いて poll に替えた時刻。しばらくしたら stream に戻してみる。 */
         var leftStreamAtMs: Long? = null
+
+        /** 1件も届かなかった接続が続いた数。 */
+        var quietOpens = 0
         var tokenRejectedAtMs: Long? = null
     }
 
@@ -57,9 +60,11 @@ internal class ChatFetcher(
             val openedAt = clock.monotonicMs()
             quota.record(source.method())
             var last: ChatPage? = null
+            var got = 0
             val failure = try {
                 source.open(liveChatId, pageToken).collect { page ->
                     last = page
+                    got += page.events.size
                     pageToken = page.nextPageToken
                     listener.onPage(page)
                     if (connection != ChatConnection.LIVE) status(ChatConnection.LIVE)
@@ -82,8 +87,9 @@ internal class ChatFetcher(
             val gapMs = if (failure == null) {
                 if (connection != ChatConnection.LIVE) status(ChatConnection.LIVE)
                 attempts.rateLimitGapMs /= 2
+                attempts.quietOpens = if (got == 0) attempts.quietOpens + 1 else 0
                 maybeReturnToStream(attempts)
-                maxOf(gapAfter(openedAt, last), attempts.rateLimitGapMs)
+                maxOf(gapAfter(openedAt, last, attempts.quietOpens), attempts.rateLimitGapMs)
             } else {
                 when (failure.error) {
                     ChatSourceError.CHAT_ENDED -> return ChatConnection.ENDED
@@ -111,7 +117,7 @@ internal class ChatFetcher(
                         val previous = attempts.tokenRejectedAtMs
                         attempts.tokenRejectedAtMs = openedAt
                         // 開くたびに断られるなら、割り当てを一気に使い切らないように間を空ける。
-                        if (previous == null || openedAt - previous > TOKEN_REJECT_WINDOW_MS) 0 else gapAfter(openedAt, last)
+                        if (previous == null || openedAt - previous > TOKEN_REJECT_WINDOW_MS) 0 else gapAfter(openedAt, last, 0)
                     }
                     ChatSourceError.UNSUPPORTED -> {
                         attempts.unsupported += source.kind
@@ -136,10 +142,10 @@ internal class ChatFetcher(
         }
     }
 
-    private fun gapAfter(openedAt: Long, last: ChatPage?): Long {
+    private fun gapAfter(openedAt: Long, last: ChatPage?, quietOpens: Int): Long {
         val elapsed = clock.monotonicMs() - openedAt
         val paced = pacer.periodMs(quota.remaining(), quota.resetsAtEpochMs() - clock.epochMs(), source.method().units) - elapsed
-        if (source.kind == ChatSource.Kind.STREAM) return paced.coerceAtLeast(0)
+        if (source.kind == ChatSource.Kind.STREAM) return if (paced <= 0) 0 else paced + pacer.quietExtraMs(quietOpens)
         val shortest = last?.pollingIntervalMs ?: DEFAULT_POLL_MS
         // 1回で読み切れない量が来ているときは、節約より取りこぼさないことを優先する。
         return if (last != null && last.events.size >= NEARLY_FULL_PAGE) shortest else maxOf(shortest, paced)

@@ -54,8 +54,8 @@ struct ChatHubTests {
         #expect(sizes.withLock { $0.gaps }.allSatisfy { $0 <= 10 })
     }
 
-    @Test func 保持は上限まで_投げ銭は数に入れず_普通のコメントを押し出さない() throws {
-        let config = try ChatHubConfig(retainedEvents: 20, dedupeWindow: 100)
+    @Test func 保持は普通のコメントと投げ銭で別に数え_それぞれ新しい順に上限まで() throws {
+        let config = try ChatHubConfig(retainedEvents: 20, retainedSupport: 12, dedupeWindow: 100)
         let rig = HubRig(
             stream: (0..<30).map { s in
                 .pages([ChatPage(events: (0..<10).map { $0 == 0 ? superChat("s\(s)") : text("t\(s)-\($0)") }, nextPageToken: "x")], holdMs: 10_000)
@@ -65,7 +65,8 @@ struct ChatHubTests {
         rig.hub.start(liveChatId: "chat")
         rig.time.advance(ms: 310_000)
         let shown = rig.hub.display.value.events
-        #expect(shown.count(where: \.isSupport) == 30)
+        #expect(shown.filter(\.isSupport).map(\.id) == (18..<30).map { "s\($0)" })
+        #expect(rig.hub.state.value.receivedSupport == 30, "一覧から外しても、数は変わらない")
         #expect(shown.count(where: \.isText) == 20)
         #expect(shown.last?.id == "t29-9")
     }
@@ -77,7 +78,7 @@ struct ChatHubTests {
                 .pages([ChatPage(events: (0..<500).map { text("\($0)") }, nextPageToken: "x")], holdMs: 10_000),
                 .pages([page(superChat("big"))], holdMs: 10_000),
             ],
-            config: try ChatHubConfig(retainedEvents: 10, dedupeWindow: 50)
+            config: try ChatHubConfig(retainedEvents: 10, retainedSupport: 10, dedupeWindow: 50)
         )
         rig.hub.start(liveChatId: "chat")
         rig.time.advance(ms: 31_000)
@@ -294,17 +295,32 @@ struct ChatHubTests {
     }
 
     @Test func 使うほど間隔が延び_追放と終了の分を残して止まる() {
-        let rig = HubRig(streamRest: .pages([page()], holdMs: 10_000), resetsInMs: 40 * 3_600_000)
+        let rig = HubRig(streamRest: .pages([page(text("a"))], holdMs: 10_000), resetsInMs: 40 * 3_600_000)
         rig.hub.start(liveChatId: "chat")
         rig.time.advance(ms: 2 * 3_600_000)
         #expect(rig.stream.openedAt.gaps.first == 10_000)
         #expect((11_000...13_000).contains(rig.stream.openedAt.gaps.last ?? 0), "2時間では、まだほとんど休まない")
         rig.time.advance(ms: 8 * 3_600_000)
-        #expect(rig.connection == .live, "10時間は保つ")
-        #expect((40_000...60_000).contains(rig.stream.openedAt.gaps.last ?? 0))
-        rig.time.advance(ms: 20 * 3_600_000)
+        #expect((60_000...100_000).contains(rig.stream.openedAt.gaps.last ?? 0))
+        rig.time.advance(ms: 13 * 3_600_000)
+        #expect(rig.connection == .live, "23時間は保つ")
+        #expect(rig.stream.openedAt.gaps.last ?? .max <= 15 * 60_000)
+        rig.time.advance(ms: 10 * 3_600_000)
         #expect(rig.connection == .quotaExhausted)
         #expect((200...225).contains(rig.ledger.remaining()))
+    }
+
+    @Test func 節約が要るようになったら_静かなあいだだけ長く休み_余っていれば休まない() {
+        let rig = HubRig(streamRest: .pages([page()], holdMs: 10_000), left: 6_220)
+        rig.hub.start(liveChatId: "chat")
+        rig.time.advance(ms: 10 * 60_000)
+        #expect((11_900...12_200).contains(rig.stream.openedAt.gaps.first ?? 0), "はじめは、残りから決まる間隔だけ")
+        #expect((21_900...22_500).contains(rig.stream.openedAt.gaps.last ?? 0), "静かなら10秒まで足す")
+
+        let fresh = HubRig(streamRest: .pages([page()], holdMs: 10_000))
+        fresh.hub.start(liveChatId: "chat")
+        fresh.time.advance(ms: 10 * 60_000)
+        #expect(Set(fresh.stream.openedAt.gaps) == [10_000], "余っているあいだは、静かでも休まない")
     }
 
     @Test func 同じ配信でstartを重ねても1本_別の配信なら0から() {
