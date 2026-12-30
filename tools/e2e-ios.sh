@@ -5,11 +5,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-device="${DEVICE:-iPhone 17}"
-results="${RESULTS:-ios/App/build/E2E.xcresult}"
+# 主力の実機と同じ大きさで見る。
+device="${DEVICE:-iPhone 11 Pro}"
 work=$(mktemp -d)
 stand_pid=""
+video_pid=""
+udid=""
 cleanup() {
+  [ -z "$video_pid" ] || kill -INT "$video_pid" 2>/dev/null || true
+  [ -z "$udid" ] || xcrun simctl delete "$udid" 2>/dev/null || true
   [ -z "$stand_pid" ] || kill "$stand_pid" 2>/dev/null || true
   rm -rf "$work"
 }
@@ -30,12 +34,35 @@ if [ "$(uname)" != Darwin ]; then
   exit
 fi
 
+# 成果物: 組み立ての記録・試験の結果・画面写真・操作の録画。
+out="${OUT:-ios/App/build/out}"
+rm -rf "$out"
+mkdir -p "$out"
+# 記録は何万行にもなる。全部は成果物に残し、画面には誤り・警告・試験の結果だけを出す。
+run() {
+  local log="$out/$1.log"
+  shift
+  "$@" 2>&1 | tee "$log" | { grep -E --line-buffered \
+    '(error|warning): |Stack dump|While (evaluating|emitting)|^Test (Case|Suite)|^[◇✔✘]|XCTAssert|Executed [0-9]+|\*\* |Failed frontend|Testing failed' | cut -c1-600 || true; }
+}
+
 xcodegen generate --spec ios/App/project.yml
-rm -rf "$results"
-mkdir -p "$(dirname "$results")"
+udid=$(xcrun simctl create "e2e $device" "$device")
+common=(-project ios/App/LiveCaster.xcodeproj -scheme LiveCaster -destination "platform=iOS Simulator,id=$udid" -derivedDataPath ios/App/build/DerivedData)
+run build xcodebuild build-for-testing "${common[@]}"
+run units xcodebuild test-without-building "${common[@]}" -resultBundlePath "$out/units.xcresult" -only-testing:LiveCasterTests
+
+# 時計と電波の表示をそろえ、画面写真を見比べられるようにする。
+xcrun simctl bootstatus "$udid" -b > /dev/null
+xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+xcrun simctl io "$udid" recordVideo --codec h264 --force "$out/flow.mov" > "$work/video.log" 2>&1 &
+video_pid=$!
+code=0
 # TEST_RUNNER_ で始まる名前は、それを取った名前で試験に渡る。
-TEST_RUNNER_LC_STAND=http://localhost:18081 xcodebuild test \
-  -project ios/App/LiveCaster.xcodeproj -scheme LiveCaster \
-  -destination "platform=iOS Simulator,name=$device" \
-  -derivedDataPath ios/App/build/DerivedData -resultBundlePath "$results" \
-  -parallel-testing-enabled NO
+TEST_RUNNER_LC_STAND=http://localhost:18081 run e2e xcodebuild test-without-building "${common[@]}" \
+  -resultBundlePath "$out/e2e.xcresult" -parallel-testing-enabled NO -only-testing:LiveCasterUITests || code=$?
+kill -INT "$video_pid" 2>/dev/null || true
+wait "$video_pid" || cat "$work/video.log"
+xcrun xcresulttool export attachments --path "$out/e2e.xcresult" --output-path "$out/screens" > /dev/null || true
+cp "$work/stand.log" "$out/stand.log"
+exit "$code"
