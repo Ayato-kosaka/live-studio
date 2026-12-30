@@ -373,7 +373,7 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
             graph.auth?.signOut()
             studio.accountChanged()
             // 許可を取り消したら、受け取った数も持ち続けない。
-            graph.recaps.forgetYouTube()
+            graph.controller.forgetYouTube()
             save { it.copy(destination = Destination.STREAM_KEY) }
         }
     }

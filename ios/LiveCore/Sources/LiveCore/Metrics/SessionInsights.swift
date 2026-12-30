@@ -57,6 +57,8 @@ public struct SessionInsights: Codable, Equatable, Sendable {
         likes = try c.decodeIfPresent(Int64.self, forKey: .likes)
     }
 
+    public var nonEmpty: SessionInsights? { isEmpty ? nil : self }
+
     public var isEmpty: Bool {
         viewers.isEmpty && chat.isEmpty && money.isEmpty && newMembers == 0 && giftedMembers == 0 && jewels == 0 && likes == nil
     }

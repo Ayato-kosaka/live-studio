@@ -203,6 +203,7 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
             PanelKind.CAMERA -> CameraPanel(model, settings, status, onClose = { panel = null })
             PanelKind.SOUND -> SoundPanel(model, settings, onClose = { panel = null })
             PanelKind.REACTIONS -> ReactionPanel(model.controller::react, onClose = { panel = null })
+            PanelKind.ADS -> AdsPanel(model, onClose = { panel = null })
             PanelKind.PUBLIC_CHAT -> PublicChatPanel(model, status, onClose = { panel = null })
             PanelKind.STATUS -> StatusPanel(status, device, onClose = { panel = null })
             PanelKind.BROADCAST -> BroadcastPanel(model, status, onClose = { panel = null })

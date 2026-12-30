@@ -22,6 +22,8 @@ extension AppModel {
     public func signOut() {
         Task {
             await services.signIn?.signOut()
+            // 許可を取り消したら、受け取った数も持ち続けない。
+            await services.controller.forgetYouTube()
             await save { $0.destination = .streamKey }
         }
     }

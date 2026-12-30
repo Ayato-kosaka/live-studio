@@ -59,17 +59,16 @@ private const val AD_WAIT_MS = 120_000L
 /** 広告（F-32）。使えるチャンネルだけに出す。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AdsSection(model: AppViewModel, broadcastId: String) {
-    LaunchedEffect(broadcastId) { model.studio.loadAds(broadcastId) }
+fun AdsPanel(model: AppViewModel, onClose: () -> Unit) {
     val ads by model.studio.ads.collectAsStateWithLifecycle()
     val status = ads.status ?: return
+    val broadcastId = ads.broadcastId ?: return
     val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("広告", style = MaterialTheme.typography.bodyLarge)
+    BottomPanel("広告", onClose) {
         if (!status.on) {
             Text("この配信では広告を切ってあります。", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
             SecondaryButton("YouTube Studio で変える", icon = AppIcons.OpenInNew, modifier = Modifier.fillMaxWidth(), onClick = { if (!context.openLink(studioUrl(broadcastId))) model.say(NO_APP) })
-            return@Column
+            return@BottomPanel
         }
         val now = rememberNow(model.graph.parts.clock)
         val waiting = ads.insertedAtMs?.let { now - it < AD_WAIT_MS } == true

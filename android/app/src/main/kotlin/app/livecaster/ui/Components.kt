@@ -137,6 +137,8 @@ fun ToolButton(
     active: Boolean = false,
     alert: Boolean = false,
     state: String? = null,
+    /** 名前の長いボタンを並べる板では2行にする。大きい字でも、何のボタンか読めるように。 */
+    labelLines: Int = 1,
 ) {
     val container = when {
         alert -> Palette.Live
@@ -165,7 +167,8 @@ fun ToolButton(
             label,
             style = MaterialTheme.typography.labelSmall,
             color = if (enabled) Palette.Text else Palette.TextMuted.copy(alpha = 0.5f),
-            maxLines = 1,
+            textAlign = TextAlign.Center,
+            maxLines = labelLines,
             overflow = TextOverflow.Ellipsis,
         )
     }

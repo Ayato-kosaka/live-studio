@@ -9,11 +9,13 @@ public struct OpenSession: Codable, Equatable, Sendable {
     public let destination: Destination
     public let orientation: Orientation
     public let broadcastId: String?
-    public let title: String
+    public var title: String
+    /// 落ちる少し前までの移り変わり。
+    public var insights: SessionInsights?
 
     public init(
         sessionId: String, startedAtEpochMs: Int64, destination: Destination, orientation: Orientation,
-        broadcastId: String? = nil, title: String = ""
+        broadcastId: String? = nil, title: String = "", insights: SessionInsights? = nil
     ) {
         self.sessionId = sessionId
         self.startedAtEpochMs = startedAtEpochMs
@@ -21,6 +23,7 @@ public struct OpenSession: Codable, Equatable, Sendable {
         self.orientation = orientation
         self.broadcastId = broadcastId
         self.title = title
+        self.insights = insights
     }
 }
 
@@ -85,10 +88,25 @@ public struct Recap: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+extension Recap {
+    fileprivate var withoutYouTube: Recap {
+        var next = self
+        next.title = ""
+        next.watchUrl = nil
+        next.insights = nil
+        next.summary.peakViewers = nil
+        next.summary.chatReceived = 0
+        return next
+    }
+}
+
 public final class RecapStore: Sendable {
     private struct Saved: Codable, Sendable { var recaps: [Recap] }
 
     static let max = 30
+
+    /// YouTube API の決まりで、受け取ったものを許可の確かめ直しなしに持っていてよい長さ。
+    static let keepYouTubeMs: Int64 = 30 * 24 * 60 * 60_000
 
     private let file: JSONFile<Saved>
     private let lane: any DiskLane
@@ -118,10 +136,16 @@ public final class RecapStore: Sendable {
         _ = await update { $0.filter { $0.id != id } }
     }
 
+    /// `startedBeforeEpochMs` より前に始まった回から、YouTube から受け取ったもの（題・URL・数）を消す。
+    func forgetYouTube(startedBeforeEpochMs: Int64) async {
+        _ = await update { $0.map { $0.summary.header.startedAtEpochMs < startedBeforeEpochMs ? $0.withoutYouTube : $0 } }
+    }
+
     private func update(_ change: @Sendable ([Recap]) -> [Recap]) async -> [Recap] {
         await lock.withLock {
             let all = change(source.value)
             let kept = Array(all.prefix(Self.max))
+            if kept == source.value { return [] }
             // 書けなくても、開いているあいだは見られるようにする。
             source.send(kept)
             await lane.run { [file] in _ = file.write(Saved(recaps: kept)) }

@@ -111,6 +111,7 @@ extension AppServices {
         )
         await scenes.load()
         await controller.start()
+        await controller.forgetOldYouTube()
         return AppServices(
             parts: parts, controller: controller, device: platform.device, settings: settings, scenes: scenes, keys: keys, assets: assets,
             recaps: recaps, remote: remote, feedback: FeedbackSender(url: configuration.feedbackUrl, transport: transport), app: app,

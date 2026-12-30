@@ -15,6 +15,7 @@ import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityController
 import app.livecaster.core.control.QualityState
+import app.livecaster.core.control.Resolution
 import app.livecaster.core.control.ThermalInput
 import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.metrics.MarkKind
@@ -27,6 +28,7 @@ import app.livecaster.core.profile.StartContext
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.remote.Feature
+import app.livecaster.core.remote.featuresInUse
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
@@ -213,6 +215,8 @@ class LiveController(
                 engine.setEffects(it)
             }
         }
+        // 手で決めるのを止められたら、いまの分も自動に戻す。
+        scope.launch { remote.collect { if (!it.isOn(Feature.MANUAL_CAMERA)) changeCamera { now -> now } } }
         scope.launch {
             settings.map { it.stabilization }.distinctUntilChanged().collect { on -> changeCamera { it.copy(stabilization = on) } }
         }
@@ -227,8 +231,12 @@ class LiveController(
             }
         }
         scope.launch {
-            combine(settings.map { it.sound }, remote) { sound, config -> if (config.isOn(Feature.NOISE_REDUCTION)) sound else sound.copy(noiseReduction = false) }
-                .distinctUntilChanged().collect(::showSound)
+            combine(settings.map { it.sound }, remote) { sound, config ->
+                sound.copy(
+                    noiseReduction = sound.noiseReduction && config.isOn(Feature.NOISE_REDUCTION),
+                    microphone = sound.microphone.takeIf { config.isOn(Feature.EXTERNAL_MIC) },
+                )
+            }.distinctUntilChanged().collect(::showSound)
         }
         scope.launch {
             combine(parts.chat?.pinned ?: flowOf(null), alerts.current, flowingComments(), caption, reaction) { pinned, alert, comments, words, reaction ->
@@ -280,7 +288,7 @@ class LiveController(
 
     private suspend fun prepareEngine(): Boolean {
         if (!device.hasCameraAndMicrophone()) return false
-        val setting = settings.first()
+        val setting = settings.first().limitedBy(remote.value)
         scenes.update { it.activeFor(setting.orientation) }
         val suggestion = suggest(setting)
         val config = EngineConfig(
@@ -367,7 +375,15 @@ class LiveController(
     fun start(request: StartRequest) {
         if (current.value.isOnAir || startJob?.isActive == true) return
         current.update { it.copy(stage = Stage.STARTING, startFailure = null, apiProblem = false) }
-        startJob = scope.launch { transition.withLock { startLocked(request) } }
+        startJob = scope.launch { transition.withLock { startLocked(request) } }.also { job ->
+            // 準備の順番を待っているあいだにやめると、上の中身は1行も動かない。
+            job.invokeOnCompletion { if (current.value.stage == Stage.STARTING) leaveUnstarted() }
+        }
+    }
+
+    private fun leaveUnstarted() {
+        current.update { it.copy(stage = Stage.PREPARING) }
+        scope.launch { transition.withLock { if (!current.value.isOnAir) afterStop() } }
     }
 
     /** 始まる前にやめる。 */
@@ -472,6 +488,7 @@ class LiveController(
                     deviceModel = Build.MODEL,
                     osVersion = "Android ${Build.VERSION.RELEASE}",
                     appVersion = BuildConfig.VERSION_NAME,
+                    remoteRevision = remote.value.decision.revision,
                 ),
             ),
             outcome = OutcomeRecorder(parts.clock.monotonicMs(), parts.clock.epochMs(), config.target, charging = nowDevice.charging == true),
@@ -521,6 +538,7 @@ class LiveController(
         openSessions.write(open)
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
+        remote.value.decision.ignored.takeIf { it.isNotEmpty() }?.let { live.mark(MarkKind.ERROR, "remote: ${it.joinToString()}") }
         run(live, broadcast)
         if (parts.chat != null) live.jobs.launch { keepInsights(live, open) }
         if (request is StartRequest.NewBroadcast && broadcast != null) live.jobs.launch { finishSetup(broadcast.id, request) }
@@ -747,6 +765,20 @@ class LiveController(
         ).forEach { parts.sessionLogs.delete(it.id) }
     }
 
+    /** 受け取ってから30日を過ぎた、YouTube の数を消す（仕様8章）。アプリを開いたときに、まとめを読むのと一緒に行う。 */
+    suspend fun loadRecaps() {
+        recaps.load()
+        parts.sessionLogs.forgetYouTube(parts.clock.epochMs() - RecapStore.KEEP_YOUTUBE_MS)
+    }
+
+    /** YouTube から受け取ったものを、終わった回の全部から消す。ログアウトして、許可を取り消したとき。 */
+    suspend fun forgetYouTube() {
+        recaps.forgetYouTube()
+        val live = session
+        if (live == null) openSessions.read()?.let { openSessions.write(it.copy(title = "", insights = null)) }
+        parts.sessionLogs.forgetYouTube(live?.log?.header?.startedAtEpochMs ?: Long.MAX_VALUE)
+    }
+
     private suspend fun complete(api: LiveApi, id: String): Boolean {
         repeat(COMPLETE_ATTEMPTS) { attempt ->
             try {
@@ -849,11 +881,29 @@ class LiveController(
             control(live, network)
             live.sceneUse.tick(scenes.collection.value.activeSceneId)
             live.effectUse.tick(shownEffects)
+            live.markChanges(featuresInUse(live), engine.problems.value.active)
             live.log.append(sample(live, now, network))
             current.update { it.copy(sentKbps = network.sentKbps) }
             count++
             delay(1_000)
         }
+    }
+
+    /** 熱と電池に効く機能のうち、いま動かしているもの。 */
+    private fun featuresInUse(live: Session): Set<Feature> {
+        val now = current.value
+        val prepared = checkNotNull(preparedFor)
+        return shown.value.featuresInUse() + setOfNotNull(
+            Feature.BEAUTY.takeUnless { shownEffects.isNeutral },
+            Feature.BGM.takeIf { now.audio.bgm != null },
+            Feature.NOISE_REDUCTION.takeIf { now.audio.noiseReduction },
+            Feature.EXTERNAL_MIC.takeIf { now.audio.microphone != null },
+            Feature.MANUAL_CAMERA.takeIf { now.camera.isManual },
+            Feature.RECORDING.takeIf { now.recording is RecordingState.On },
+            Feature.STREAM_DELAY.takeIf { live.delayed != null },
+            Feature.HEVC.takeIf { prepared.codec == VideoCodec.HEVC },
+            Feature.HIGH_QUALITY.takeIf { live.quality.state.run { fps > 30 || resolution > Resolution.P1080 } },
+        )
     }
 
     private fun measureHeat(live: Session) {
@@ -1144,7 +1194,8 @@ class LiveController(
     }
 
     private fun changeCamera(change: (CameraControls) -> CameraControls) {
-        current.update { it.copy(camera = change(it.camera)) }
+        val manual = remote.value.isOn(Feature.MANUAL_CAMERA)
+        current.update { it.copy(camera = change(it.camera).run { if (manual) this else automatic() }) }
         engine.setCameraControls(current.value.camera)
     }
 

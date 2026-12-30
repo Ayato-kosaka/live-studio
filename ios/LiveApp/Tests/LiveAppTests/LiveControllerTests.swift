@@ -400,7 +400,8 @@ struct LiveControllerTests {
     @Test func offersToContinueAfterACrash() throws {
         let first = TestApp(signIn: true)
         first.liveWithAccount()
-        first.time.advance(ms: 3_500)
+        first.chat.receive(text(first, "a", "こんにちは"))
+        first.time.advance(ms: 61_000)
         // 終える処理を通らずにアプリが消えた。同じ置き場所で、もう一度立ち上げる。
         let second = TestApp(signIn: true, time: first.time, directory: first.directory, logs: first.parts.fakeLogs)
         try FileManager.default.createDirectory(at: second.recordingDirectory, withIntermediateDirectories: true)
@@ -414,6 +415,7 @@ struct LiveControllerTests {
         let interrupted = try #require(try second.ask { await $0.interrupted() })
         #expect(interrupted.broadcastId == "broadcast-1")
         #expect(interrupted.title == "朝の散歩")
+        #expect(interrupted.insights?.chat.map(\.value) == [1], "落ちる前までの移り変わり")
         second.tell { await $0.keepInterrupted(interrupted) }
         #expect(try second.ask { await $0.interrupted() } == nil)
         let recap = try #require(second.recaps.recaps.value.first)
@@ -582,6 +584,97 @@ struct LiveControllerTests {
         app.time.advance(ms: 21_000)
         #expect(shown() == "main")
         #expect(!app.status.opening)
+    }
+
+    @Test func theOpeningEndsWhenAnotherSceneIsChosenAndIsNotPlayedOnResume() async throws {
+        let app = TestApp(signIn: true)
+        let scenes = app.scenes
+        app.time.launch {
+            await scenes.update { all in
+                var next = try all.addingScene(Scene(id: "intro", name: "オープニング")).addingScene(Scene(id: "third", name: "ほか"))
+                next.activeSceneId = all.activeSceneId
+                next.opening = Opening(sceneId: "intro", durationMs: 20_000)
+                return next
+            }
+        }
+        app.liveWithAccount()
+        func shown() -> String? { app.engine.told.withLock { $0.scene?.id } }
+        #expect(shown() == "intro")
+        app.time.launch { await scenes.update { $0.switching(to: "third") } }
+        app.time.runCurrent()
+        #expect(shown() == "third")
+        app.tell { await $0.end(completeBroadcast: false) }
+        app.tell { await $0.start(.resume(broadcastId: "broadcast-1")) }
+        #expect(app.status.stage == .live)
+        #expect(shown() == "third", "見ている人には、同じ配信の続き")
+    }
+
+    /// 仕様3-1章：足した機能は、どれも遠隔の設定で止められる。保存した場面と設定は変えない。
+    @Test func everythingAddedCanBeStoppedFromAfar() throws {
+        let stopped = ["QR", "DRAWING", "MOTION", "MANUAL_CAMERA", "HIGH_QUALITY", "EXTERNAL_MIC", "HEVC"]
+        let rules = stopped.map { #"{"feature":"\#($0)"}"# }.joined(separator: ",")
+        let app = TestApp(remoteJson: #"{"version":1,"disable":[\#(rules)]}"#)
+        app.change {
+            $0.quality = try! QualityTarget(resolution: .p1440, fps: 60, videoBitrateKbps: 18_000)
+            $0.hevc = true
+            $0.microphoneId = "usb"
+        }
+        app.changeScene { scene in
+            var words = Layer.Text(id: "words", frame: .full, text: "流れる文字")
+            words.motion = .scroll
+            return try [NewLayers.qr("https://example.invalid/", .portrait), NewLayers.drawing(), .text(words)].reduce(scene) { try $0.addingLayer($1) }
+        }
+        app.liveWithKey()
+        app.tell { await $0.adjustCamera { $0.iso = 400 } }
+        let told = app.engine.told.withLock { $0 }
+        let config = try #require(told.config)
+        #expect(config.quality.resolution == .p1080 && config.quality.fps == 30 && config.codec == .h264 && !config.animatedImages)
+        #expect(told.camera.iso == nil && told.audio.inputId == nil)
+        let layers = try #require(told.scene?.layers)
+        #expect(layers.count == 2)
+        #expect(layers.contains { if case .text(let text) = $0 { text.motion == .none } else { false } })
+        #expect(app.scenes.value.active?.layers.count == 4)
+        #expect(app.settings.value.quality.resolution == .p1440)
+    }
+
+    /// 何が動いていて熱くなったかを、記録から引けるようにする。
+    @Test func recordsWhatWasSwitchedOnAndWhichSettingsWereInForce() throws {
+        let app = TestApp(remoteJson: #"{"version":1,"revision":"r7","disable":[{"feature":"NO_SUCH"}]}"#)
+        app.liveWithKey()
+        app.change { $0.effects = try! EffectSettings(smoothing: 0.5) }
+        app.changeScene { try $0.addingLayer(NewLayers.qr("https://example.invalid/", .portrait)) }
+        app.tell { await $0.adjustCamera { $0.exposureEv = 1 } }
+        app.tell { await $0.setRecording(true) }
+        app.time.advance(ms: 2_000)
+        app.tell { await $0.adjustCamera { $0.exposureEv = 0 } }
+        app.engine.problemsSource.send(EngineProblems(active: [.microphone]))
+        app.time.advance(ms: 2_000)
+        let log = try #require(app.parts.fakeLogs.all.first)
+        #expect(log.header.remoteRevision == "r7")
+        func marked(_ kind: MarkKind) -> [String] { log.marks.withLock { $0.filter { $0.kind == kind }.map(\.detail) } }
+        #expect(marked(.featureOn).sorted() == ["BEAUTY", "MANUAL_CAMERA", "QR", "RECORDING"])
+        #expect(marked(.featureOff) == ["MANUAL_CAMERA"])
+        #expect(marked(.error).filter { !$0.hasPrefix("remote:") } == ["MICROPHONE"])
+        #expect(marked(.error).count == 2)
+    }
+
+    @Test func whatYouTubeGaveIsForgottenWithTheAccountAndAfterAMonth() throws {
+        let app = TestApp(signIn: true)
+        app.liveWithAccount()
+        app.chat.receive(text(app, "a", "こんにちは"))
+        app.time.advance(ms: 61_000)
+        app.tell { await $0.forgetYouTube() }
+        let started = try #require(app.parts.fakeLogs.all.first).header.startedAtEpochMs
+        #expect(app.parts.fakeLogs.forgottenBefore.withLock { $0 } == started, "書いている途中の回には触らない")
+        app.tell { await $0.end(completeBroadcast: true) }
+        app.tell { await $0.forgetOldYouTube() }
+        let kept = try #require(app.recaps.recaps.value.first)
+        #expect(kept.insights != nil && kept.title == "朝の散歩" && kept.watchUrl != nil)
+        #expect(app.parts.fakeLogs.forgottenBefore.withLock { $0 } == app.time.epochMs() - 30 * 24 * 60 * 60_000)
+        app.tell { await $0.forgetYouTube() }
+        let left = try #require(app.recaps.recaps.value.first)
+        #expect(left.insights == nil && left.title.isEmpty && left.watchUrl == nil && left.summary.chatReceived == 0)
+        #expect(left.summary.averageKbps == kept.summary.averageKbps)
     }
 
     @Test func remoteSettingsDoNotChangeWhileLive() {

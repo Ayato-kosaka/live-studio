@@ -163,6 +163,32 @@ class FileSessionLogTest {
     }
 
     @Test
+    fun 古い回からYouTubeの数だけを消し_熱と回線の計測は残す() = runBlocking {
+        for ((id, startedAt) in listOf("old" to 1L, "new" to 100L)) {
+            directory().create(header.copy(sessionId = id, startedAtEpochMs = startedAt), scope).run {
+                append(sample(1).copy(viewers = 120, chatReceived = 7, batteryC = 38f))
+                mark(SessionMark(1_500, MarkKind.FEATURE_ON, "WIDGET"))
+                finish()
+            }
+        }
+        directory().forgetYouTube(startedBeforeEpochMs = 100)
+        val old = directory().summary("old")
+        assertEquals(listOf(null, 0L, 38f, 1L), listOf(old.peakViewers, old.chatReceived, old.maxBatteryC, old.sampleCount))
+        val text = ByteArrayOutputStream().also { directory().export("old", it) }.toString(Charsets.UTF_8)
+        assertFalse("viewers" in text, text)
+        assertTrue("WIDGET" in text)
+        assertEquals(120L, directory().summary("new").peakViewers)
+
+        // 2回目は、消し終えた回を書き直さない。
+        val file = folder.root.resolve("old.jsonl")
+        file.setLastModified(1_000)
+        directory().forgetYouTube(Long.MAX_VALUE)
+        assertEquals(1_000, file.lastModified())
+        assertEquals(null, directory().summary("new").peakViewers)
+        assertEquals(listOf("new.jsonl", "old.jsonl"), folder.root.list().orEmpty().sorted())
+    }
+
+    @Test
     fun 置き場の外を指す番号は断る() {
         for (id in listOf("../x", "a/b", "", ".")) {
             assertFailsWith<IllegalArgumentException>(id) { directory().create(header.copy(sessionId = id), scope) }

@@ -29,6 +29,15 @@ public enum Feature: String, Codable, Sendable, OrderedCase {
     case ads = "ADS"
     /// ログイン無しで、動画の URL からコメントを読む。
     case publicChat = "PUBLIC_CHAT"
+    /// 映像の上に描く線。
+    case drawing = "DRAWING"
+    case qr = "QR"
+    /// ピント・明るさ・ISO・シャッター・色を手で決める。止めると、全部自動。
+    case manualCamera = "MANUAL_CAMERA"
+    /// 1080p・30コマより上。止めると、そこまでに収める。
+    case highQuality = "HIGH_QUALITY"
+    /// 端末のマイクの代わりに使うマイク。止めると、OS が選ぶ。
+    case externalMic = "EXTERNAL_MIC"
 }
 
 public enum Platform: String, Codable, Sendable {

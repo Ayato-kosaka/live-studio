@@ -81,8 +81,12 @@ class FakeEngine(
     private var preview: Job? = null
     private var shownOn: Surface? = null
 
+    /** 準備の途中で起きること。 */
+    var whilePreparing: suspend () -> Unit = { }
+
     override suspend fun prepare(config: EngineConfig) {
         state.value = EngineState.Preparing
+        whilePreparing()
         this.config = config
         quality = config.quality
         val failure = nextPrepareFailure

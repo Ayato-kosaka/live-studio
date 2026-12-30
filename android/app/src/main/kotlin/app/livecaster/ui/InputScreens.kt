@@ -14,8 +14,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,33 +59,6 @@ import app.livecaster.store.AppSettings
 import app.livecaster.stream.receive.ReceiveProblem
 import app.livecaster.ui.icons.AppIcons
 import kotlinx.coroutines.delay
-
-/** ほかの機器とつなぐ画面への入口。止めてあるものは出さない。 */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun ConnectButtons(model: AppViewModel, onClose: () -> Unit) {
-    val remote by model.remote.collectAsStateWithLifecycle()
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (remote.isOn(Feature.EXTERNAL_CAMERA)) {
-            SecondaryButton("外部カメラ", icon = AppIcons.Videocam, onClick = {
-                onClose()
-                model.open(Screen.ExternalCamera)
-            })
-        }
-        if (remote.isOn(Feature.SCREEN_SHARE)) {
-            SecondaryButton("画面の配信", icon = AppIcons.StayCurrentPortrait, onClick = {
-                onClose()
-                model.open(Screen.ScreenShare)
-            })
-        }
-        if (remote.isOn(Feature.COMPANION)) {
-            SecondaryButton("リモコン", icon = AppIcons.Tune, onClick = {
-                onClose()
-                model.open(Screen.Companion)
-            })
-        }
-    }
-}
 
 /** 「音」の操作と同じ値を動かす。 */
 @Composable

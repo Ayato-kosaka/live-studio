@@ -43,6 +43,7 @@ struct StandTests {
         #expect(!model.canStart, "題と、子ども向けかどうかを決めるまでは始められない")
         model.change { [title] in ($0.title, $0.madeForKids) = (title, false) }
         try await until("ログインが届かない") { model.canStart }
+        let startedAt = ContinuousClock.now
         #expect(model.start() == true)
         try await until("始まらない") { model.status.stage == .live }
         try await until("映像が届いて、配信枠が始まらない") { try await stand.state().isLive }
@@ -68,6 +69,7 @@ struct StandTests {
 
         model.end(completeBroadcast: true, sendingRest: false)
         try await until("まとめが出ない") { !model.recaps.isEmpty && model.status.stage == .preparing }
+        let spent = ContinuousClock.now - startedAt
         #expect(try await stand.state().statuses == ["complete"])
         let recap = try #require(model.recaps.first)
         #expect(recap.title == title && recap.leftOpenBroadcastId == nil)
@@ -75,12 +77,12 @@ struct StandTests {
         let exported = try await String(decoding: Data(contentsOf: #require(model.exportRecord(recap))), as: UTF8.self)
         #expect(exported.contains("{"))
         for secret in [first.accessToken, "fake-key-", comment, "視聴者A"] { #expect(!exported.contains(secret), "書き出しに \(secret) が入っている") }
-        try await check(stand.report())
+        try await check(stand.report(), spent: spent)
         model.close()
         await model.services.controller.close()
     }
 
-    private func check(_ report: Stand.Report) {
+    private func check(_ report: Stand.Report, spent: Duration) {
         #expect(report.parts.count >= 2, "切れる前と後で、2回つながる")
         for part in report.parts {
             #expect(part.streams.count == 2 && part.streams.contains("h264|480|848") && part.streams.contains { $0.hasPrefix("aac|48000|") })
@@ -89,6 +91,10 @@ struct StandTests {
         }
         for (before, next) in zip(report.parts, report.parts.dropFirst()) {
             #expect(next.firstMs > before.lastMs, "つなぎ直しても、時刻は戻らない")
+        }
+        // 時刻が前へ進むだけでは、実際より速く進んでいても気付けない。
+        if let first = report.parts.first, let last = report.parts.last {
+            #expect(.milliseconds(last.lastMs - first.firstMs) < spent + .seconds(2), "受けた時刻が、実際の長さより先へ行かない")
         }
     }
 

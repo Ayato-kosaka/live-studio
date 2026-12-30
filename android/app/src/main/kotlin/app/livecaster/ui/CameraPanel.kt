@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.updateLayer
@@ -55,7 +56,7 @@ fun CameraPanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, 
             null
         },
     ) {
-        if (!status.cameraOff && camera != null) Adjustments(model, camera, status.camera)
+        if (!status.cameraOff && camera != null && model.isOn(Feature.MANUAL_CAMERA)) Adjustments(model, camera, status.camera)
         if (camera?.hasTorch == true) {
             SwitchRow("ライト", checked = status.camera.torch, onChange = model.controller::setTorch, horizontalPadding = 0.dp)
         } else if (camera?.facing == CameraFacing.FRONT) {

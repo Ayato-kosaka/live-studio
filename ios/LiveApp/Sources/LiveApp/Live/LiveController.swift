@@ -40,6 +40,9 @@ public actor LiveController {
         /// いちばん長く使ったものが、次の初期値の材料になる（仕様5章）。
         var sceneSeconds: [String: Int] = [:]
         var effectSeconds: [EffectSettings: Int] = [:]
+        /// 記録に書いた、動いている機能と不調。
+        var features: Set<Feature> = []
+        var problems: Set<EngineFailure> = []
     }
 
     enum Timing {
@@ -52,8 +55,7 @@ public actor LiveController {
         static let loadEverySec = 10
         static let goLivePollMs: Int64 = 5_000
         static let broadcastCheckMs: Int64 = 5 * 60_000
-        /// 1日の割り当てを使いすぎない間隔（24時間で1,440単位）。
-        static let viewersEveryMs: Int64 = 60_000
+        static let insightsEveryMs: Int64 = 60_000
         static let completeAttempts = 3
         static let apiTimeoutMs: Int64 = 15_000
         static let drainSlackMs: Int64 = 15_000
@@ -62,6 +64,7 @@ public actor LiveController {
     }
 
     private static let minKbps = 1_000
+    let pacer = QuotaPacer()
 
     let parts: any LiveParts
     let device: any DeviceMonitor
@@ -179,6 +182,8 @@ public actor LiveController {
                 me.trialEffects = nil
                 engine.setEffects(effects)
             },
+            // 手で決めるのを止められたら、いまの分も自動に戻す。
+            follow([remote.changes], { $0.remote.value.isOn(.manualCamera) }) { me, _ in me.changeCamera { _ in } },
             follow([settings.state.changes], { $0.settings.value.stabilization }) { me, on in me.changeCamera { $0.stabilization = on } },
             follow([settings.state.changes], { $0.settings.value.standbyImageId }) { _, id in engine.setStandby(id.map { .asset($0) } ?? .standard) },
             follow([settings.state.changes, remote.changes], { me in
@@ -289,7 +294,8 @@ public actor LiveController {
         if let preview { quality.preview = preview }
         return try? EngineConfig(
             orientation: setting.orientation, quality: quality, keyFrameIntervalSec: setting.keyFrameSec,
-            codec: setting.hevc && !lowered && parts.engine.capabilities.hevc ? .hevc : .h264
+            codec: setting.hevc && !lowered && remote.value.isOn(.hevc) && parts.engine.capabilities.hevc ? .hevc : .h264,
+            animatedImages: remote.value.isOn(.motion)
         )
     }
 
@@ -327,11 +333,12 @@ public actor LiveController {
         return result
     }
 
-    /// この端末でできるところまでに収める（別の端末から移した設定・前に始められなかった画質）。
+    /// この端末でできるところまでに収める（別の端末から移した設定・前に始められなかった画質・遠隔設定で止めた高い画質）。
     private func possible(_ target: QualityTarget) -> QualityTarget {
         let able = parts.engine.capabilities
-        let resolution = min(target.resolution, lowered ? .p1080 : able.maxResolution)
-        let fps = min(target.fps, lowered ? 30 : max(able.maxFps, 30))
+        let capped = lowered || !remote.value.isOn(.highQuality)
+        let resolution = min(target.resolution, able.maxResolution, capped ? .p1080 : .p1440)
+        let fps = min(target.fps, capped ? 30 : max(able.maxFps, 30))
         if resolution == target.resolution, fps == target.fps { return target }
         let kbps = min(target.videoBitrateKbps, AppSettings.defaultBitrateKbps(resolution, fps: fps))
         return (try? QualityTarget(resolution: resolution, fps: fps, videoBitrateKbps: kbps)) ?? QualityTarget()
@@ -434,7 +441,8 @@ public actor LiveController {
         let clock = parts.clock
         let header = SessionHeader(
             sessionId: UUID().uuidString.lowercased(), startedAtEpochMs: clock.epochMs(),
-            deviceModel: app.deviceModel, osVersion: app.osVersion, appVersion: app.version
+            deviceModel: app.deviceModel, osVersion: app.osVersion, appVersion: app.version,
+            remoteRevision: remote.value.decision.revision
         )
         let live = LiveSession(
             target: target, api: broadcast == nil ? nil : parts.liveApi, publisher: parts.newPublisher(),
@@ -479,17 +487,21 @@ public actor LiveController {
         }
         try Task.checkCancellation()
 
-        await openSessions.write(OpenSession(
+        let open = OpenSession(
             sessionId: live.id, startedAtEpochMs: header.startedAtEpochMs, destination: broadcast == nil ? .streamKey : .account,
             orientation: settings.value.orientation, broadcastId: broadcast?.id, title: live.title
-        ))
+        )
+        await openSessions.write(open)
         update {
             $0.stage = .live
             $0.startedAtMs = clock.monotonicMs()
         }
         mark(.streamStarted)
-        startOpening()
+        let ignored = remote.value.decision.ignored
+        if !ignored.isEmpty { mark(.error, "remote: \(ignored.joined(separator: ", "))") }
+        if case .resume = request {} else { startOpening() }
         run(live, broadcast)
+        if parts.chat != nil { job { await $0.keepInsights(open) } }
         if settings.value.autoRecord { startRecording() }
         return nil
     }
@@ -615,7 +627,7 @@ public actor LiveController {
             summary: summary, title: broadcast?.title ?? live.title, watchUrl: broadcast?.watchUrl,
             recordings: notes?.recordings.map(\.lastPathComponent) ?? [],
             recordingInterrupted: notes?.recordingInterrupted ?? false, leftOpenBroadcastId: leftOpen,
-            insights: notes?.insights.snapshot()
+            insights: notes?.insights.snapshot().nonEmpty
         )
         for old in await recaps.add(recap) { await parts.sessionLogs.delete(old.id) }
         if remote.value.isOn(.personalization) { await learn() }
@@ -696,6 +708,26 @@ public actor LiveController {
         if next != profile { try? await parts.profileStore.save(next) }
     }
 
+    // MARK: YouTube から受け取ったものを消す（仕様8章）
+
+    /// 受け取ってから30日を過ぎた分を消す。アプリを開いたときに呼ぶ。
+    public func forgetOldYouTube() async { await forgetYouTube(startedBeforeEpochMs: parts.clock.epochMs() - RecapStore.keepYouTubeMs) }
+
+    /// 終わった回の全部から消す。ログアウトして、許可を取り消したとき。
+    public func forgetYouTube() async {
+        if session == nil, var open = await openSessions.read() {
+            open.title = ""
+            open.insights = nil
+            await openSessions.write(open)
+        }
+        await forgetYouTube(startedBeforeEpochMs: session?.log.header.startedAtEpochMs ?? .max)
+    }
+
+    private func forgetYouTube(startedBeforeEpochMs: Int64) async {
+        await recaps.forgetYouTube(startedBeforeEpochMs: startedBeforeEpochMs)
+        await parts.sessionLogs.forgetYouTube(startedBeforeEpochMs: startedBeforeEpochMs)
+    }
+
     // MARK: 途中で落ちたあと
 
     /// 途中で落ちた配信があれば返す。
@@ -719,7 +751,7 @@ public actor LiveController {
         let dropped = await recaps.add(Recap(
             summary: summary, title: interrupted.title,
             watchUrl: interrupted.broadcastId.map { "https://www.youtube.com/watch?v=\($0)" },
-            recordings: files, recordingInterrupted: !files.isEmpty
+            recordings: files, recordingInterrupted: !files.isEmpty, insights: interrupted.insights
         ))
         for old in dropped { await parts.sessionLogs.delete(old.id) }
     }
@@ -773,7 +805,11 @@ public actor LiveController {
     public func adjustCamera(_ change: @Sendable (inout CameraControls) -> Void) { changeCamera(change) }
 
     func changeCamera(_ change: (inout CameraControls) -> Void) {
-        update { change(&$0.camera) }
+        let manual = remote.value.isOn(.manualCamera)
+        update {
+            change(&$0.camera)
+            if !manual { $0.camera = $0.camera.resettingManual() }
+        }
         parts.engine.setCameraControls(status.value.camera)
     }
 
@@ -851,26 +887,27 @@ public actor LiveController {
     // MARK: 映像と音に渡すもの
 
     /// いま映す場面。端末・遠隔設定で使えないものは外す。保存した場面は変えない。
-    private func shownScene() -> Scene? {
+    func shownScene() -> Scene? {
         let all = scenes.value
         let opening = status.value.opening ? all.opening.flatMap { opening in all.scenes.first { $0.id == opening.sceneId } } : nil
         guard var scene = opening ?? all.active else { return nil }
         let config = remote.value
         scene.layers.removeAll { layer in
-            switch layer {
-            case .widget: !config.isOn(.widget)
-            case .feed(let feed): !config.isOn(feed.source == .externalCamera ? .externalCamera : .screenShare)
-            case .playlist: !config.isOn(.playlist)
-            case .comments: !config.isOn(.commentOverlay)
-            case .captions: !config.isOn(.captions)
-            case .cameraPip: !config.isOn(.dualCamera) || !parts.engine.capabilities.frontAndBackTogether
-            default: false
+            if let feature = layer.feature, !config.isOn(feature) { return true }
+            if case .cameraPip = layer { return !parts.engine.capabilities.frontAndBackTogether }
+            return false
+        }
+        if !config.isOn(.motion) {
+            scene.layers = scene.layers.map { layer in
+                guard case .text(var text) = layer else { return layer }
+                text.motion = .none
+                return .text(text)
             }
         }
         return scene
     }
 
-    private func wantedAudio() -> AudioControls {
+    func wantedAudio() -> AudioControls {
         let setting = settings.value
         let status = status.value
         let tracks = remote.value.isOn(.bgm) ? (setting.bgm?.assetIds ?? []).compactMap(assets.resolve) : []
@@ -883,7 +920,7 @@ public actor LiveController {
             alertVolume: setting.mix.alert,
             playlistVolume: setting.mix.playlist,
             feedVolume: [.externalCamera: setting.mix.externalCamera, .screen: setting.mix.screen],
-            inputId: setting.microphoneId,
+            inputId: remote.value.isOn(.externalMic) ? setting.microphoneId : nil,
             noiseReduction: setting.noiseReduction && remote.value.isOn(.noiseReduction)
         )
     }
@@ -928,8 +965,10 @@ public actor LiveController {
 
     /// オープニング（F-22）。決めた長さだけ流して、使っている場面に移る。
     private func startOpening() {
-        guard remote.value.isOn(.playlist), let opening = scenes.value.opening,
-              scenes.value.scenes.contains(where: { $0.id == opening.sceneId })
+        // 向きが違う・いまの場面と同じ・場面が消えているときは流さない。
+        let all = scenes.value
+        guard remote.value.isOn(.playlist), let opening = all.opening, opening.sceneId != all.activeSceneId,
+              all.scenes.contains(where: { $0.id == opening.sceneId && $0.orientation == settings.value.orientation })
         else { return }
         let end = parts.clock.monotonicMs() + opening.durationMs
         update { $0.openingEndsAtMs = end }

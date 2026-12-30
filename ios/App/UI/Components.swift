@@ -102,7 +102,8 @@ struct ToolButton: View {
                 Text(label)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(Palette.text)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)

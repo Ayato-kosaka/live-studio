@@ -100,6 +100,11 @@ final class FakeSessionLogs: SessionLogs {
     }
 
     func delete(_ sessionId: String) async { logs.withLock { _ = $0.removeValue(forKey: sessionId) } }
+
+    /// 数を消すように頼まれた、いちばん新しい時刻。
+    let forgottenBefore = Mutex<Int64?>(nil)
+
+    func forgetYouTube(startedBeforeEpochMs: Int64) async { forgottenBefore.withLock { $0 = startedBeforeEpochMs } }
 }
 
 final class FakeLiveApi: LiveApi {

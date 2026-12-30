@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -300,39 +301,47 @@ private fun SignedSlider(label: String, value: Float, onChange: (Float) -> Unit,
     )
 }
 
-/** たまに使う操作の入口と、入切だけで済むもの。[onDraw] が null なら、描く入口を出さない。 */
+/** たまに使う操作。よく使う順に並べ、どれも1回で開くか入切できる。[onDraw] が null なら、描く入口を出さない。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, onClose: () -> Unit, open: (PanelKind) -> Unit, onDraw: (() -> Unit)?) {
     val live = status.stage == Stage.LIVE
+    val broadcast = status.broadcast?.takeIf { live && model.isOn(Feature.ADS) }
+    LaunchedEffect(broadcast?.id) { broadcast?.let { model.studio.loadAds(it.id) } }
+    val ads by model.studio.ads.collectAsStateWithLifecycle()
+    fun go(screen: Screen) {
+        onClose()
+        model.open(screen)
+    }
     BottomPanel("ほか", onClose) {
-        FlowRow(maxItemsInEachRow = 4, modifier = Modifier.fillMaxWidth()) {
-            val modifier = Modifier.weight(1f)
-            ToolButton(AppIcons.Videocam, "カメラ", onClick = { open(PanelKind.CAMERA) }, active = status.camera.isManual || status.cameraOff, modifier = modifier)
-            ToolButton(AppIcons.VolumeUp, "音", onClick = { open(PanelKind.SOUND) }, modifier = modifier)
-            if (live && model.isOn(Feature.MOTION)) ToolButton(AppIcons.Celebration, "演出", onClick = { open(PanelKind.REACTIONS) }, modifier = modifier)
-            if (onDraw != null) ToolButton(AppIcons.Draw, "描く", onClick = onDraw, active = status.drawing.isNotEmpty(), modifier = modifier)
+        FlowRow(maxItemsInEachRow = TILES, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            val tile = Modifier.weight(1f)
+            val tiles = buildList<@Composable () -> Unit> {
+                if (live && status.chatId != null) {
+                    add { ToolButton(AppIcons.Chat, "コメント", onClick = { go(Screen.Comments) }, modifier = tile) }
+                }
+                if (live && model.isOn(Feature.RECORDING)) {
+                    val on = status.recording is RecordingState.On
+                    add { ToolButton(AppIcons.FiberManualRecord, if (on) "録画中" else "録画", onClick = model.controller::toggleRecording, alert = on, state = if (on) "入" else "切", modifier = tile) }
+                }
+                add { ToolButton(AppIcons.Videocam, "カメラ", onClick = { open(PanelKind.CAMERA) }, active = status.camera.isManual, modifier = tile) }
+                add { ToolButton(AppIcons.VolumeUp, "音", onClick = { open(PanelKind.SOUND) }, modifier = tile) }
+                add {
+                    val off = status.cameraOff
+                    ToolButton(AppIcons.VideocamOff, "隠す", onClick = { model.controller.setCameraOff(!off) }, active = off, state = if (off) "カメラを隠しています" else "カメラを映しています", modifier = tile)
+                }
+                if (live && model.isOn(Feature.MOTION)) add { ToolButton(AppIcons.Celebration, "演出", onClick = { open(PanelKind.REACTIONS) }, modifier = tile) }
+                if (onDraw != null && model.isOn(Feature.DRAWING)) add { ToolButton(AppIcons.Draw, "描く", onClick = onDraw, active = status.drawing.isNotEmpty(), modifier = tile) }
+                if (ads.status != null && ads.broadcastId == broadcast?.id) add { ToolButton(AppIcons.Campaign, "広告", onClick = { open(PanelKind.ADS) }, modifier = tile) }
+                if (model.isOn(Feature.EXTERNAL_CAMERA)) add { ToolButton(AppIcons.Wifi, "外部カメラ", onClick = { go(Screen.ExternalCamera) }, modifier = tile, labelLines = 2) }
+                if (model.isOn(Feature.SCREEN_SHARE)) add { ToolButton(AppIcons.StayCurrentPortrait, "画面の配信", onClick = { go(Screen.ScreenShare) }, modifier = tile, labelLines = 2) }
+                if (model.isOn(Feature.COMPANION)) add { ToolButton(AppIcons.Tune, "リモコン", onClick = { go(Screen.Companion) }, modifier = tile) }
+            }
+            tiles.forEach { it() }
+            // 最後の段が埋まらなくても、幅をそろえる。
+            repeat((TILES - tiles.size % TILES) % TILES) { Spacer(tile) }
         }
-        if (live && model.isOn(Feature.RECORDING)) {
-            val recording = status.recording as? RecordingState.On
-            SwitchRow(
-                "録画",
-                checked = recording != null,
-                onChange = { model.controller.toggleRecording() },
-                description = recording?.let { "${sizeText(it.bytes)}・残り 約${durationText(it.remainingSec * 1_000)}" } ?: "この端末に保存します",
-                horizontalPadding = 0.dp,
-            )
-        }
-        SwitchRow(
-            "カメラを隠す",
-            checked = status.cameraOff,
-            onChange = model.controller::setCameraOff,
-            description = "代わりの絵を出します。声はそのまま入ります",
-            horizontalPadding = 0.dp,
-        )
         CaptionsRow(model)
-        ConnectButtons(model, onClose)
-        if (live && status.broadcast != null && model.isOn(Feature.ADS)) AdsSection(model, status.broadcast.id)
         if (live && status.broadcast == null && model.canReadPublicChat) {
             SecondaryButton(if (status.publicLive == null) "配信の URL からコメントを読む" else "読んでいる配信", icon = AppIcons.Chat, modifier = Modifier.fillMaxWidth(), onClick = { open(PanelKind.PUBLIC_CHAT) })
         }
@@ -344,13 +353,11 @@ fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, on
                 description = "配信には出ません",
                 horizontalPadding = 0.dp,
             )
-            SecondaryButton("コメントの一覧", icon = AppIcons.Chat, modifier = Modifier.fillMaxWidth(), onClick = {
-                onClose()
-                model.open(Screen.Comments)
-            })
         }
     }
 }
+
+private const val TILES = 4
 
 /** 配信の状態の数字。 */
 @Composable

@@ -42,6 +42,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -98,6 +99,29 @@ class StageControlsTest {
         advanceTimeBy(1_100)
         assertEquals("default", app.shown.id)
         assertNull(app.status.openingEndsAtMs)
+    }
+
+    /** 仕様3-1章：足した機能は、どれも遠隔の設定で止められる。保存した場面と設定は変えない。 */
+    @Test
+    fun everythingLaidOverTheCameraCanBeStoppedFromAfar() = runTest {
+        val stopped = listOf("QR", "DRAWING", "MANUAL_CAMERA", "HIGH_QUALITY", "EXTERNAL_MIC", "PLAYLIST")
+        val app = app(remoteJson = """{"version": 1, "disable": [${stopped.joinToString { """{"feature": "$it"}""" }}]}""")
+        val quality = QualityTarget(Resolution.P1440, 60, 18_000)
+        app.change { it.copy(quality = quality, sound = SoundSettings(microphone = "usb")) }
+        val portrait = Orientation.PORTRAIT
+        app.graph.scenes.update { all -> all.withScene(listOf(NewLayers.qr("https://example.invalid/", portrait), NewLayers.drawing()).fold(all.active, Scene::addLayer)) }
+        app.addOpening()
+        live(app)
+        app.controller.setDrawing(listOf(Stroke(listOf(0f, 0f, 1f, 1f))))
+        app.controller.setIso(400)
+        runCurrent()
+        assertEquals("default", app.shown.id)
+        assertIs<Layer.Camera>(app.shown.layers.single())
+        assertFalse(app.status.camera.isManual)
+        assertNull(app.status.audio.microphone)
+        assertEquals(Resolution.P1080 to 30, checkNotNull(app.parts.engine.config).quality.run { resolution to fps })
+        assertEquals(3, app.graph.scenes.collection.value.active.layers.size)
+        assertEquals(quality, app.graph.settings.data.first().quality)
     }
 
     @Test

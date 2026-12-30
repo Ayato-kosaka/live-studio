@@ -326,10 +326,12 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene, onDr
         }
         if (assets.isNotEmpty()) AddButton(AppIcons.PhotoLibrary, "素材から") { library = ALL_KINDS }
         if (remote.materials.isNotEmpty()) AddButton(AppIcons.AutoAwesome, "配布の素材") { materials = !materials }
-        AddButton(AppIcons.QrCode2, "QRコード") { qr = true }
-        AddButton(AppIcons.Draw, "お絵描き") {
-            if (scene.layers.none { it is Layer.Drawing }) add(NewLayers.drawing())
-            if (draft.scene?.layers?.any { it is Layer.Drawing } == true) onDraw()
+        if (remote.isOn(Feature.QR)) AddButton(AppIcons.QrCode2, "QRコード") { qr = true }
+        if (remote.isOn(Feature.DRAWING)) {
+            AddButton(AppIcons.Draw, "お絵描き") {
+                if (scene.layers.none { it is Layer.Drawing }) add(NewLayers.drawing())
+                if (draft.scene?.layers?.any { it is Layer.Drawing } == true) onDraw()
+            }
         }
         AddButton(AppIcons.Schedule, "時計") { add(NewLayers.clock(scene.orientation)) }
         if (model.canSignIn || model.canReadPublicChat) {

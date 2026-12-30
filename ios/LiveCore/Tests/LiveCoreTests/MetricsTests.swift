@@ -112,6 +112,30 @@ struct MetricsTests {
         #expect(await ids() == [])
     }
 
+    @Test func 古い回からYouTubeの数だけを消し_熱と回線の計測は残す() async throws {
+        for (id, at) in [("old", Int64(1)), ("new", 100)] {
+            let log = try directory.create(header(id, at: at))
+            var sample = metricSample(1)
+            sample.viewers = 120
+            sample.chatReceived = 7
+            sample.batteryC = 38
+            log.append(sample)
+            log.mark(SessionMark(atMs: 1_500, kind: .featureOn, detail: "WIDGET"))
+            _ = await log.finish()
+        }
+        await directory.forgetYouTube(startedBeforeEpochMs: 100)
+        let old = try await directory.summary(sessionId: "old")
+        #expect(old.peakViewers == nil && old.chatReceived == 0 && old.maxBatteryC == 38 && old.sampleCount == 1)
+        let file = folder.url.appendingPathComponent("old.jsonl")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(!text.contains("viewers") && text.contains("WIDGET") && text.contains("withoutYouTube"))
+        #expect(try await directory.summary(sessionId: "new").peakViewers == 120)
+        await directory.forgetYouTube(startedBeforeEpochMs: .max)
+        #expect(try String(contentsOf: file, encoding: .utf8) == text)
+        #expect(try await directory.summary(sessionId: "new").peakViewers == nil)
+        #expect(try folder.names() == ["new.jsonl", "old.jsonl"])
+    }
+
     @Test func 置き場の外を指す番号は断る() {
         for id in ["../x", "a/b", "", ".", String(repeating: "a", count: 65)] {
             #expect(throws: ContractError.self, "\(id)") { try directory.create(header(id)) }

@@ -37,6 +37,10 @@ public struct SessionHeader: Codable, Equatable, Sendable {
     public let deviceModel: String
     public let osVersion: String
     public let appVersion: String
+    /// 効いていた遠隔の設定の名前（`RemoteDecision.revision`）。
+    public let remoteRevision: String?
+    /// YouTube から受け取った数（視聴者数とコメントの件数）を消した後の記録。
+    public var withoutYouTube: Bool
 
     public init(
         version: Int = SessionHeader.currentVersion,
@@ -44,7 +48,9 @@ public struct SessionHeader: Codable, Equatable, Sendable {
         startedAtEpochMs: Int64,
         deviceModel: String,
         osVersion: String,
-        appVersion: String
+        appVersion: String,
+        remoteRevision: String? = nil,
+        withoutYouTube: Bool = false
     ) {
         self.version = version
         self.sessionId = sessionId
@@ -52,6 +58,8 @@ public struct SessionHeader: Codable, Equatable, Sendable {
         self.deviceModel = deviceModel
         self.osVersion = osVersion
         self.appVersion = appVersion
+        self.remoteRevision = remoteRevision
+        self.withoutYouTube = withoutYouTube
     }
 
     public init(from decoder: any Decoder) throws {
@@ -62,7 +70,9 @@ public struct SessionHeader: Codable, Equatable, Sendable {
             startedAtEpochMs: try c.value(.startedAtEpochMs),
             deviceModel: try c.value(.deviceModel),
             osVersion: try c.value(.osVersion),
-            appVersion: try c.value(.appVersion)
+            appVersion: try c.value(.appVersion),
+            remoteRevision: try c.decodeIfPresent(String.self, forKey: .remoteRevision),
+            withoutYouTube: try c.value(.withoutYouTube, or: false)
         )
     }
 }
@@ -182,6 +192,9 @@ public enum MarkKind: String, Codable, Sendable, CaseIterable {
     case cameraSwitched = "CAMERA_SWITCHED"
     case sceneChanged = "SCENE_CHANGED"
     case chatStopped = "CHAT_STOPPED"
+    /// 熱と電池に効く機能を使い始めた・使い終えた。`detail` はその名前。何が動いていて熱くなったかを、後から引くため。
+    case featureOn = "FEATURE_ON"
+    case featureOff = "FEATURE_OFF"
     case error = "ERROR"
 }
 
