@@ -52,7 +52,7 @@
 | PF-005 | HEVC（H.265）配信 | ある | `ui/SettingsScreen`（使える端末だけ。既定は H.264）→ media `encode/`。始められなければ H.264・30コマ・1080p に下げる | — | 可能 | — |
 | PF-006 | 配信の状態表示 | ある | `ui/LiveScreen`・`ui/Panels` | — | 可能 | — |
 | PF-007 | 発熱保護モード | ある | core `ThermalGovernor`（警告ではなく自動で下げる） | — | 可能 | — |
-| PF-008 | バックグラウンド配信 | ある | `live/LiveService`（前面サービス） | 他アプリの上に浮く小窓は F-20 と一緒に作る | **不可（映像）**。裏ではカメラが使えない [A1]。複数の画面でのカメラの使用は、対応する iPad・通話アプリなどに限られる [A2]。裏に回ったら待機の絵と音声だけを続ける | — |
+| PF-008 | バックグラウンド配信 | ある | `live/LiveService`（前面サービス） | —（他アプリの上に浮く操作部品は PF-067） | **不可（映像）**。裏ではカメラが使えない [A1]。複数の画面でのカメラの使用は、対応する iPad・通話アプリなどに限られる [A2]。裏に回ったら待機の絵と音声だけを続ける | — |
 | PF-009 | 再接続と配信エラーの詳細表示 | ある | stream `RtmpStreamPublisher`、`ui/LiveScreen` | — | 可能 | — |
 | PF-010 | 終了の取り消しの猶予 | ある | `ui/LiveScreen`（終える前に確かめる板） | 押したあとの猶予は付けない。確かめる板で足りる | 可能 | — |
 | PF-011 | 縦・横の配信 | ある | `ui/PrepareScreen` | — | 可能 | — |
@@ -64,7 +64,7 @@
 | PF-017 | 直前の題の再利用 | ある | `store/AppSettings`・`ui/BroadcastSetupScreen`（題・説明・公開範囲・カテゴリ・サムネイル・遅延・DVR を引き継ぐ） | — | 可能 | — |
 | PF-018 | 続きから配信 | ある | `live/LiveController`（続きから） | — | 可能 | — |
 | PF-019 | 追加の遅延 | ある | `ui/SettingsScreen`（30・60秒）→ `live/StreamDelay` → stream `DelayedPublisher` | — | 可能 | — |
-| PF-020 | 広告収益化の操作 | ある | `ui/StudioPanels`（いま入れる・自動の間隔。収益化しているチャンネルだけ）[YT広告] | — | 可能 | — |
+| PF-020 | 広告収益化の操作 | ある | `ui/StudioPanels`（「ほか」→「広告」。いま入れる・自動の間隔。収益化しているチャンネルだけ）[YT広告] | — | 可能 | — |
 | PF-021 | ブランドアカウントの利用 | ある | `ui/Panels`（チャンネルの名前と切替）・`auth/GoogleAuthSession` | 同意の画面でブランドアカウントを選べるかは要実機 | 可能 | — |
 | PF-022 | コメント投稿者のブロック | ある | `ui/CommentsScreen`・`ui/StudioPanels`・`live/Moderation`（追放・決めた長さの制限・管理者の任命。チャンネル側のブロックは Studio を開く） | — | 可能 | — |
 | PF-023 | YouTube Giftsの通知 | ある | `ui/CommentsScreen`・`ui/StudioPanels`（絵・名前・まとめ買いの数） | — | 可能 | — |
@@ -93,17 +93,17 @@
 | PF-054 | 手動の撮影設定 | ある | `ui/CameraPanel`（明るさ・ISO・シャッター速度・色合い。1回で自動に戻す）→ media `camera/` | — | 可能 | — |
 | PF-055 | 前面カメラの左右反転 | ある | `ui/CameraPanel`（前のカメラの左右反転）→ media `gl/` | — | 可能 | — |
 | PF-056 | ライト | ある | `ui/LiveScreen` | — | 可能 | — |
-| PF-057 | 外部カメラの接続 | ある | stream `receive/`・media `input/feed/`・app `input/ExternalCamera`・`ui/InputScreens` | — | 可能（RTMP の受信 [A5]）。USB の外部カメラは iPad だけ [A6] | input F-17 |
+| PF-057 | 外部カメラの接続 | ある | stream `receive/`・media `input/feed/`・app `input/ExternalCamera`・`ui/InputScreens` | — | 可能（RTMP の受信 [A5]）。USB の外部カメラは iPad だけ [A6] | — |
 | PF-058 | マイクのオフ・カメラのオフ | ある | `ui/LiveScreen`（消音）・`ui/Panels`（カメラを隠す）・`ui/CameraPanel`（代わりの絵）→ `live/StageScene` | — | 可能 | — |
 | PF-059 | 外部マイク | ある | `ui/SoundPanel`（有線・USB・Bluetooth。抜けたら端末のマイク）→ media `audio/AudioRecordMic` | — | 可能 | — |
 | PF-060 | BGM | 一部 | `ui/SoundPanel`（端末の曲を50曲まで並べる）→ media `audio/Players` | 内蔵の曲は確認待ち | 可能。ただし保護された曲は使えない [A7] | 確認待ち |
 | PF-061 | 音量ミキサー | ある | `ui/SoundPanel`（マイク・BGM・通知・動画・外の音を別々に）→ media `audio/Mixing` | — | 可能 | — |
 | PF-062 | 雑音の抑制 | ある | `ui/SoundPanel` → media `audio/NoiseReducer` | — | 可能 [A8]（PRISM は iPhone で提供していない） | — |
 | PF-064 | 配信の自動保存 | ある | media `record/` | — | 可能 | — |
-| PF-066 | スマホの画面配信 | ある | media `input/screen/`・app `input/ScreenShare`・`ui/InputScreens` | — | 可能（配信用の拡張 [A9]） | input F-20 |
-| PF-067 | 画面配信の補助 | 一部 | 端末の音 [N1] は media `ScreenFeed`、待機の画面は app `input/ScreenShare`、浮く操作部品は app `input/FloatingControls` | 通話中のマイクは確認待ち | 端末の音・待機の画面は可能 [A10]。他アプリの上に浮く部品は公式の口が無い（ロック画面の表示 [A11] で代える）。通話中のマイクは不可 [A12] | input F-20 |
+| PF-066 | スマホの画面配信 | ある | media `input/screen/`・app `input/ScreenShare`・`ui/InputScreens` | — | 可能（配信用の拡張 [A9]） | — |
+| PF-067 | 画面配信の補助 | 一部 | 端末の音 [N1] は media `ScreenFeed`、待機の画面は app `input/ScreenShare`、浮く操作部品は app `input/FloatingControls` | 通話中のマイクは確認待ち | 端末の音・待機の画面は可能 [A10]。他アプリの上に浮く部品は公式の口が無い（ロック画面の表示 [A11] で代える）。通話中のマイクは不可 [A12] | — |
 | PF-071 | 配信の分析レポート | 一部 | `ui/RecapScreen`・`ui/InsightsSection`（視聴者数の移り変わり・盛り上がった時刻・投げ銭の通貨ごとの合計・高評価・時間・途切れ・画質・熱） | 文字起こしと AI の要約は F-18 と一緒に決める | 可能 | — |
-| PF-072 | 配信中の自動字幕 | ある | app `input/Captions`・`input/AndroidSpeech` [N3]・media `MicTap` | — | 可能（端末内の認識 [A13]。iOS 26 からは新しい口 [A14]） | input F-21 |
+| PF-072 | 配信中の自動字幕 | ある | app `input/Captions`・`input/AndroidSpeech` [N3]・media `MicTap` | — | 可能（端末内の認識 [A13]。iOS 26 からは新しい口 [A14]） | — |
 | PF-075 | リモコン | ある | core `companion/`（つなぎ方は `companion-protocol.md`）・app `input/CompanionDesk`・`CompanionRemote`・`ui/CompanionScreens` | — | 可能 | — |
 | PF-078 | RTMPの手入力 | 一部 | `ui/PrepareScreen`（配信キー） | 任意の送り先は作らない（OW-002。YouTube 専用） | 可能（同じ範囲） | 対象外 |
 | PF-079 | アカウントと履歴 | ある | `ui/Panels`（切替）・`ui/RecapScreen`（この端末の30件と、チャンネルの過去の配信） | アプリ独自の会員登録は作らない | 可能 | — |
