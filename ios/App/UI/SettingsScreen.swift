@@ -106,6 +106,10 @@ struct SettingsScreen: View {
     @ViewBuilder
     private var about: some View {
         row("素材", icon: "photo.on.rectangle", opens: true) { model.open(.assets) }
+        if !model.status.isOnAir, model.canUseCompanion {
+            row("リモコンとして使う", icon: "slider.horizontal.3", value: nil, opens: true) { model.open(.companionRemote) }
+                .accessibilityHint("別の端末の配信を、この端末で操作します")
+        }
         row("過去の配信", icon: "clock.arrow.circlepath", opens: true) { model.open(.recaps) }
         row("お知らせ", icon: "megaphone.fill", value: model.hasNews ? "新着" : nil, opens: true) { model.open(.notices) }
         row("要望を送る", icon: "bubble.left.and.exclamationmark.bubble.right", opens: true) { model.open(.feedback) }

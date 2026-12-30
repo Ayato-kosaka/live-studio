@@ -296,6 +296,7 @@ private struct MorePanel: View {
             FlowLayout(spacing: 10) {
                 if model.isOn(.externalCamera) { SecondaryButton(title: "外部カメラ", icon: "web.camera") { open(.externalCamera) }.fixedSize() }
                 if model.isOn(.screenShare) { SecondaryButton(title: "画面の配信", icon: "iphone") { open(.screenShare) }.fixedSize() }
+                if model.canUseCompanion { SecondaryButton(title: "リモコン", icon: "slider.horizontal.3") { open(.companion) }.fixedSize() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if live, status.broadcast != nil, status.ads != nil, model.isOn(.ads) {

@@ -33,7 +33,10 @@ final class Boot {
         let platform = AppPlatform(
             transport: URLSessionTransport(), device: DeviceWatch(), host: LiveSession(), vault: vault,
             makeEngine: { DefaultLiveEngine(assets: $0, clock: $1) }, makePublisher: { RtmpStreamPublisher(clock: $0) },
-            consent: { await GoogleConsent.shared.ask($0, callbackScheme: $1) }
+            consent: { await GoogleConsent.shared.ask($0, callbackScheme: $1) },
+            companion: CompanionNetwork(
+                listener: { NetworkListener() }, channels: NetworkChannel.Factory(), ciphers: SystemCiphers(), address: LocalAddress.current
+            )
         )
         let services = await AppServices.assemble(
             configuration, app: Self.info(bundle), osMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
@@ -69,7 +72,7 @@ final class Boot {
         return AppInfo(
             version: bundle.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0",
             build: (bundle.infoDictionary?["CFBundleVersion"] as? String).flatMap(Int.init) ?? 0,
-            deviceModel: model, osVersion: UIDevice.current.systemVersion
+            deviceModel: model, osVersion: "iOS \(UIDevice.current.systemVersion)", deviceName: UIDevice.current.name
         )
     }
 }

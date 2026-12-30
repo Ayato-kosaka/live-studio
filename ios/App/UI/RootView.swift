@@ -25,10 +25,8 @@ struct RootView: View {
             // 端末の設定から許可して戻ったときも、ここで分かる。
             allowed = Permissions.cameraAndMicrophone
             switch phase {
-            case .active:
-                if allowed { model.openPreview() }
-                model.refreshRemote()
-            case .background: model.closePreview()
+            case .active: model.onVisible(true, camera: allowed)
+            case .background: model.onVisible(false, camera: allowed)
             default: break
             }
         }
@@ -50,6 +48,8 @@ struct RootView: View {
         case .setup: SetupScreen()
         case .externalCamera: ExternalCameraScreen()
         case .screenShare: ScreenShareScreen()
+        case .companion: CompanionScreen()
+        case .companionRemote: CompanionRemoteScreen()
         case .recaps: RecapsScreen()
         case .recap(let id): RecapScreen(id: id)
         case .licenses: LicensesScreen()
