@@ -327,7 +327,7 @@ internal class ShapeField {
 
     companion object {
         // どれも、いちばん強くしたとき（値 1）の量。長さは顔の幅に対する割合。
-        const val SLIM = 0.19f
+        const val SLIM = 0.22f
         const val SLIM_UP = 0.080f
         const val JAW = 0.13f
         const val CHEEKBONE = 0.10f

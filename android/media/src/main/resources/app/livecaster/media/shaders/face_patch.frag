@@ -91,13 +91,24 @@ vec3 face(vec3 c) {
     float like = exp(-dot(q, q) * 5.0) * smoothstep(0.18, 0.45, luma(soft) / uSkinTone.a);
     float skin = skinMap.r * like;
 
-    // なめらかさ。毛穴より細かい質感（元 − 小さい写し）は残し、むら・にきび跡・小じわの太さだけを引く。
+    // むらと質感を太さで分ける。写し（tile）を狭くならした mid より太いものがむら・にきび跡、細いものが毛穴と小じわ。
     vec3 band = tile - soft;
     vec3 fine = c - tile;
+    vec3 mid = tile;
+    float rough = abs(luma(band));
+    for (int i = 0; i < 4; i++) {
+        vec3 t = texture(uTile, vMap + vec2(i < 2 ? -0.006 : 0.006, (i == 0 || i == 2) ? -0.006 : 0.006)).rgb;
+        mid += t;
+        rough += abs(luma(t - soft));
+    }
+    mid /= 5.0;
+    // 口のまわりのひげと剃り跡。細かい明暗が多いか、肌より暗く沈んだ所。ならすと毛が溶けて、あざのように見える。
+    float sunk = max(0.0, 0.88 - luma(soft) / uSkinTone.a);
+    float beard = smoothstep(0.035, 0.085, rough / (5.0 * uSkinTone.a) + 0.16 * sunk) * smoothstep(uForm.z - 0.08, uForm.z, vFace.y);
     // 生え際・めがねの縁のような強い境目は、肌のむらではないので触らない。
     float edges = smoothstep(0.10, 0.22, abs(luma(fine)) / uSkinTone.a) + smoothstep(0.16, 0.34, abs(luma(band)) / uSkinTone.a);
-    float k = uCare.x * skin * (1.0 - min(edges, 1.0));
-    c -= band * k * 0.94 + fine * k * (0.12 + 0.28 * uCare.x);
+    float k = uCare.x * skin * (1.0 - min(edges, 1.0)) * (1.0 - 0.85 * beard);
+    c -= (mid - soft) * k * 0.96 + (tile - mid) * k * 0.62 + fine * k * (0.08 + 0.17 * uCare.x);
 
     // くま・ほうれい線。まわりの肌より暗いぶんだけ持ち上げる。明るければ何もしない。
     // 見比べる先も肌の上だけにする。輪郭のそばで、うしろの明るい背景を拾わないように。
@@ -108,7 +119,7 @@ vec3 face(vec3 c) {
     float w0 = texture(uMapSkin, vMap + aside).r;
     float w1 = texture(uMapSkin, vMap - aside).r;
     vec3 around = (texture(uSoft, vMap + aside).rgb * w0 + texture(uSoft, vMap - aside).rgb * w1) / max(w0 + w1, 0.01);
-    c += clamp(around - soft, 0.0, 0.16) * skinMap.b * min(w0 + w1, 1.0) * uLines.y * 0.95;
+    c += clamp(around - soft, 0.0, 0.16) * skinMap.b * min(w0 + w1, 1.0) * uLines.y * 0.95 * (1.0 - beard);
 
     // 顔と、つながって見える首・耳へ。
     float body = max(skin, 0.85 * bodySkin(c) * uStrength);

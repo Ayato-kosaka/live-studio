@@ -5,6 +5,7 @@ import app.livecaster.core.scene.FaceShape
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Makeup
 import app.livecaster.core.scene.SkinCare
+import app.livecaster.media.EffectPresets
 import app.livecaster.media.gl.DrawItem
 import app.livecaster.media.gl.FacePass
 import app.livecaster.media.gl.JvmGl
@@ -178,6 +179,50 @@ class FaceRenderTest {
         }
     }
 
+    /** 剃り跡をならすと、毛が溶けて口のまわりのあざに見える。CG の人にはひげが無いので、あごに描き足して測る。 */
+    @Test
+    fun ひげと剃り跡はならさない() {
+        Shot("front").use { shot ->
+            val face = shot.faces.single()
+            val (cx, cy) = face.at(CHIN_FRONT)
+            val random = java.util.Random(7)
+            val hairs = BufferedImage(W, H, BufferedImage.TYPE_INT_RGB).apply { createGraphics().drawImage(shot.image, 0, 0, null) }
+            repeat(700) {
+                val x = (cx + (random.nextFloat() - 0.5f) * 70).toInt()
+                val y = (cy + (random.nextFloat() - 0.5f) * 36).toInt()
+                for (d in 0..2) hairs.setRGB(x, y + d, 0x5A463C)
+            }
+            val texture = FaceLab.load(gl, hairs)
+            fun strength(k: Float) = shot.lab.render(texture, W, H, shot.faces, EffectSettings(smoothing = k)).texture(cx to cy, 12)
+            val (fine0, patchy0) = strength(0f)
+            val (fine1, patchy1) = strength(1f)
+            gl.deleteTexture(texture)
+            println("ひげ なめらかさ100: 粒 %.0f%% 濃淡 %.0f%%".format(fine1 / fine0 * 100, patchy1 / patchy0 * 100))
+            assertTrue(fine1 > fine0 * 0.85 && patchy1 > patchy0 * 0.8, "$fine0 → $fine1、$patchy0 → $patchy1")
+        }
+    }
+
+    /** 「掛けても何も感じない」に戻さない。いちばん弱い組み合わせでも、輪郭と目がひと目で変わる。 */
+    @Test
+    fun いちばん弱い組み合わせでも輪郭と目が分かるだけ変わる() {
+        Shot("front").use { shot ->
+            val face = shot.faces.single()
+            val settings = EffectSettings(shape = EffectPresets.all.first().settings.shape)
+            fun width(a: Int, b: Int): Double {
+                val (lx, ly) = face.at(a)
+                val (rx, ry) = face.at(b)
+                val left = shot.lineShift(settings, lx.toInt(), vertical = true)(ly.toInt())
+                val right = shot.lineShift(settings, rx.toInt(), vertical = true)(ry.toInt())
+                return (right - left) / (rx - lx) * 100
+            }
+            val jaw = width(58, 288)
+            val eye = width(33, 133)
+            println("ナチュラル: 口の横の幅 %.1f%%、目の幅 %.1f%%".format(jaw, eye))
+            assertTrue(jaw < -10, "$jaw")
+            assertTrue(eye > 7, "$eye")
+        }
+    }
+
     @Test
     fun 肌の明るさは濃い肌でも白くつぶさない() {
         Shot("dark").use { shot ->
@@ -303,6 +348,7 @@ class FaceRenderTest {
         const val H = 1280
         const val CHEEK = 50
         const val FOREHEAD = 151
+        const val CHIN_FRONT = 199
         val EVERYTHING = EffectSettings(
             smoothing = 1f,
             shape = FaceShape(1f, 1f, 1f, 1f, 1f, 1f, 0.5f, 1f, 1f, 1f, 0.5f, 1f),
