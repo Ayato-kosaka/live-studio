@@ -84,7 +84,14 @@ internal class AnimatedTextures(
     private fun background(work: () -> Unit) {
         val executor = worker ?: Executors.newSingleThreadExecutor { Thread(it, "animation") }.also { worker = it }
         try {
-            executor.execute(work)
+            executor.execute {
+                try {
+                    work()
+                } catch (e: RuntimeException) {
+                    // 壊れた絵。この絵が動かないだけにする。
+                    Log.w(TAG, "動く画像を読めない", e)
+                }
+            }
         } catch (_: RejectedExecutionException) {
             Log.i(TAG, "閉じたあとの頼み")
         }

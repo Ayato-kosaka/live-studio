@@ -46,6 +46,9 @@ internal object AudioDecoder {
         } catch (e: SecurityException) {
             // 曲を選び直すと、前の曲を読む許可が消えることがある。
             throw IOException("曲を読む許可が無い", e)
+        } catch (e: RuntimeException) {
+            // 壊れた入れ物では、機種ごとの読み手が約束に無い例外を投げる。呼ぶのは専用のスレッドなので、落ちるとアプリごと終わる。
+            throw IOException("音を読めない", e)
         } finally {
             codec?.release()
             extractor.release()

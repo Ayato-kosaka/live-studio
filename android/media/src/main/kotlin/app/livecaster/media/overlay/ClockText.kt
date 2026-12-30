@@ -16,19 +16,20 @@ internal class ClockText {
     fun format(layer: Layer.Clock, epochMs: Long): String {
         val key = Key(layer.pattern, layer.timeZone ?: java.util.TimeZone.getDefault().id, Locale.getDefault())
         if (formats.size > MAX_FORMATS) formats.clear()
-        val format = formats.getOrPut(key) {
-            try {
-                SimpleDateFormat(key.pattern, key.locale).apply {
-                    timeZone = TimeZone.getTimeZone(key.zone)
-                    // 使えない文字は、作るときではなく初めて使うときに例外になる。
-                    format(Date(epochMs))
-                }
-            } catch (e: IllegalArgumentException) {
-                Log.w("ClockText", "時計の書式が正しくない: ${key.pattern}", e)
-                null
-            }
+        // 使えない書式も覚える。getOrPut は null を覚えないので、コマごとに作り直して失敗し続ける。
+        if (key !in formats) formats[key] = open(key, epochMs)
+        return formats[key]?.format(Date(epochMs)).orEmpty()
+    }
+
+    private fun open(key: Key, epochMs: Long): SimpleDateFormat? = try {
+        SimpleDateFormat(key.pattern, key.locale).apply {
+            timeZone = TimeZone.getTimeZone(key.zone)
+            // 使えない文字は、作るときではなく初めて使うときに例外になる。
+            format(Date(epochMs))
         }
-        return format?.format(Date(epochMs)).orEmpty()
+    } catch (e: IllegalArgumentException) {
+        Log.w("ClockText", "時計の書式が正しくない: ${key.pattern}", e)
+        null
     }
 
     private companion object {
