@@ -9,7 +9,7 @@ struct LiveSession: LiveHost {
     /// マイクを使い、BGM とほかのアプリの音も止めない。起動のときに1回だけ決める。
     static func prepareSound() {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+        try? session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
         try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     }
 
