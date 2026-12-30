@@ -44,6 +44,9 @@ jobs:
           cache-dependency-path: |
             android/gradle/libs.versions.toml
             android/gradle/wrapper/gradle-wrapper.properties
+      - name: Maven Central が混んで断る（429）ことがあるので、Google が公開する写しを先に見る
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle.kts ~/.gradle/init.d/
       - name: 送信の結合試験に使う ffmpeg と、描画の試験に使う Mesa（ソフトウェア描画）・シェーダーの文法検査を入れる
         working-directory: .
         run: >-
@@ -95,6 +98,9 @@ jobs:
           cache-dependency-path: |
             android/gradle/libs.versions.toml
             android/gradle/wrapper/gradle-wrapper.properties
+      - name: Maven Central が混んで断る（429）ことがあるので、Google が公開する写しを先に見る
+        working-directory: .
+        run: mkdir -p ~/.gradle/init.d && cp .github/gradle/central-mirror.init.gradle.kts ~/.gradle/init.d/
       - name: 端末の外の相手（tools/stand）が使う ffmpeg を入れる
         working-directory: .
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg

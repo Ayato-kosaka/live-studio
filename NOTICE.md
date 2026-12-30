@@ -41,6 +41,7 @@
 | Bouncy Castle（Robolectric が連れてくる） | 1.86 | MIT と同じ文面（Bouncy Castle Licence） |
 | ASM（Robolectric が連れてくる） | 9.11.1 | BSD-3-Clause |
 | Tomcat Annotations API（Robolectric に要る型を、下の外した部品の代わりに出す） | 9.0.125 | Apache-2.0 |
+| ZXing（core。作った QR を読み取って確かめる） | 3.5.4 | Apache-2.0 |
 | LWJGL（core・egl・opengles） | 3.4.3 | BSD-3-Clause |
 | XcodeGen（iPhone のプロジェクトを作る道具。CI で取り込み、リポジトリには入れない） | 2.49.1 | MIT |
 | JUnit 4 | 4.13.2 | **EPL-1.0**（例外。理由は `docs/decisions.md`） |

@@ -32,4 +32,14 @@ struct ChatLoadTests {
         // 遅れの合否は、ほかの試験と並べて走らせるここでは決めない（機械の混み具合で変わる）。`chat-load` で決める。
         #expect(result.markdown.contains("| 送った件数 / 届いた件数 | 9,100 / 9,100 |"))
     }
+
+    /// 24時間ぶんの流し方の短い版。全部は `swift run -c release chat-load --day`。
+    @Test func 十分ぶんを時計を速めて流しても_取りこぼさず_一覧が上限を超えない() {
+        let result = ChatDayRun(hours: 1, minutesPerHour: 10).run()
+        #expect(result.sent >= 29_000)
+        #expect((0...50).contains(result.sent - result.received))
+        #expect(result.support >= result.received / 100)
+        #expect(result.largestDisplay <= 4_000)
+        #expect(result.insights.chat.reduce(0) { $0 + $1.value } == result.received)
+    }
 }

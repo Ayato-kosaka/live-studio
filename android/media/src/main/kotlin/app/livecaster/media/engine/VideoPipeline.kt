@@ -9,20 +9,28 @@ import android.util.Log
 import android.view.Display
 import android.view.Surface
 import app.livecaster.core.Clock
+import app.livecaster.core.control.OptionalLoad
 import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityState
+import app.livecaster.core.control.Resolution
+import app.livecaster.core.control.allows
 import app.livecaster.core.encoded.EncodedFrame
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.encoded.VideoFormat
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FeedSource
+import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.OverlayContent
 import app.livecaster.core.scene.Scene
+import app.livecaster.core.scene.TextMotion
 import app.livecaster.media.AssetResolver
 import app.livecaster.media.CameraControls
+import app.livecaster.media.EngineConfig
 import app.livecaster.media.EngineFailure
+import app.livecaster.media.FocusPoint
 import app.livecaster.media.camera.CameraPlan
 import app.livecaster.media.encode.SinkHub
 import app.livecaster.media.encode.VideoEncoder
@@ -43,18 +51,26 @@ import app.livecaster.media.gl.GlException
 import app.livecaster.media.gl.GpuTimer
 import app.livecaster.media.gl.OutputRotation
 import app.livecaster.media.gl.RenderTarget
+import app.livecaster.media.input.FeedAudio
 import app.livecaster.media.input.FeedInput
 import app.livecaster.media.input.FrameRequest
 import app.livecaster.media.input.MediaInputs
 import app.livecaster.media.overlay.AlertTimeline
+import app.livecaster.media.overlay.AnimatedTextures
+import app.livecaster.media.overlay.Artwork
 import app.livecaster.media.overlay.ArtworkPainter
 import app.livecaster.media.overlay.ClockText
+import app.livecaster.media.overlay.CommentFlow
 import app.livecaster.media.overlay.DesignCanvas
 import app.livecaster.media.overlay.OverlayPlanner
 import app.livecaster.media.overlay.OverlayTextures
+import app.livecaster.media.overlay.PinTimeline
+import app.livecaster.media.overlay.ReactionStage
+import app.livecaster.media.overlay.TextMotions
 import app.livecaster.media.overlay.WebWidget
 import app.livecaster.media.overlay.WidgetPage
 import app.livecaster.media.overlay.WidgetTextures
+import app.livecaster.media.playlist.PlaylistPlayer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -87,7 +103,7 @@ internal class VideoPipeline(
     private val inputs: MediaInputs,
     private val assets: AssetResolver,
     private val clock: Clock,
-    private val orientation: Orientation,
+    private val config: EngineConfig,
     private val hub: SinkHub,
     private val widgetFactory: WidgetFactory,
     private val listener: Listener,
@@ -100,11 +116,21 @@ internal class VideoPipeline(
         fun onVideoFatal(failure: EngineFailure)
 
         fun onAlertSound(file: File, volume: Float)
+
+        /** 動画と曲の貼り付けの音。流していなければ null。 */
+        fun onPlaylistAudio(audio: FeedAudio?)
+
+        /** 頼まれた画質では始められず、ふつうの画質に下げた。 */
+        fun onVideoReduced()
     }
 
     /** 符号化しているあいだだけある。 */
     private class Session(startNs: Long, val keyFrameIntervalSec: Int) {
         val gate = PtsGate(startNs)
+
+        /** 1コマでも出てきたか。出たあとは、符号化の方式を変えない（受け手が受け取れない）。 */
+        @Volatile
+        var produced = false
     }
 
     private class OpenFeed(val input: FeedInput, val video: VideoSource) {
@@ -125,11 +151,14 @@ internal class VideoPipeline(
     private val glHandler = Handler(glThread.looper)
     private val encoderThread = HandlerThread("encoder").apply { start() }
     private val encoderHandler = Handler(encoderThread.looper)
-    private val landscape = orientation == Orientation.LANDSCAPE
+    private val landscape = config.orientation == Orientation.LANDSCAPE
     private val design = DesignCanvas(landscape)
 
     // ここから下は GL のスレッドだけで触る。
     private var settings = initial
+
+    /** 頼まれた画質の符号化器が使えないと分かった。準備し直すまで、ふつうの画質で続ける。 */
+    private var reduced = false
     private var failed = false
     private lateinit var egl: EglCore
     private lateinit var gl: AndroidGl
@@ -141,6 +170,14 @@ internal class VideoPipeline(
     private val alerts = AlertTimeline()
     private val faceBudget = FaceBudget()
     private var scout: FaceScout? = null
+    private val pins = PinTimeline()
+    private val comments = CommentFlow()
+    private val reactions = ReactionStage()
+    private lateinit var animations: AnimatedTextures
+    private val playlist = PlaylistStage(assets, ::openPlaylistVideo) { listener.onPlaylistAudio(it) }
+
+    /** 合わせてほしい1点と、それがカメラの絵のどこだったか。絵が動いても、頼まれたときの場所のままにする。 */
+    private var focused: Pair<FocusPoint, Pair<Float, Float>>? = null
     private var composed: RenderTarget? = null
 
     private var plan = CameraPlan(null, null)
@@ -180,6 +217,7 @@ internal class VideoPipeline(
     }
     private val holdTick = Runnable { guarded { renderHeld() } }
     private val reopenEncoder = Runnable { guarded { openEncoder() } }
+    private val firstFrameTimeout = Runnable { guarded { onNoFirstFrame() } }
     private val retireTimeout = Runnable { guarded { retiring?.let(::onRetired) } }
 
     init {
@@ -227,6 +265,7 @@ internal class VideoPipeline(
         glHandler.post {
             session = null
             glHandler.removeCallbacks(reopenEncoder)
+            glHandler.removeCallbacks(firstFrameTimeout)
             guarded { retireEncoder { done.complete(Unit) } }
             if (failed) done.complete(Unit)
         }
@@ -295,6 +334,7 @@ internal class VideoPipeline(
         failed = true
         glHandler.removeCallbacks(holdTick)
         glHandler.removeCallbacks(reopenEncoder)
+        glHandler.removeCallbacks(firstFrameTimeout)
         // stopEncoding・open で待っている人を、待たせたままにしない。
         afterRetired.toList().also { afterRetired.clear() }.forEach { it() }
         firstImage.complete(failure)
@@ -306,6 +346,7 @@ internal class VideoPipeline(
         gl = AndroidGl()
         compositor = Compositor(gl)
         gpuTimer = GpuTimer()
+        animations = AnimatedTextures(gl, assets, ::post)
         overlays = OverlayTextures(gl, ArtworkPainter(assets, design.shortSide), ::post)
         widgets = WidgetTextures(gl, glHandler) { page, surface -> widgetFactory(context, page, surface) }
         readRotation()
@@ -333,9 +374,11 @@ internal class VideoPipeline(
         shown = null
         feeds.values.forEach { closing { it.video.dispose() } }
         feeds.clear()
+        closing { playlist.close() }
         if (::widgets.isInitialized) {
             closing { widgets.close() }
             closing { overlays.close() }
+            closing { animations.close() }
             closing { gpuTimer.close() }
             closing { scout?.close() }
             closing { compositor.close() }
@@ -360,7 +403,7 @@ internal class VideoPipeline(
         val before = settings
         if (next == before) return
         settings = next
-        pacer.fps = next.quality.fps
+        pacer.fps = quality.fps
         if (next.scene != before.scene) syncWidgets()
         syncSources()
         noteAlert(next)
@@ -375,7 +418,17 @@ internal class VideoPipeline(
         if (isWatched()) scheduleHold(pacer.intervalNs)
     }
 
+    /** いま使う画質。 */
+    private val quality: QualityState
+        get() = settings.quality.let {
+            if (reduced) it.copy(resolution = minOf(it.resolution, Resolution.P1080), fps = minOf(it.fps, BASIC_FPS)) else it
+        }
+
+    private fun allows(load: OptionalLoad) = settings.quality.thermalLevel.allows(load)
+
     private fun noteAlert(now: VideoSettings) {
+        pins.update(now.overlay.pinnedComment, clock.monotonicMs())
+        reactions.update(now.overlay.reaction, allows(OptionalLoad.MOTION), clock.monotonicMs())
         val event = now.overlay.alert
         if (!alerts.update(event, clock.monotonicMs())) return
         val layer = OverlayPlanner.alertLayer(now.scene, event) ?: return
@@ -393,11 +446,14 @@ internal class VideoPipeline(
             capabilities.frontAndBackTogether,
         )
         val request = FrameRequest(
-            shortSide = settings.quality.resolution.shortSide,
-            fps = settings.quality.fps,
+            shortSide = quality.resolution.shortSide,
+            fps = quality.fps,
             controls = settings.controls,
             concurrent = plan.open.size > 1,
+            focusAt = focusAt(),
         )
+        // ピントは、主の画面に触って決める。小窓のカメラには関係ない。
+        val beside = request.copy(controls = settings.controls.copy(focus = null), focusAt = null)
         // 先に閉じる。同時に開けない端末では、放さないと次が開かない。
         for (facing in CameraFacing.entries) {
             if (facing in plan.open) continue
@@ -408,8 +464,9 @@ internal class VideoPipeline(
         }
         for (facing in plan.open) {
             val open = sources[facing]
+            val mine = if (facing == plan.main) request else beside
             if (open != null) {
-                open.update(request)
+                open.update(mine)
             } else {
                 sources[facing] = VideoSource(
                     facing,
@@ -420,7 +477,7 @@ internal class VideoPipeline(
                     onGl = ::post,
                     onFrame = { source, at, skipped -> guarded { onSourceFrame(source, at, skipped) } },
                     onProblem = { source, failure -> onSourceProblem(source, failure) },
-                ).also { it.open(request) }
+                ).also { it.open(mine) }
             }
         }
         val main = plan.main
@@ -430,7 +487,49 @@ internal class VideoPipeline(
             sources[main]?.takeIf { it.hasImage }?.let(::show)
         }
         syncFeeds()
+        syncPlaylist()
     }
+
+    /** 触った1点が、カメラの絵のどこか。まだ絵が無ければ null。 */
+    private fun focusAt(): Pair<Float, Float>? {
+        val point = settings.controls.focus
+        if (point == null) {
+            focused = null
+            return null
+        }
+        focused?.takeIf { it.first == point }?.let { return it.second }
+        val source = shown?.takeIf { it.facing == plan.main } ?: return null
+        val shape = source.shape ?: return null
+        val layer = settings.scene.layers.firstOrNull { it is Layer.Camera } as Layer.Camera? ?: return null
+        val at = Geometry.sourcePoint(
+            shape.copy(mirrored = shape.mirrored != layer.mirrored),
+            displayRotation ?: 0,
+            layer.frame,
+            design.width,
+            design.height,
+            point.x,
+            point.y,
+        )
+        focused = point to at
+        return at
+    }
+
+    private fun syncPlaylist() = playlist.sync(
+        settings.scene.layers.firstOrNull { it is Layer.Playlist && it.visible && it.opacity > 0f } as Layer.Playlist?,
+        paused = !allows(OptionalLoad.PLAYLIST),
+        FrameRequest(quality.resolution.shortSide, quality.fps, CameraControls()),
+    )
+
+    private fun openPlaylistVideo(player: PlaylistPlayer, onFrame: () -> Unit) = VideoSource(
+        facing = null,
+        gl,
+        glHandler,
+        encoderHandler,
+        player,
+        onGl = ::post,
+        onFrame = { _, _, _ -> onFrame() },
+        onProblem = { _, _ -> },
+    )
 
     /** 場面に出ている外の映像だけを開く。出していないあいだの復号・取り込みの熱を 0 にするため。 */
     private fun syncFeeds() {
@@ -443,7 +542,7 @@ internal class VideoPipeline(
             open.video.dispose()
             listener.onVideoProblem(place(source), null)
         }
-        val request = FrameRequest(settings.quality.resolution.shortSide, settings.quality.fps, settings.controls)
+        val request = FrameRequest(quality.resolution.shortSide, quality.fps, settings.controls)
         for ((source, input) in wanted) {
             val open = feeds[source]
             if (open != null) {
@@ -577,7 +676,7 @@ internal class VideoPipeline(
     }
 
     private fun compose(target: EglCore.Window?, ptsUs: Long, screen: Preview?) {
-        val resolution = settings.quality.resolution
+        val resolution = quality.resolution
         val width = target?.width ?: if (landscape) resolution.longSide else resolution.shortSide
         val height = target?.height ?: if (landscape) resolution.shortSide else resolution.longSide
         val items = buildItems()
@@ -653,14 +752,15 @@ internal class VideoPipeline(
 
     private fun buildItems(): List<DrawItem> {
         val nowMs = clock.monotonicMs()
-        val quality = settings.quality
         val pip = plan.pip?.let { sources[it] }?.takeIf { it.hasImage }
         // 2台のときは、顔が映っている側（前のカメラ）だけを補正する。
         val corrected = if (pip?.facing == CameraFacing.FRONT) pip else shown
         val look = faceBudget.next(settings.effects, quality, nowMs)
         if (look == null) dropFaces()
 
+        val moving = allows(OptionalLoad.MOTION)
         val drawnOverlays = HashSet<String>()
+        val animated = HashSet<String>()
         val items = ArrayList<DrawItem>()
         for (layer in settings.scene.layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
@@ -675,10 +775,25 @@ internal class VideoPipeline(
                         items += DrawItem.Picture(entry.texture, true, entry.matrix, layer.frame, layer.opacity)
                     }
                 }
-                else -> overlay(layer, nowMs, drawnOverlays)?.let { items += it }
+                is Layer.Playlist -> {
+                    drawnOverlays += layer.id
+                    playlist.item(layer, design, overlays)?.let { items += it }
+                }
+                is Layer.Image -> {
+                    val frame = if (moving && config.animatedImages) {
+                        animated += layer.id
+                        animations.request(layer.id, layer.assetId, nowMs)
+                    } else {
+                        null
+                    }
+                    if (frame != null) items += picture(frame, layer) else overlay(layer, nowMs, moving, drawnOverlays)?.let { items += it }
+                }
+                else -> overlay(layer, nowMs, moving, drawnOverlays)?.let { items += it }
             }
         }
+        addReactions(items, nowMs, drawnOverlays)
         overlays.retain(drawnOverlays)
+        animations.retain(animated)
         return items
     }
 
@@ -717,27 +832,68 @@ internal class VideoPipeline(
         return DrawItem.Camera(source.texture, source.matrix, shape, displayRotation ?: 0, frame, layer.opacity, layer.cornerRadius)
     }
 
-    private fun overlay(layer: Layer, nowMs: Long, drawn: MutableSet<String>): DrawItem? {
+    private fun overlay(layer: Layer, nowMs: Long, moving: Boolean, drawn: MutableSet<String>): DrawItem? {
+        if (layer is Layer.PinnedComment && !pins.isShown(layer.hideAfterMs, nowMs)) return null
+        val content = if (layer is Layer.Comments) {
+            settings.overlay.copy(comments = comments.visible(settings.overlay.comments, layer.maxCount, layer.hideAfterMs, nowMs))
+        } else {
+            settings.overlay
+        }
         val artwork = OverlayPlanner.artwork(
             layer,
-            settings.overlay,
+            content,
             { clockText.format(it, clock.epochMs()) },
             design,
+            moving,
         ) ?: return null
         val look = if (layer is Layer.Alert) alerts.look(layer.durationMs, nowMs) ?: return null else null
         drawn += layer.id
+        // 消したコメントや、別の人の通知を、一瞬でも出さない。流れるコメントは、替わるたびに瞬くよりも前の絵のままにする。
         val fresh = layer is Layer.Alert || layer is Layer.PinnedComment
         val ready = overlays.request(layer.id, artwork, allowStale = !fresh) ?: return null
+        if (layer is Layer.Text && moving && layer.motion != TextMotion.NONE) return movingText(ready, layer, nowMs)
+        return picture(ready, layer, look?.opacity ?: 1f, look?.scale ?: 1f)
+    }
+
+    private fun picture(ready: OverlayTextures.Ready, layer: Layer, opacity: Float = 1f, scale: Float = 1f) = DrawItem.Picture(
+        texture = ready.texture,
+        external = false,
+        textureMatrix = Geometry.FLIP_Y,
+        frame = layer.frame,
+        opacity = layer.opacity * opacity,
+        content = contentOf(ready, layer.frame),
+        scale = scale,
+    )
+
+    private fun contentOf(ready: OverlayTextures.Ready, frame: Frame) =
+        ready.content ?: ContentRect.fitInside(ready.width, ready.height, frame, design.width, design.height)
+
+    private fun movingText(ready: OverlayTextures.Ready, layer: Layer.Text, nowMs: Long): DrawItem? {
+        val speed = SCROLL_PER_SEC / layer.frame.width
+        val look = TextMotions.look(layer.motion, layer.frame, contentOf(ready, layer.frame), speed, nowMs) ?: return null
         return DrawItem.Picture(
-            texture = ready.texture,
+            ready.texture,
             external = false,
-            textureMatrix = Geometry.FLIP_Y,
-            frame = layer.frame,
-            opacity = layer.opacity * (look?.opacity ?: 1f),
-            content = ready.content
-                ?: ContentRect.fitInside(ready.width, ready.height, layer.frame, design.width, design.height),
-            scale = look?.scale ?: 1f,
+            look.textureMatrix,
+            look.frame,
+            layer.opacity * look.opacity,
+            look.content,
         )
+    }
+
+    /** 感情の効果。いつもいちばん手前。 */
+    private fun addReactions(items: MutableList<DrawItem>, nowMs: Long, drawn: MutableSet<String>) {
+        for ((kind, particles) in reactions.look(nowMs)) {
+            val key = "reaction-$kind"
+            drawn += key
+            val ready = overlays.request(key, Artwork.Emoji(ReactionStage.emoji(kind)), allowStale = true) ?: continue
+            for (p in particles) {
+                val w = p.size * design.shortSide / design.width
+                val h = p.size * design.shortSide / design.height
+                val frame = Frame(p.x - w / 2, p.y - h / 2, w, h, p.rotationDeg)
+                items += DrawItem.Picture(ready.texture, external = false, Geometry.FLIP_Y, frame, p.opacity)
+            }
+        }
     }
 
     private fun syncWidgets() =
@@ -748,30 +904,58 @@ internal class VideoPipeline(
     private fun openEncoder(): Boolean {
         val current = session ?: return false
         if (encoder != null || retiring != null) return true
-        val quality = settings.quality
+        val quality = quality
         val spec = VideoSpec(
             width = if (landscape) quality.resolution.longSide else quality.resolution.shortSide,
             height = if (landscape) quality.resolution.shortSide else quality.resolution.longSide,
             fps = quality.fps,
             bitrateKbps = quality.videoBitrateKbps,
             keyFrameIntervalSec = current.keyFrameIntervalSec,
+            codec = if (reduced) VideoCodec.H264 else config.codec,
         )
         return try {
             val opened = VideoEncoder(spec, encoderHandler, EncoderListener(current))
             encoder = opened
             encoderWindow = egl.createWindow(opened.surface, spec.width, spec.height)
+            glHandler.removeCallbacks(firstFrameTimeout)
+            if (canReduce()) glHandler.postDelayed(firstFrameTimeout, FIRST_FRAME_WAIT_MS)
             true
         } catch (e: IOException) {
             Log.e(TAG, "符号化器を開けない", e)
+            if (reduce()) return openEncoder()
             encoderFailed()
             false
         } catch (e: GlException) {
             Log.e(TAG, "符号化器の面を作れない", e)
             encoder?.release()
             encoder = null
+            if (reduce()) return openEncoder()
             encoderFailed()
             false
         }
+    }
+
+    /** まだ1コマも出していなければ、ふつうの画質に下げて始め直せる（F-27）。 */
+    private fun canReduce(): Boolean {
+        if (reduced || session?.produced != false) return false
+        val wanted = settings.quality
+        return config.codec != VideoCodec.H264 || wanted.resolution > Resolution.P1080 || wanted.fps > BASIC_FPS
+    }
+
+    private fun reduce(): Boolean {
+        if (!canReduce()) return false
+        Log.w(TAG, "頼まれた画質で始められないので、ふつうの画質に下げる")
+        reduced = true
+        pacer.fps = quality.fps
+        syncSources()
+        listener.onVideoReduced()
+        return true
+    }
+
+    /** 開けたのに、いつまでも1コマも出てこない。 */
+    private fun onNoFirstFrame() {
+        val stuck = encoder ?: return
+        if (canReduce()) onEncoderError(stuck)
     }
 
     /** いまの符号化器に残りを出させてから片づけ、[then] を行う。無ければすぐ行う。 */
@@ -814,7 +998,7 @@ internal class VideoPipeline(
         encoderWindow = null
         broken.release()
         encoder = null
-        encoderFailed()
+        if (reduce()) openEncoder() else encoderFailed()
     }
 
     private fun encoderFailed() {
@@ -829,7 +1013,7 @@ internal class VideoPipeline(
     }
 
     /** 符号化のスレッドで動く。GL のスレッドのものに触るときは [post] する。 */
-    private inner class EncoderListener(current: Session) : VideoEncoder.Listener {
+    private inner class EncoderListener(private val current: Session) : VideoEncoder.Listener {
         private val keys = KeyFrameSchedule(current.keyFrameIntervalSec)
         private var healthy = false
 
@@ -842,6 +1026,7 @@ internal class VideoPipeline(
             hub.onFrame(frame)
             if (!healthy) {
                 healthy = true
+                current.produced = true
                 listener.onVideoProblem(PLACE_ENCODER, null)
                 post { encoderFailures = 0 }
             }
@@ -866,5 +1051,12 @@ internal class VideoPipeline(
         const val DETACH_WAIT_MS = 2_000L
         const val REDUCED_PREVIEW_FPS = 10
         const val MAX_ENCODER_FAILURES = 5
+        const val BASIC_FPS = 30
+
+        /** ふつうは1秒以内に出てくる。 */
+        const val FIRST_FRAME_WAIT_MS = 3_000L
+
+        /** 流す文字の速さ。1秒に、画面の幅のどれだけ動くか。 */
+        const val SCROLL_PER_SEC = 0.18f
     }
 }

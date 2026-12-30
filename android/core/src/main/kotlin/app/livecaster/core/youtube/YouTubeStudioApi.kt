@@ -13,7 +13,7 @@ class YouTubeStudioApi(
     transport: HttpTransport,
     session: AuthSession,
     quota: QuotaLedger,
-    origin: String = YOUTUBE_API_ORIGIN,
+    origin: String,
 ) : StudioApi {
     private val http = YouTubeHttp(transport, ApiCredential.User(session), quota, origin)
 

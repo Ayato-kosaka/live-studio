@@ -1,39 +1,58 @@
 package app.livecaster.media.encode
 
-/** H.264 の Annex B（開始符号区切り）の読み書き。 */
+import app.livecaster.core.encoded.VideoCodec
+
+/** H.264 と HEVC の Annex B（開始符号区切り）の読み書き。 */
 internal object AnnexB {
-    private const val SPS = 7
-    private const val PPS = 8
-    private const val AUD = 9
+    private enum class Kind { VPS, SPS, PPS, DELIMITER, PICTURE }
 
-    class ParameterSets(val sps: ByteArray, val pps: ByteArray)
+    /** [vps] は HEVC だけにある。 */
+    class ParameterSets(val sps: ByteArray, val pps: ByteArray, val vps: ByteArray? = null) {
+        fun sameAs(other: ParameterSets): Boolean =
+            sps.contentEquals(other.sps) && pps.contentEquals(other.pps) && vps.contentEquals(other.vps)
+    }
 
-    /** 符号化器の `csd-0`・`csd-1` から SPS と PPS を取り出す。機種により1つにまとまっていることも、前後に別の NAL があることもある。 */
-    fun parameterSets(vararg csd: ByteArray?): ParameterSets? {
-        var sps: ByteArray? = null
-        var pps: ByteArray? = null
+    /** 符号化器の `csd-0` などから、復号の設定を取り出す。機種により1つにまとまっていることも、前後に別の NAL があることもある。 */
+    fun parameterSets(codec: VideoCodec, vararg csd: ByteArray?): ParameterSets? {
+        val found = HashMap<Kind, ByteArray>()
         for (data in csd) {
             if (data == null) continue
             forEachNal(data) { start, end ->
-                when (data[start].toInt() and 0x1f) {
-                    SPS -> if (sps == null) sps = data.copyOfRange(start, end)
-                    PPS -> if (pps == null) pps = data.copyOfRange(start, end)
-                }
+                val kind = kind(codec, data[start])
+                if (kind !in found) found[kind] = data.copyOfRange(start, end)
             }
         }
-        return ParameterSets(sps ?: return null, pps ?: return null)
+        val vps = found[Kind.VPS]
+        if (codec == VideoCodec.HEVC && vps == null) return null
+        return ParameterSets(found[Kind.SPS] ?: return null, found[Kind.PPS] ?: return null, vps)
+    }
+
+    private fun kind(codec: VideoCodec, header: Byte): Kind = when (codec) {
+        VideoCodec.H264 -> when (header.toInt() and 0x1f) {
+            7 -> Kind.SPS
+            8 -> Kind.PPS
+            9 -> Kind.DELIMITER
+            else -> Kind.PICTURE
+        }
+        VideoCodec.HEVC -> when ((header.toInt() ushr 1) and 0x3f) {
+            32 -> Kind.VPS
+            33 -> Kind.SPS
+            34 -> Kind.PPS
+            35 -> Kind.DELIMITER
+            else -> Kind.PICTURE
+        }
     }
 
     /**
-     * 1画面ぶんを、約束の形（SPS・PPS なし、4バイトの開始符号）にそろえる。画の中身が無ければ null。
+     * 1画面ぶんを、約束の形（VPS・SPS・PPS なし、4バイトの開始符号）にそろえる。画の中身が無ければ null。
      * ほとんどの機種では初めからその形なので、そのときは複製しない。
      */
-    fun normalize(data: ByteArray): ByteArray? {
+    fun normalize(codec: VideoCodec, data: ByteArray): ByteArray? {
         var size = 0
         var count = 0
         var clean = true
         forEachNal(data) { start, end ->
-            if (isParameter(data[start])) {
+            if (kind(codec, data[start]) != Kind.PICTURE) {
                 clean = false
             } else {
                 size += 4 + end - start
@@ -45,18 +64,13 @@ internal object AnnexB {
         val out = ByteArray(size)
         var at = 0
         forEachNal(data) { start, end ->
-            if (!isParameter(data[start])) {
+            if (kind(codec, data[start]) == Kind.PICTURE) {
                 out[at + 3] = 1
                 data.copyInto(out, at + 4, start, end)
                 at += 4 + end - start
             }
         }
         return out
-    }
-
-    private fun isParameter(header: Byte) = when (header.toInt() and 0x1f) {
-        SPS, PPS, AUD -> true
-        else -> false
     }
 
     /** 開始符号を除いた範囲ごとに呼ぶ。 */

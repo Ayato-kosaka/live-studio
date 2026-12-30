@@ -148,6 +148,19 @@ struct ChatHubTests {
         #expect(rig.hub.display.value.events.map(\.id) == ["back"])
     }
 
+    @Test func 追放の知らせが手元の削除より先に届いても_解除の後の投稿は見せる() {
+        let banned = ChatEvent.userBanned(.init(id: "b", publishedAtMs: startEpochMs + 100, bannedChannelId: "UC-x", durationSec: 60))
+        let rig = HubRig(stream: [
+            .pages([page(text("1", by: "x"), banned)], holdMs: 10_000),
+            .pages([page(text("back", by: "x", atMs: startEpochMs + 70_000))], holdMs: 10_000),
+        ])
+        rig.hub.start(liveChatId: "chat")
+        rig.time.advance(ms: 500)
+        rig.hub.removeAuthorLocally(channelId: "UC-x")
+        rig.time.advance(ms: 20_000)
+        #expect(rig.hub.display.value.events.map(\.id) == ["back"])
+    }
+
     @Test func 回線断は間隔を延ばしながら続け_3回失敗したらlistに替え_しばらくしてstreamに戻る() {
         let fail = Self.fail(.transient)
         let rig = HubRig(

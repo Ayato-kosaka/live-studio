@@ -6,13 +6,15 @@ public enum OptionalLoad: String, Sendable, CaseIterable {
     /// GIF・文字の動き・感情の効果。止めているあいだは、動かない1枚を出す（効果は出さない）。
     case motion = "MOTION"
     case captions = "CAPTIONS"
+    /// コメントに付いてくる絵（ギフト）を取りに行くこと。止めているあいだは、名前と印だけを出す。
+    case commentImages = "COMMENT_IMAGES"
     /// 動画の再生。止めているあいだは、最後の1枚を出す。
     case playlist = "PLAYLIST"
     case noiseReduction = "NOISE_REDUCTION"
 
     public var stopsAt: ThermalLevel {
         switch self {
-        case .motion, .captions: .hot
+        case .motion, .captions, .commentImages: .hot
         case .playlist, .noiseReduction: .critical
         }
     }

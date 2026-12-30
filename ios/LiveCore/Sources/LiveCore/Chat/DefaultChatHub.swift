@@ -9,6 +9,9 @@ import Synchronization
 public final class DefaultChatHub: ChatHub {
     private static let removedMemory = 5_000
 
+    /// 投げ銭・加入は普通のコメントよりずっと少ない。普通のコメントと同じ5万件にすると、1日では埋まらず、終わりまで増え続ける。
+    private static let supportMemory = 10_000
+
     private struct State {
         var liveChatId: String?
         var fetcher: ChatFetcher?
@@ -35,7 +38,7 @@ public final class DefaultChatHub: ChatHub {
         init(_ config: ChatHubConfig) {
             window = DisplayWindow(config: config)
             seen = RecentKeys(capacity: config.dedupeWindow)
-            seenSupport = RecentKeys(capacity: config.dedupeWindow)
+            seenSupport = RecentKeys(capacity: min(config.dedupeWindow, DefaultChatHub.supportMemory))
         }
 
         func isBlocked(_ event: ChatEvent) -> Bool {
@@ -239,7 +242,9 @@ public final class DefaultChatHub: ChatHub {
     }
 
     public func removeAuthorLocally(channelId: String) {
-        hub.withLock { blockAuthor(channelId, untilMs: .max, &$0) }
+        // 期限を付けずに隠すと、YouTube からの知らせの方が先に届いていたとき、解除した後もずっと隠れる。
+        let now = clock.epochMs()
+        hub.withLock { blockAuthor(channelId, untilMs: now, &$0) }
         dirty.yield()
     }
 

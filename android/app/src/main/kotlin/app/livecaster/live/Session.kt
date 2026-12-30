@@ -2,6 +2,7 @@ package app.livecaster.live
 
 import app.livecaster.core.Clock
 import app.livecaster.core.control.QualityController
+import app.livecaster.core.metrics.InsightsRecorder
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.SessionLog
 import app.livecaster.core.metrics.SessionMark
@@ -9,6 +10,7 @@ import app.livecaster.core.profile.OutcomeRecorder
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.youtube.LiveApi
 import app.livecaster.device.ProcessLoad
+import app.livecaster.stream.DelayedPublisher
 import app.livecaster.stream.PublishTarget
 import app.livecaster.stream.StreamPublisher
 import java.io.File
@@ -48,8 +50,17 @@ internal class Session(
     /** この配信のあいだだけ動く仕事。 */
     val jobs = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
 
+    /** 遅らせて送っているときだけ。[publisher] と同じもの。 */
+    val delayed = publisher as? DelayedPublisher
+
+    /** 映像の見張り。撮り終えたら、作り直さないように先に止める。 */
+    var engineWatch: Job? = null
+
     /** 送信の始め直しを1つずつ行う（送信の失敗と、映像の作り直しが重なることがある）。 */
     val sending = Mutex()
+
+    /** 終えたあとに見せる移り変わり。 */
+    val insights = InsightsRecorder(log.header.startedAtEpochMs)
 
     val recordings = mutableListOf<File>()
     var recordingInterrupted = false

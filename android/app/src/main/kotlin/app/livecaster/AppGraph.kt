@@ -13,6 +13,7 @@ import app.livecaster.core.control.ThermalLevel
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.remote.Platform
 import app.livecaster.core.remote.RemoteContext
+import app.livecaster.core.youtube.YOUTUBE_API_ORIGIN
 import app.livecaster.device.AndroidDeviceMonitor
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.feedback.FeedbackSender
@@ -39,12 +40,15 @@ import app.livecaster.media.EngineFailure
 import app.livecaster.remote.RemoteConfigRepository
 import app.livecaster.scene.SceneRepository
 import app.livecaster.store.AndroidKeystoreKey
+import app.livecaster.remote.Downloader
+import app.livecaster.remote.HttpsDownloader
 import app.livecaster.store.AppSettings
 import app.livecaster.store.AppSettingsSerializer
 import app.livecaster.store.AssetStore
 import app.livecaster.store.OpenSessionStore
 import app.livecaster.store.RecapStore
 import app.livecaster.store.StreamKeyStore
+import app.livecaster.store.ThumbnailStore
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -82,11 +86,14 @@ class AppGraph(
     screenCapture: ScreenCapture = AndroidScreenCapture(context),
     speech: SpeechRecognition = AndroidSpeech(context),
     companionPorts: List<Int> = CompanionHost.DEFAULT_PORTS,
+    /** コメントに付いてくる絵を取りに行く口。 */
+    val images: Downloader = HttpsDownloader,
 ) {
     /** このアプリの画面が見えているか。 */
     val visible = MutableStateFlow(false)
     val scenes = SceneRepository(parts.sceneStore)
-    val recaps = RecapStore(directory, io)
+    val recaps = RecapStore(directory, io, parts.clock::epochMs)
+    val thumbnails = ThumbnailStore(context, File(directory, "thumbnails"), io)
     val controller = LiveController(
         parts = parts,
         device = device,
@@ -190,7 +197,7 @@ class AppGraph(
     fun start() {
         scope.launch {
             scenes.load()
-            assets.removeUnused(scenes.collection.value)
+            assets.load()
         }
         scope.launch { recaps.load() }
         scope.launch {
@@ -220,7 +227,7 @@ open class LiveCasterApp : Application() {
         val assets = AssetStore(this, File(filesDir, "assets"))
         return AppGraph(
             context = this,
-            parts = DefaultLiveParts(this, auth, assets, directory),
+            parts = DefaultLiveParts(this, auth, assets, directory, YOUTUBE_API_ORIGIN, apiKey = BuildConfig.YOUTUBE_API_KEY),
             device = AndroidDeviceMonitor(this),
             auth = auth,
             settings = DataStoreFactory.create(

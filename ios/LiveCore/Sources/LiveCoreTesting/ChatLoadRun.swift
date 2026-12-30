@@ -289,7 +289,7 @@ public struct ChatLoadResult: Sendable {
     }
 }
 
-private enum ProcessMeter {
+enum ProcessMeter {
     struct Reading {
         let at: Double
         let cpuSeconds: Double
@@ -301,6 +301,30 @@ private enum ProcessMeter {
         getrusage(0, &usage)
         func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1e6 }
         return Reading(at: ProcessInfo.processInfo.systemUptime, cpuSeconds: seconds(usage.ru_utime) + seconds(usage.ru_stime))
+    }
+
+    /// 使っている最中のメモリ。抱えている空きを含まないので、時計を速めた長い流しでも、増え続けているかがそのまま見える。Linux でだけ測れる。
+    static func usedMb() -> Double {
+        #if canImport(Glibc)
+        // `malloc_info` の終わりに全体の合計が並ぶ。OS から借りた分から空きを引き、大きな塊（mmap）を足す。
+        guard let symbol = dlsym(nil, "malloc_info") else { return 0 }
+        var text: UnsafeMutablePointer<CChar>?
+        var length = 0
+        guard let file = open_memstream(&text, &length) else { return 0 }
+        _ = unsafeBitCast(symbol, to: (@convention(c) (Int32, UnsafeMutablePointer<FILE>) -> Int32).self)(0, file)
+        fclose(file)
+        defer { free(text) }
+        guard let text else { return 0 }
+        let lines = String(cString: text).split(separator: "\n")
+        func size(_ prefix: String) -> Int {
+            guard let line = lines.last(where: { $0.hasPrefix(prefix) }), let start = line.range(of: "size=\"") else { return 0 }
+            return Int(line[start.upperBound...].prefix(while: \.isNumber)) ?? 0
+        }
+        let used = size("<system type=\"current\"") - size("<total type=\"fast\"") - size("<total type=\"rest\"") + size("<total type=\"mmap\"")
+        return Double(used) / 1_048_576
+        #else
+        return 0
+        #endif
     }
 
     /// 空いたまま抱えている分を OS に返してから測る（増え続けているかを見分けるため）。Linux でだけ測れる。

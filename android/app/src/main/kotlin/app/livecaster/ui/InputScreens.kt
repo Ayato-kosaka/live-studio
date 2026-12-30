@@ -57,6 +57,7 @@ import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.media.input.screen.ScreenFeed
 import app.livecaster.scene.withScene
+import app.livecaster.store.AppSettings
 import app.livecaster.stream.receive.ReceiveProblem
 import app.livecaster.ui.icons.AppIcons
 import kotlinx.coroutines.delay
@@ -86,6 +87,16 @@ fun ConnectButtons(model: AppViewModel, onClose: () -> Unit) {
             })
         }
     }
+}
+
+/** 「音」の操作と同じ値を動かす。 */
+@Composable
+private fun FeedVolume(model: AppViewModel, settings: AppSettings, source: FeedSource, label: String) {
+    var volume by remember(settings.sound) { mutableFloatStateOf(settings.sound.feed(source)) }
+    Volume(label, volume, {
+        volume = it
+        model.controller.showSound(settings.sound.withFeed(source, it))
+    }, onFinished = { model.changeSound { it.withFeed(source, volume) } })
 }
 
 /** 話した言葉の字幕（F-21）。使えない端末では何も出さない。 */
@@ -173,8 +184,7 @@ fun ScreenShareScreen(model: AppViewModel, status: LiveStatus) {
                 }
             }
             if (settings.screenAudio) {
-                var volume by remember { mutableFloatStateOf(settings.screenVolume) }
-                LabeledSlider("端末の音の音量", volume, { volume = it }, onFinished = { model.change { it.copy(screenVolume = volume) } })
+                FeedVolume(model, settings, FeedSource.SCREEN, "端末の音の音量")
             }
             if (scenes.active.screenLayer != null) {
                 SecondaryButton("待機の絵と小窓を変える", icon = AppIcons.Edit, modifier = Modifier.fillMaxWidth(), onClick = { model.edit(scenes.activeSceneId) })
@@ -240,8 +250,7 @@ fun ExternalCameraScreen(model: AppViewModel) {
                         }
                     })
                 }
-                var volume by remember { mutableFloatStateOf(settings.externalCameraVolume) }
-                LabeledSlider("外部カメラの音量", volume, { volume = it }, onFinished = { model.change { it.copy(externalCameraVolume = volume) } })
+                FeedVolume(model, settings, FeedSource.EXTERNAL_CAMERA, "外部カメラの音量")
                 SecondaryButton("合言葉を新しくする", modifier = Modifier.fillMaxWidth(), onClick = {
                     model.change { it.copy(externalCameraKey = ExternalCamera.newKey()) }
                 })

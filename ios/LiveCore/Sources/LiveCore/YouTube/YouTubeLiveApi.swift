@@ -18,7 +18,7 @@ public final class YouTubeLiveApi: LiveApi {
         session: any AuthSession,
         quota: any QuotaLedger,
         clock: any LiveClock,
-        origin: String = YouTubeOrigin.api,
+        origin: String,
         streamTitle: String = "スマートフォン配信"
     ) {
         http = YouTubeHTTP(transport: transport, credential: .user(session), quota: quota, origin: origin, clock: clock)

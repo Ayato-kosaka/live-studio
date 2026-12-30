@@ -1,5 +1,6 @@
 package app.livecaster.media.encode
 
+import app.livecaster.core.encoded.VideoCodec
 import org.junit.Test
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
@@ -19,34 +20,34 @@ class AnnexBTest {
     @Test
     fun 別々でも1つにまとまっていてもSPSとPPSを取り出す() {
         for (sets in listOf(
-            AnnexB.parameterSets(start4 + sps, start4 + pps),
-            AnnexB.parameterSets(start4 + sps + start4 + pps, null),
-            AnnexB.parameterSets(start3 + b(0x09, 0xF0) + start3 + sps + start3 + pps),
+            AnnexB.parameterSets(VideoCodec.H264, start4 + sps, start4 + pps),
+            AnnexB.parameterSets(VideoCodec.H264, start4 + sps + start4 + pps, null),
+            AnnexB.parameterSets(VideoCodec.H264, start3 + b(0x09, 0xF0) + start3 + sps + start3 + pps),
         )) {
             assertContentEquals(sps, assertNotNull(sets).sps)
             assertContentEquals(pps, sets.pps)
         }
-        assertNull(AnnexB.parameterSets(start4 + sps))
+        assertNull(AnnexB.parameterSets(VideoCodec.H264, start4 + sps))
     }
 
     @Test
     fun 初めから約束の形なら複製しない() {
         val frame = start4 + idr
-        assertSame(frame, AnnexB.normalize(frame))
+        assertSame(frame, AnnexB.normalize(VideoCodec.H264, frame))
     }
 
     @Test
     fun キーフレームの前に付いたSPSとPPSを外し開始符号をそろえる() {
         val slice2 = b(0x65, 0x01, 0x80)
         val frame = start4 + sps + start4 + pps + start3 + idr + start3 + slice2
-        assertContentEquals(start4 + idr + start4 + slice2, AnnexB.normalize(frame))
+        assertContentEquals(start4 + idr + start4 + slice2, AnnexB.normalize(VideoCodec.H264, frame))
     }
 
     @Test
     fun 画の中身が無ければ渡さない() {
-        assertNull(AnnexB.normalize(start4 + sps + start4 + pps))
-        assertNull(AnnexB.normalize(ByteArray(0)))
-        assertNull(AnnexB.normalize(b(1, 2, 3)))
+        assertNull(AnnexB.normalize(VideoCodec.H264, start4 + sps + start4 + pps))
+        assertNull(AnnexB.normalize(VideoCodec.H264, ByteArray(0)))
+        assertNull(AnnexB.normalize(VideoCodec.H264, b(1, 2, 3)))
     }
 
     @Test
@@ -59,7 +60,23 @@ class AnnexBTest {
             }
             val frame = nals.fold(ByteArray(0)) { all, nal -> all + (if (random.nextBoolean()) start4 else start3) + nal }
             val expected = nals.fold(ByteArray(0)) { all, nal -> all + start4 + nal }
-            assertContentEquals(expected, AnnexB.normalize(frame))
+            assertContentEquals(expected, AnnexB.normalize(VideoCodec.H264, frame))
         }
+    }
+
+    @Test
+    fun HEVCはVPSも取り出し_そろわなければ使わない() {
+        val vps = b(0x40, 0x01, 0x0C)
+        val sps = b(0x42, 0x01, 0x01, 0x21)
+        val pps = b(0x44, 0x01, 0xC1)
+        val sets = assertNotNull(AnnexB.parameterSets(VideoCodec.HEVC, start4 + vps + start4 + sps + start4 + pps))
+        assertContentEquals(vps, sets.vps)
+        assertContentEquals(sps, sets.sps)
+        assertContentEquals(pps, sets.pps)
+        assertNull(AnnexB.parameterSets(VideoCodec.HEVC, start4 + sps + start4 + pps))
+        // キーフレーム（IDR_W_RADL）の前に付いた設定と区切り（AUD）を外す。
+        val idr = b(0x26, 0x01, 0xAF, 0x80)
+        val frame = start4 + b(0x46, 0x01, 0x10) + start4 + vps + start4 + sps + start4 + pps + start3 + idr
+        assertContentEquals(start4 + idr, AnnexB.normalize(VideoCodec.HEVC, frame))
     }
 }

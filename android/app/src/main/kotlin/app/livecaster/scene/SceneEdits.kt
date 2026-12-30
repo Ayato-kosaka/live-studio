@@ -11,6 +11,7 @@ import app.livecaster.core.scene.addLayer
 import app.livecaster.core.scene.removeLayer
 import app.livecaster.core.scene.setLayerVisible
 import app.livecaster.core.scene.updateLayer
+import app.livecaster.core.scene.usedAssetIds
 import java.util.UUID
 
 /*
@@ -106,3 +107,29 @@ fun SceneCollection.activeFor(orientation: Orientation): SceneCollection {
 }
 
 const val MAX_SCENE_NAME = 20
+
+/**
+ * 素材を、使っている全部の場面から外す。画像の貼り付けは貼り付けごと、並びと通知からはその1つだけ。
+ * 並びが空になったら、並びの貼り付けも外す。
+ */
+fun SceneCollection.withoutAsset(assetId: String): SceneCollection = copy(
+    scenes = scenes.map { scene ->
+        scene.copy(
+            layers = scene.layers.mapNotNull { layer ->
+                when (layer) {
+                    is Layer.Image -> layer.takeIf { it.assetId != assetId }
+                    is Layer.Playlist -> layer.copy(assetIds = layer.assetIds.filter { it != assetId }).takeIf { it.assetIds.isNotEmpty() }
+                    is Layer.Alert -> layer.copy(
+                        imageAssetId = layer.imageAssetId.takeIf { it != assetId },
+                        soundAssetId = layer.soundAssetId.takeIf { it != assetId },
+                    )
+                    else -> layer
+                }
+            },
+        )
+    },
+)
+
+/** [assetId] を使っている場面の名前。 */
+fun SceneCollection.scenesUsing(assetId: String): List<String> =
+    scenes.filter { assetId in SceneCollection(activeSceneId = it.id, scenes = listOf(it)).usedAssetIds() }.map { it.name }

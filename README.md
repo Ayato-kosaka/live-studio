@@ -40,6 +40,7 @@
 |---|---|---|
 | `livecaster.googleSignIn` | ログインを出さず、配信キーで配信する | Google Cloud に、パッケージ名と署名で OAuth クライアントを登録してから `true` |
 | `livecaster.remoteConfigUrl` | 内蔵の既定値 | 遠隔設定の JSON の URL（https） |
+| `livecaster.youtubeApiKey` | ログインなしでコメントを読む項目を出さない | Google Cloud で作った YouTube Data API v3 の API キー。このアプリにだけ使えるように絞る |
 | `livecaster.feedbackUrl` | 端末の共有の画面を開く | 要望を受け取る URL（https） |
 
 ### GitHub Actions

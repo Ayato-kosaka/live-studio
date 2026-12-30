@@ -22,6 +22,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.metrics.SessionSummary
+import app.livecaster.core.youtube.AuthState
 import app.livecaster.store.Recap
 import app.livecaster.ui.icons.AppIcons
 import java.io.File
@@ -42,8 +44,14 @@ import java.util.Locale
 @Composable
 fun RecapsScreen(model: AppViewModel) {
     val recaps by model.recaps.collectAsStateWithLifecycle()
+    val past by model.studio.past.collectAsStateWithLifecycle()
+    val auth by model.authState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // この端末にまとめのあるものは、上の一覧だけに出す。
+    val others = remember(past, recaps) { past.items.orEmpty().filter { all -> recaps.none { it.watchUrl == all.watchUrl } } }
+    LaunchedEffect(auth) { if (auth == AuthState.SIGNED_IN && model.canUseAccount) model.studio.loadPast() }
     Page("過去の配信", model::back) {
-        if (recaps.isEmpty()) EmptyState(AppIcons.History, "まだ配信がありません", body = "配信を終えると、ここにまとめが残ります。")
+        if (recaps.isEmpty() && others.isEmpty()) EmptyState(AppIcons.History, "まだ配信がありません", body = "配信を終えると、ここにまとめが残ります。")
         LazyColumn(Modifier.fillMaxSize()) {
             items(recaps, key = { it.id }) { recap ->
                 SettingRow(
@@ -51,6 +59,15 @@ fun RecapsScreen(model: AppViewModel) {
                     description = if (recap.title.isBlank()) null else dateTimeText(recap.summary.header.startedAtEpochMs),
                     value = durationText(recap.summary.durationMs),
                     onClick = { model.open(Screen.RecapDetail(recap.id)) },
+                )
+            }
+            if (others.isNotEmpty()) item { SectionTitle("YouTube にある配信") }
+            items(others, key = { "youtube-${it.id}" }) { broadcast ->
+                SettingRow(
+                    broadcast.title,
+                    description = broadcast.actualStartMs?.let { dateTimeText(it) },
+                    value = privacyText(broadcast.privacy),
+                    onClick = { if (!context.openLink(broadcast.watchUrl)) model.say("開けるアプリがありません") },
                 )
             }
         }
@@ -92,12 +109,13 @@ fun RecapScreen(model: AppViewModel, id: String) {
                 Text(clockText(summary.durationMs), style = MaterialTheme.typography.headlineMedium.tabular)
                 Text(stability(summary), style = MaterialTheme.typography.bodyMedium, color = if (summary.disconnects == 0) Palette.Good else Palette.Text)
             }
-            facts(summary).chunked(2).forEach { pair ->
+            facts(summary, recap.insights?.likes).chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(IntrinsicSize.Max)) {
                     pair.forEach { FactCard(it, Modifier.weight(1f).fillMaxHeight()) }
                     if (pair.size == 1) Column(Modifier.weight(1f)) { }
                 }
             }
+            recap.insights?.let { InsightsSection(it, summary.durationMs) }
             if (recap.recordings.isNotEmpty()) Recordings(model, recap, files)
             recap.watchUrl?.let { url ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -117,7 +135,7 @@ fun RecapScreen(model: AppViewModel, id: String) {
     if (deleting) {
         ConfirmDialog(
             "このまとめを消しますか",
-            body = if (files.isEmpty()) null else "このアプリに残っている録画も消えます。ギャラリーに保存した分は残ります。",
+            body = if (files.isEmpty()) "YouTube の配信は消えません。" else "このアプリに残っている録画も消えます。ギャラリーに保存した分と、YouTube の配信は残ります。",
             confirm = "消す",
             onConfirm = { model.deleteRecap(recap) },
             onDismiss = { deleting = false },
@@ -157,9 +175,10 @@ private fun stability(summary: SessionSummary): String = if (summary.disconnects
 private data class RecapFact(val label: String, val value: String, val note: String? = null)
 
 /** 測れなかったものは出さない（0 と見分けがつかなくなるため）。 */
-private fun facts(summary: SessionSummary): List<RecapFact> = listOfNotNull(
+private fun facts(summary: SessionSummary, likes: Long?): List<RecapFact> = listOfNotNull(
     summary.peakViewers?.let { RecapFact("いちばん多いときの視聴", "${countText(it)}人") },
     summary.chatReceived.takeIf { it > 0 }?.let { RecapFact("コメント", "${countText(it)}件") },
+    likes?.let { RecapFact("高評価", countText(it)) },
     RecapFact("平均の送信", speedText(summary.averageKbps)),
     summary.averageFps.takeIf { it > 0 }?.let { RecapFact("平均のコマ数", "%.1f".format(Locale.ROOT, it), droppedNote(summary)) },
     summary.maxBatteryC?.let { max -> RecapFact("いちばん熱いとき", temperatureText(max), summary.severeMs?.takeIf { it > 0 }?.let { "とても熱い状態 ${durationText(it)}" }) },

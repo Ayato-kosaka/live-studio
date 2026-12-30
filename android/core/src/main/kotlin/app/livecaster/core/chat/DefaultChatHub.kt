@@ -57,7 +57,7 @@ class DefaultChatHub(
     private val seen = RecentKeys(config.dedupeWindow)
 
     /** 投げ銭・加入の記憶は別に持つ。固定中の投げ銭は何時間たっても開き直しで再び届くので、普通のコメントに押し出されると二度鳴る。 */
-    private val seenSupport = RecentKeys(config.dedupeWindow)
+    private val seenSupport = RecentKeys(minOf(config.dedupeWindow, SUPPORT_MEMORY))
     private val removedIds = RecentKeys(REMOVED_MEMORY)
 
     /** 追放した人と、いつまでに投稿した分を隠すか（壁時計のミリ秒）。 */
@@ -164,7 +164,8 @@ class DefaultChatHub(
     }
 
     override fun removeAuthorLocally(channelId: String) {
-        synchronized(lock) { blockAuthor(channelId, Long.MAX_VALUE) }
+        // 期限を付けずに隠すと、YouTube からの知らせの方が先に届いていたとき、解除した後もずっと隠れる。
+        synchronized(lock) { blockAuthor(channelId, clock.epochMs()) }
         dirty.trySend(Unit)
     }
 
@@ -248,6 +249,9 @@ class DefaultChatHub(
 
     private companion object {
         const val REMOVED_MEMORY = 5_000
+
+        /** 投げ銭・加入は普通のコメントよりずっと少ない。普通のコメントと同じ5万件にすると、1日では埋まらず、終わりまで増え続ける。 */
+        const val SUPPORT_MEMORY = 10_000
         const val NO_LAG = -1L
     }
 }

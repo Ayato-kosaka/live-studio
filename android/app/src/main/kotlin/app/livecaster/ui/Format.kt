@@ -37,9 +37,13 @@ fun temperatureText(celsius: Float): String = "%.0f℃".format(Locale.ROOT, cels
 
 fun countText(count: Long): String = "%,d".format(Locale.ROOT, count)
 
+/** あと何秒か。1分を超えても秒で出す（遅らせる長さと見比べるため）。 */
+fun secondsText(ms: Long): String = "${(ms.coerceAtLeast(0) + 999) / 1_000}秒"
+
 fun sizeText(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "%.1f GB".format(Locale.ROOT, bytes / 1e9)
-    else -> "%.0f MB".format(Locale.ROOT, bytes / 1e6)
+    bytes >= 1_000_000 || bytes == 0L -> "%.0f MB".format(Locale.ROOT, bytes / 1e6)
+    else -> "%.0f KB".format(Locale.ROOT, bytes / 1e3)
 }
 
 fun qualityText(target: QualityTarget): String = "${resolutionText(target.resolution)}・${target.fps}コマ"
@@ -59,6 +63,10 @@ fun dateTimeText(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String =
 private val TIME = DateTimeFormatter.ofPattern("H:mm", Locale.JAPAN)
 
 fun timeText(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String = TIME.format(Instant.ofEpochMilli(epochMs).atZone(zone))
+
+private val DATE = DateTimeFormatter.ofPattern("M月d日（E）", Locale.JAPAN)
+
+fun dateText(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): String = DATE.format(Instant.ofEpochMilli(epochMs).atZone(zone))
 
 /** 理由と、次にすること。 */
 data class Guidance(val title: String, val body: String)
@@ -100,7 +108,7 @@ fun ChatEvent.body(): String = when (this) {
     is ChatEvent.NewMember -> level
     is ChatEvent.MembershipGift -> level
     is ChatEvent.MembershipGiftReceived -> level
-    is ChatEvent.Gift -> altText
+    is ChatEvent.Gift -> if (jewels > 0) "${countText(jewels.toLong())} Jewels" else altText
     is ChatEvent.Poll -> question
     is ChatEvent.Notice -> text
     is ChatEvent.Deleted, is ChatEvent.UserBanned -> ""

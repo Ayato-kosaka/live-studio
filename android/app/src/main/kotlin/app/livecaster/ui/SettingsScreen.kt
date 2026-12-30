@@ -30,12 +30,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.BuildConfig
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.feedback.Feedback
 import app.livecaster.feedback.FeedbackKind
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
+import app.livecaster.live.StreamDelay
+import app.livecaster.media.EngineCapabilities
+import app.livecaster.media.VideoMode
 import app.livecaster.store.AppSettings
 import app.livecaster.ui.icons.AppIcons
 import kotlinx.coroutines.launch
@@ -69,7 +73,14 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
 
             SectionTitle("画質")
             SettingRow("解像度とコマ数", icon = AppIcons.Videocam, value = qualityText(settings.quality), onClick = { dialog = SettingDialog.QUALITY })
+            if (model.canUseHevc(settings)) {
+                SettingRow("圧縮の方式", icon = AppIcons.Tune, value = if (settings.hevc) "HEVC" else "H.264", onClick = { dialog = SettingDialog.CODEC })
+            }
+            SettingRow("キーフレームの間隔", icon = AppIcons.Schedule, value = "${settings.keyFrameIntervalSec}秒", onClick = { dialog = SettingDialog.KEY_FRAME })
             SettingRow("ビットレート", icon = AppIcons.SignalCellularAlt, value = speedText(settings.quality.videoBitrateKbps), onClick = { dialog = SettingDialog.BITRATE })
+            if (model.isOn(Feature.STREAM_DELAY)) {
+                SettingRow("配信を遅らせる", icon = AppIcons.History, value = delayText(settings.delaySec), onClick = { dialog = SettingDialog.DELAY })
+            }
             if (model.isOn(Feature.PERSONALIZATION)) {
                 SwitchRow(
                     "いつもの配信に合わせる",
@@ -91,12 +102,13 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
             SectionTitle("配信中")
             SwitchRow("通話中はマイクを切る", settings.muteDuringCalls, { on -> model.change { it.copy(muteDuringCalls = on) } }, description = "話した内容が配信に入らないようにします")
             SettingRow("自動で省電力表示にする", value = dimText(settings.dimAfterMinutes), onClick = { dialog = SettingDialog.DIM })
-            if (model.canSignIn) SettingRow("コメントの字の大きさ", value = scaleText(settings.commentScale), onClick = { dialog = SettingDialog.COMMENT_SCALE })
+            if (model.canSignIn || model.canReadPublicChat) SettingRow("コメントの字の大きさ", value = scaleText(settings.commentScale), onClick = { dialog = SettingDialog.COMMENT_SCALE })
 
             SectionTitle("このアプリ")
             if (status.stage == Stage.PREPARING && model.isOn(Feature.COMPANION)) {
                 SettingRow("リモコンとして使う", icon = AppIcons.Tune, description = "別の端末の配信を、この端末で操作します", onClick = { model.open(Screen.CompanionRemote) })
             }
+            SettingRow("素材", icon = AppIcons.PhotoLibrary, onClick = { model.open(Screen.Library) })
             SettingRow("過去の配信", icon = AppIcons.History, onClick = { model.open(Screen.Recaps) })
             SettingRow("お知らせ", icon = AppIcons.Campaign, badge = model.hasNews(settings, remote), onClick = { model.open(Screen.Notices) })
             SettingRow("要望を送る", icon = AppIcons.Feedback, onClick = { model.open(Screen.SendFeedback) })
@@ -106,13 +118,23 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
     }
 
     val close = { dialog = null }
-    if (dialog in setOf(SettingDialog.QUALITY, SettingDialog.BITRATE, SettingDialog.SPLIT) && status.stage != Stage.PREPARING) {
+    if (dialog in setOf(SettingDialog.QUALITY, SettingDialog.CODEC, SettingDialog.KEY_FRAME, SettingDialog.BITRATE, SettingDialog.DELAY, SettingDialog.SPLIT) && status.stage != Stage.PREPARING) {
         ConfirmDialog("配信中は変えられません", confirm = "閉じる", dismiss = null, danger = false, body = "配信を終えてから変えてください。", onConfirm = { }, onDismiss = close)
         return
     }
     when (dialog) {
         SettingDialog.STREAM_KEY -> StreamKeyPanel(model, close)
         SettingDialog.QUALITY -> QualityPanel(model, settings, close)
+        SettingDialog.DELAY -> DelayPanel(model, settings, close)
+        SettingDialog.CODEC -> CodecPanel(model, settings, close)
+        SettingDialog.KEY_FRAME -> PickPanel(
+            "キーフレームの間隔",
+            AppSettings.KEY_FRAME_INTERVALS_SEC,
+            settings.keyFrameIntervalSec,
+            { "${it}秒" + if (it == 2) "（おすすめ）" else "" },
+            { v -> model.change { it.copy(keyFrameIntervalSec = v) } },
+            close,
+        )
         SettingDialog.BITRATE -> PickPanel(
             "ビットレート",
             // 解像度に見合わない組は、縮めた画質よりも荒れるので出さない。
@@ -135,7 +157,7 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
     }
 }
 
-private enum class SettingDialog { STREAM_KEY, QUALITY, BITRATE, SPLIT, DIM, COMMENT_SCALE }
+private enum class SettingDialog { STREAM_KEY, QUALITY, CODEC, KEY_FRAME, BITRATE, DELAY, SPLIT, DIM, COMMENT_SCALE }
 
 private fun dimText(minutes: Int) = if (minutes == 0) "しない" else "操作しないまま${minutes}分"
 
@@ -159,10 +181,54 @@ private fun QualityPanel(model: AppViewModel, settings: AppSettings, onClose: ()
         it.copy(quality = QualityTarget(resolution, fps, AppSettings.defaultBitrateKbps(resolution, fps)))
     }
     BottomPanel("解像度とコマ数", onClose) {
-        Choice(AppSettings.RESOLUTIONS, settings.quality.resolution, { set(it, settings.quality.fps) }, label = ::resolutionText)
-        Choice(listOf(30, 60), settings.quality.fps, { set(settings.quality.resolution, it) }) { "${it}コマ" }
+        // この端末で始められない組は出さない。
+        val capabilities = model.capabilities
+        val now = settings.quality
+        val resolutions = AppSettings.RESOLUTIONS.filter { it == now.resolution || capabilities.canSend(it, 30) }
+        Choice(resolutions, now.resolution, { set(it, if (capabilities.canSend(it, now.fps)) now.fps else 30) }, label = ::resolutionText)
+        val rates = listOf(30, 60).filter { it == now.fps || capabilities.canSend(now.resolution, it) }
+        if (rates.size > 1) Choice(rates, now.fps, { set(now.resolution, it) }) { "${it}コマ" }
         Text(
             "熱くなったときや回線が細いときは、この画質から自動で下げて配信を続けます。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Palette.TextMuted,
+        )
+        PrimaryButton("決める", onClick = onClose, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** 始められる画質か。60コマは、カメラも出せるときだけ。 */
+private fun EngineCapabilities.canSend(resolution: Resolution, fps: Int): Boolean =
+    videoModes.any { it.resolution == resolution && it.fps == fps } && (fps <= 30 || cameras.any { it.maxFps >= fps })
+
+private fun AppViewModel.canUseHevc(settings: AppSettings): Boolean =
+    isOn(Feature.HEVC) && VideoMode(VideoCodec.HEVC, settings.quality.resolution, settings.quality.fps) in capabilities.videoModes
+
+private fun delayText(seconds: Int) = if (seconds == 0) "しない" else "${seconds}秒"
+
+@Composable
+private fun DelayPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit) {
+    BottomPanel("配信を遅らせる", onClose) {
+        Choice(AppSettings.DELAYS_SEC, settings.delaySec, { v -> model.change { it.copy(delaySec = v) } }, label = ::delayText)
+        Text(
+            "映してはいけないものが映ったとき、配信に出る前に止められます。コメントへの返事も、その分だけ遅れて届きます。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Palette.TextMuted,
+        )
+        val max = StreamDelay.maxVideoKbps(settings.delaySec * 1_000L)
+        if (max != null && max < settings.quality.videoBitrateKbps) {
+            Text("この長さでは、ビットレートは ${speedText(max)} までになります。", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
+        }
+        PrimaryButton("決める", onClick = onClose, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun CodecPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit) {
+    BottomPanel("圧縮の方式", onClose) {
+        Choice(listOf(false, true), settings.hevc, { on -> model.change { it.copy(hevc = on) } }) { if (it) "HEVC" else "H.264（おすすめ）" }
+        Text(
+            "HEVC は、細い回線でも荒れにくくなります。配信がうまく映らないときは H.264 に戻してください。",
             style = MaterialTheme.typography.bodyMedium,
             color = Palette.TextMuted,
         )

@@ -7,6 +7,7 @@ import androidx.datastore.core.DataStore
 import app.livecaster.BuildConfig
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.chat.QuotaPacer
 import app.livecaster.core.chat.SpamSuspect
 import app.livecaster.core.control.ControlInput
 import app.livecaster.core.control.NetworkInput
@@ -15,9 +16,11 @@ import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityController
 import app.livecaster.core.control.QualityState
 import app.livecaster.core.control.ThermalInput
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.MetricSample
 import app.livecaster.core.metrics.SessionHeader
+import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.profile.OutcomeRecorder
 import app.livecaster.core.profile.StartContext
@@ -25,10 +28,12 @@ import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
-import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.OverlayContent
+import app.livecaster.core.scene.Reaction
+import app.livecaster.core.scene.ReactionKind
 import app.livecaster.core.scene.Scene
+import app.livecaster.core.scene.Stroke
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.IngestStatus
@@ -37,6 +42,8 @@ import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.PublicLive
+import app.livecaster.core.youtube.StatisticsApi
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.media.BgmSettings
 import app.livecaster.media.CameraCapabilities
@@ -44,8 +51,11 @@ import app.livecaster.media.CameraControls
 import app.livecaster.media.EngineConfig
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
+import app.livecaster.media.FocusPoint
+import app.livecaster.media.MicDevice
 import app.livecaster.media.RecordingConfig
 import app.livecaster.media.RecordingState
+import app.livecaster.media.WhiteBalance
 import app.livecaster.remote.RemoteConfig
 import app.livecaster.scene.SceneRepository
 import app.livecaster.scene.activeFor
@@ -58,8 +68,10 @@ import app.livecaster.store.OpenSession
 import app.livecaster.store.OpenSessionStore
 import app.livecaster.store.Recap
 import app.livecaster.store.RecapStore
+import app.livecaster.store.SoundSettings
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.store.save
+import app.livecaster.stream.DelayedPublisher
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.stream.PublishTarget
@@ -77,10 +89,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
@@ -155,14 +170,20 @@ class LiveController(
     private var usageApplied = false
     private var previewWanted = false
     private var shownEffects = EffectSettings()
+    private val stage = MutableStateFlow(StageNow())
+    private var openingJob: Job? = null
+    private var draining: Job? = null
     private val spam = SpamWatch()
 
     /** 迷惑かもしれないコメント（F-10）。選ぶだけで、消すのは配信者。 */
     val suspects: StateFlow<List<SpamSuspect>> = spam.suspects
-    private val alerts = AlertQueue { scenes.collection.value.active.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
 
-    /** 配信に出している場面。端末・遠隔設定で使えないものは除いてある。 */
-    val shownScene: Flow<Scene> = combine(scenes.collection.map { it.active }, fixedRemote, ::allowed).distinctUntilChanged()
+    private val shown = MutableStateFlow(scenes.collection.value.active)
+
+    /** 映像に出している場面。端末・遠隔設定で使えないものは除き、オープニングなどの重ねたものを入れてある。 */
+    val shownScene: StateFlow<Scene> = shown.asStateFlow()
+    private val reaction = MutableStateFlow<Reaction?>(null)
+    private val alerts = AlertQueue { shown.value.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
 
     init {
         scope.launch {
@@ -171,13 +192,14 @@ class LiveController(
         }
         scope.launch { engine.state.collect { s -> current.update { it.copy(engine = s) } } }
         scope.launch { engine.problems.collect { p -> current.update { it.copy(problems = p.active) } } }
-        scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak, bgmFailed = s.bgmFailed) } } }
+        scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak, bgmFailed = s.bgmFailed, reducedVideo = s.reducedVideo) } } }
         scope.launch { engine.recording.collect(::onRecording) }
-        scope.launch { shownScene.collect(engine::setScene) }
         scope.launch {
-            settings.map { mapOf(FeedSource.EXTERNAL_CAMERA to it.externalCameraVolume, FeedSource.SCREEN to it.screenVolume) }.distinctUntilChanged().collect { volumes ->
-                current.update { it.copy(audio = it.audio.copy(feedVolume = volumes)) }
-                pushAudio()
+            combine(scenes.collection, stage, settings.map { it.standbyImageId }.distinctUntilChanged(), remote) { all, now, standby, config ->
+                all.shown(now, standby, config, engine.capabilities)
+            }.distinctUntilChanged().collect {
+                shown.value = it
+                engine.setScene(it)
             }
         }
         scope.launch {
@@ -193,8 +215,8 @@ class LiveController(
         }
         scope.launch {
             combine(settings, remote, device.state.map { it.inCall }.distinctUntilChanged()) { s, config, inCall ->
-                (s.muteDuringCalls && inCall) to s.bgm?.takeIf { config.isOn(Feature.BGM) }?.let {
-                    BgmSettings(it.uri.toUri(), it.volume, it.loop, it.duckWhileSpeaking)
+                (s.muteDuringCalls && inCall) to s.bgm.takeIf { config.isOn(Feature.BGM) && it.tracks.isNotEmpty() }?.let {
+                    BgmSettings(it.tracks.map { track -> track.uri.toUri() }, it.volume, it.loop, it.duckWhileSpeaking)
                 }
             }.distinctUntilChanged().collect { (mutedByCall, bgm) ->
                 current.update { it.copy(mutedByCall = mutedByCall, audio = it.audio.copy(bgm = bgm)) }
@@ -202,10 +224,23 @@ class LiveController(
             }
         }
         scope.launch {
-            combine(parts.chat?.pinned ?: flowOf(null), alerts.current, caption) { pinned, alert, words ->
-                OverlayContent(pinned, alert, caption = words)
+            combine(settings.map { it.sound }, remote) { sound, config -> if (config.isOn(Feature.NOISE_REDUCTION)) sound else sound.copy(noiseReduction = false) }
+                .distinctUntilChanged().collect(::showSound)
+        }
+        scope.launch {
+            combine(parts.chat?.pinned ?: flowOf(null), alerts.current, flowingComments(), caption, reaction) { pinned, alert, comments, words, reaction ->
+                OverlayContent(pinned, alert, comments = comments, caption = words, reaction = reaction)
             }.distinctUntilChanged().collect(engine::setOverlay)
         }
+    }
+
+    /** 映像に流すコメント（F-26）。置いていないあいだは、コメントの更新を追わない。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun flowingComments(): Flow<List<ChatEvent>> {
+        val chat = parts.chat ?: return flowOf(emptyList())
+        return shown.map { scene -> scene.layers.firstNotNullOfOrNull { (it as? Layer.Comments)?.takeIf(Layer::visible) }?.maxCount ?: 0 }
+            .distinctUntilChanged()
+            .flatMapLatest { count -> if (count == 0) flowOf(emptyList()) else chat.display.map { it.events.takeLast(count) } }
     }
 
     /** 話した言葉の字幕（F-21）。null で消す。 */
@@ -249,6 +284,9 @@ class LiveController(
             orientation = setting.orientation,
             // 準備の画面では、熱くても映りを見せる。
             quality = startController(suggestion.config).state.copy(preview = PreviewMode.FULL),
+            keyFrameIntervalSec = setting.keyFrameIntervalSec,
+            codec = setting.codecFor(remote.value, engine.capabilities),
+            animatedImages = remote.value.isOn(Feature.MOTION),
         )
         if (config == preparedFor && engine.state.value == EngineState.Ready) return true
         releaseEngine()
@@ -272,6 +310,8 @@ class LiveController(
         // ライトは、次に開いたときに点いたままにしない。
         if (current.value.camera.torch) changeCamera { it.copy(torch = false) }
     }
+
+    private fun AppSettings.delayMs(): Long = if (remote.value.isOn(Feature.STREAM_DELAY)) delaySec * 1_000L else 0
 
     private suspend fun suggest(setting: AppSettings): StartSuggestion {
         val decision = remote.value.decision
@@ -297,9 +337,11 @@ class LiveController(
                 ),
             )
         }
-        suggested.value = result
-        applyUsage(result)
-        return result
+        // 溜めておける量に合わせる。始めてから捨てるより、始めに少し下げるほうがよい。
+        val limited = result.copy(config = StreamDelay.limit(result.config, setting.delayMs()))
+        suggested.value = limited
+        applyUsage(limited)
+        return limited
     }
 
     /** よく使う場面と効果を、アプリを開いて最初の準備のときだけ初期値にする。そのあとに選んだものは上書きしない。 */
@@ -345,14 +387,32 @@ class LiveController(
 
     /**
      * 配信を終える。[completeBroadcast] が false なら、この端末だけ止めて配信枠を残す（別の端末で続けるため）。
+     * 遅らせて送っているとき、[sendRest] なら撮るのだけを終え、溜めた残りを送り切ってから終える。
      */
-    fun end(completeBroadcast: Boolean) {
+    fun end(completeBroadcast: Boolean, sendRest: Boolean = false) {
         scope.launch {
             transition.withLock {
                 val live = session ?: return@withLock
-                endLocked(live, completeBroadcast)
+                endLocked(live, completeBroadcast, sendRest)
             }
         }
+    }
+
+    /** 残りを送り切るのをやめて、すぐ終える。 */
+    fun skipRest() {
+        draining?.cancel()
+    }
+
+    /** 撮るのを終え、溜めた残りを送り切る。接続の見張りは動かしたままなので、途中で切れてもつなぎ直す。 */
+    private suspend fun sendRest(live: Session, delayed: DelayedPublisher) {
+        live.engineWatch?.cancelAndJoin()
+        engine.stop()
+        current.update { it.copy(sendingRest = true) }
+        val job = live.jobs.launch { delayed.drain() }
+        draining = job
+        job.join()
+        draining = null
+        current.update { it.copy(sendingRest = false) }
     }
 
     private suspend fun startLocked(request: StartRequest) {
@@ -400,7 +460,7 @@ class LiveController(
         val live = Session(
             target = target,
             api = parts.liveApi.takeIf { broadcast != null },
-            publisher = parts.newPublisher(),
+            publisher = parts.newPublisher(setting.delayMs()),
             quality = startController(config),
             log = parts.sessionLogs.create(
                 SessionHeader(
@@ -419,16 +479,27 @@ class LiveController(
         )
         session = live
         current.update {
-            it.copy(broadcast = broadcast, viewers = null, publish = PublishState.Connecting, quality = live.quality.state)
+            it.copy(broadcast = broadcast, viewers = null, likes = null, publicLive = null, publish = PublishState.Connecting, quality = live.quality.state)
         }
         live.jobs.launch { live.publisher.keyFrameRequests.collect { engine.requestKeyFrame() } }
         engine.applyQuality(live.quality.state)
         engine.addSink(live.publisher)
+        val opening = scenes.collection.value.openingFor(setting.orientation).takeIf { request !is StartRequest.Continue && remote.value.isOn(Feature.PLAYLIST) }
+        if (opening != null) stage.update { it.copy(sceneId = opening.sceneId) }
+        val format = FormatWatch().takeIf { checkNotNull(preparedFor).codec == VideoCodec.HEVC }
+        format?.let(engine::addSink)
         // 送り先を決めているあいだ（通信で数秒）にも、カメラや GPU は失われる。
         engine.start()
         if (engine.state.value !is EngineState.Running) return engine.state.value.toStartFailure()
+        if (format != null) {
+            withTimeoutOrNull(FORMAT_WAIT_MS) { format.await() }
+            engine.removeSink(format)
+        }
         live.publisher.start(target)
         live.jobs.launch { live.publisher.state.collect { state -> current.update { it.copy(publish = state) } } }
+        live.delayed?.let { delayed ->
+            live.jobs.launch { delayed.progress.collect { progress -> current.update { it.copy(delay = progress) } } }
+        }
 
         val (video, reached) = combine(engine.state, live.publisher.state, ::Pair).first { (video, sending) ->
             video is EngineState.Failed || sending is PublishState.Live || sending is PublishState.Failed
@@ -436,21 +507,52 @@ class LiveController(
         if (video is EngineState.Failed) return video.toStartFailure()
         if (reached is PublishState.Failed) return reached.cause.toStartFailure()
 
-        openSessions.write(
-            OpenSession(
-                sessionId = id,
-                startedAtEpochMs = live.log.header.startedAtEpochMs,
-                destination = if (broadcast == null) Destination.STREAM_KEY else Destination.ACCOUNT,
-                orientation = setting.orientation,
-                broadcastId = broadcast?.id,
-                title = live.title,
-            ),
+        val open = OpenSession(
+            sessionId = id,
+            startedAtEpochMs = live.log.header.startedAtEpochMs,
+            destination = if (broadcast == null) Destination.STREAM_KEY else Destination.ACCOUNT,
+            orientation = setting.orientation,
+            broadcastId = broadcast?.id,
+            title = live.title,
         )
+        openSessions.write(open)
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
         run(live, broadcast)
+        if (parts.chat != null) live.jobs.launch { keepInsights(live, open) }
+        if (request is StartRequest.NewBroadcast && broadcast != null) live.jobs.launch { finishSetup(broadcast.id, request) }
+        if (opening != null) runOpening(live, opening.durationMs)
         if (setting.autoRecord) startRecording()
         return null
+    }
+
+    /** 決めた長さだけオープニングを映し、本編へ移る（F-22）。場面を選び直したら、すぐ移る。 */
+    private fun runOpening(live: Session, durationMs: Long) {
+        current.update { it.copy(openingEndsAtMs = parts.clock.monotonicMs() + durationMs) }
+        openingJob = live.jobs.launch {
+            withTimeoutOrNull(durationMs) { scenes.collection.map { it.activeSceneId }.distinctUntilChanged().drop(1).first() }
+            leaveOpening()
+        }
+    }
+
+    /** オープニングを切り上げて、本編へ移る。 */
+    fun endOpening() {
+        openingJob?.cancel()
+        leaveOpening()
+    }
+
+    private fun leaveOpening() {
+        openingJob = null
+        stage.update { it.copy(sceneId = null) }
+        current.update { it.copy(openingEndsAtMs = null) }
+    }
+
+    /** 配信1回だけの操作を、元に戻す。 */
+    private fun clearStage() {
+        openingJob = null
+        reaction.value = null
+        stage.value = StageNow()
+        current.update { it.copy(cameraOff = false, openingEndsAtMs = null, drawing = emptyList(), delay = null) }
     }
 
     /** 送り先を決める。配信キーが無ければ null。 */
@@ -458,8 +560,13 @@ class LiveController(
         if (request is StartRequest.StreamKey) return keys.load()?.let { PublishTarget(streamKey = it) to null }
         val api = parts.liveApi ?: throw LiveApiException(LiveApiError.UNAUTHORIZED)
         val broadcast = when (request) {
-            is StartRequest.NewBroadcast ->
-                api.createBroadcast(NewBroadcast(request.title, request.privacy, request.madeForKids))
+            is StartRequest.NewBroadcast -> {
+                val new = NewBroadcast(request.title, request.privacy, request.madeForKids, description = request.setup.description)
+                api.createBroadcast(new).also { made ->
+                    val problems = parts.studio?.let { BroadcastSetups(it).beforeStart(made.id, request.setup) }.orEmpty()
+                    current.update { it.copy(setupProblems = problems) }
+                }
+            }
             is StartRequest.Continue -> api.broadcast(request.broadcastId).let { if (it.autoStop) keepOpen(api, it) else it }
         }
         if (broadcast.status == BroadcastStatus.COMPLETE || broadcast.status == BroadcastStatus.REVOKED) {
@@ -480,10 +587,18 @@ class LiveController(
         broadcast
     }
 
+    /** 配信中でも変えられる設定を、裏で当てる。 */
+    private suspend fun finishSetup(id: String, request: StartRequest.NewBroadcast) {
+        val problems = parts.studio?.let { BroadcastSetups(it).afterStart(id, request.setup, request.thumbnail) }.orEmpty()
+        if (problems.isNotEmpty()) current.update { it.copy(setupProblems = it.setupProblems + problems) }
+    }
+
+    fun dismissSetupProblems() = current.update { it.copy(setupProblems = emptySet()) }
+
     private fun run(live: Session, broadcast: Broadcast?) {
         live.jobs.launch { markConnection(live) }
         live.jobs.launch { keepSending(live) }
-        live.jobs.launch { watchEngine(live) }
+        live.engineWatch = live.jobs.launch { watchEngine(live) }
         live.jobs.launch { everySecond(live) }
         live.jobs.launch { device.networkChanges.collect { live.publisher.onNetworkChanged() } }
         live.jobs.launch {
@@ -493,21 +608,28 @@ class LiveController(
             scenes.collection.map { it.activeSceneId }.distinctUntilChanged().drop(1).collect { live.mark(MarkKind.SCENE_CHANGED) }
         }
         val api = live.api
-        if (api == null || broadcast == null) return
-        live.jobs.launch { keepBroadcastLive(live, api, broadcast.id) }
-        live.jobs.launch { watchViewers(api, broadcast.id) }
+        if (api != null && broadcast != null) {
+            live.jobs.launch { keepBroadcastLive(live, api, broadcast.id) }
+            parts.studio?.let { live.jobs.launch { watchStatistics(live, it, broadcast.id) } }
+        } else if (parts.publicChat == null) {
+            return
+        }
         val chat = parts.chat ?: return
+        parts.publicChat?.use(broadcast == null)
         live.jobs.launch { alerts.run() }
+        spam.clear()
+        // 公開の配信を読んでいるだけのときは、消すことも止めることもできないので、選び出さない。
+        if (broadcast != null) live.jobs.launch { chat.batches("spam").collect(spam::accept) }
+        live.jobs.launch { chat.batches("insights").collect { live.insights.accept(it.events, parts.clock.epochMs()) } }
         live.jobs.launch {
-            spam.clear()
-            chat.batches("spam").collect(spam::accept)
+            current.map { it.publicLive }.distinctUntilChangedBy { it?.videoId }.collectLatest { if (it != null) watchPublic(live, it) }
         }
         // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
         val since = live.log.header.startedAtEpochMs - CLOCK_SLACK_MS
         live.jobs.launch { chat.batches("alert").collect { batch -> alerts.offer(batch.events.filter { it.publishedAtMs >= since }) } }
         live.jobs.launch {
-            combine(current.map { it.broadcast?.liveChatId }.distinctUntilChanged(), remote.map { it.isOn(Feature.CHAT) }) { id, on ->
-                id.takeIf { on }
+            combine(current.distinctUntilChangedBy { it.chatId }, remote) { now, config ->
+                now.chatId.takeIf { config.isOn(Feature.CHAT) && (now.publicLive == null || config.isOn(Feature.PUBLIC_CHAT)) }
             }.distinctUntilChanged().collect { id -> if (id != null) chat.start(id) else chat.stop() }
         }
         live.jobs.launch {
@@ -532,14 +654,16 @@ class LiveController(
             parts.sessionLogs.delete(live.id)
         }
         foreground.leave()
-        current.update { it.copy(publish = PublishState.Idle, broadcast = null, startedAtMs = null) }
+        clearStage()
+        current.update { it.copy(publish = PublishState.Idle, broadcast = null, startedAtMs = null, setupProblems = emptySet()) }
     }
 
-    private suspend fun endLocked(live: Session, completeBroadcast: Boolean) {
+    private suspend fun endLocked(live: Session, completeBroadcast: Boolean, sendRest: Boolean) {
         current.update { it.copy(stage = Stage.ENDING) }
+        val recording = finishRecording()
+        if (sendRest && live.delayed != null) sendRest(live, live.delayed)
         live.stopJobs()
         parts.chat?.stop()
-        val recording = finishRecording()
         live.mark(MarkKind.STREAM_STOPPED)
         engine.removeSink(live.publisher)
         live.publisher.stop()
@@ -553,14 +677,16 @@ class LiveController(
         val recap = Recap(
             summary = summary,
             title = current.value.broadcast?.title ?: live.title,
-            watchUrl = current.value.broadcast?.watchUrl,
+            watchUrl = current.value.run { broadcast?.watchUrl ?: publicLive?.watchUrl },
             recordings = (live.recordings + recording?.files.orEmpty()).map(File::getPath).distinct(),
             recordingInterrupted = live.recordingInterrupted || recording?.failure != null,
             leftOpenBroadcastId = broadcastId.takeIf { leftOpen },
+            insights = live.insights.snapshot().takeUnless { it.isEmpty },
         )
         recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
         if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
         spam.clear()
+        clearStage()
         session = null
         ignoreSuggestion = false
         foreground.leave()
@@ -571,6 +697,9 @@ class LiveController(
                 startedAtMs = null,
                 broadcast = null,
                 viewers = null,
+                likes = null,
+                publicLive = null,
+                setupProblems = emptySet(),
                 sentKbps = 0,
                 micMuted = false,
                 finishedRecapId = recap.id,
@@ -610,6 +739,7 @@ class LiveController(
                 watchUrl = interrupted.broadcastId?.let { "https://www.youtube.com/watch?v=$it" },
                 recordings = files.map(File::getPath),
                 recordingInterrupted = files.isNotEmpty(),
+                insights = interrupted.insights,
             ),
         ).forEach { parts.sessionLogs.delete(it.id) }
     }
@@ -687,10 +817,10 @@ class LiveController(
             engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
             if (engine.state.value == EngineState.Ready) {
                 live.sending.withLock {
-                    // 映像の時刻が 0 に戻るので、送信も始め直す。
-                    live.publisher.stop()
+                    // 映像の時刻が 0 に戻るので、送信も始め直す。遅らせているときは、溜めた分が消えるので止めない（時刻は中で続きにする）。
+                    if (live.delayed == null) live.publisher.stop()
                     engine.start()
-                    if (engine.state.value is EngineState.Running) live.publisher.start(live.target)
+                    if (engine.state.value is EngineState.Running && live.publisher.state.value == PublishState.Idle) live.publisher.start(live.target)
                 }
                 if (live.wantsRecording && engine.state.value is EngineState.Running) startRecording()
                 // しばらく続けて動いたら、次に失敗したときはすぐ作り直す。
@@ -764,8 +894,8 @@ class LiveController(
             charging = state.charging,
             cpuPercent = live.load?.cpuPercent,
             memoryMb = live.load?.memoryMb,
-            chatReceived = if (live.api == null) 0 else parts.chat?.state?.value?.received ?: 0,
-            chatLagMs = if (live.api == null) null else parts.takeChatLagMs(),
+            chatReceived = if (current.value.chatId == null) 0 else parts.chat?.state?.value?.received ?: 0,
+            chatLagMs = if (current.value.chatId == null) null else parts.takeChatLagMs(),
             viewers = current.value.viewers,
         )
     }
@@ -798,17 +928,59 @@ class LiveController(
         }
     }
 
-    private suspend fun watchViewers(api: LiveApi, id: String) {
+    /** 見ている人の数と高評価。割り当てが減ってきたら、コメントを読む分を残すために間を広げる。 */
+    private suspend fun watchStatistics(live: Session, api: StatisticsApi, id: String) = keepReading {
+        val now = api.statistics(id)
+        current.update { it.copy(viewers = now.viewers, likes = now.likes) }
+        live.insights.statistics(parts.clock.epochMs(), now.viewers, now.likes)
+    }
+
+    private suspend fun watchPublic(live: Session, public: PublicLive) {
+        val api = parts.publicChat ?: return
+        show(live, public.concurrentViewers)
+        keepReading { show(live, api.find(public.videoId).concurrentViewers) }
+    }
+
+    private fun show(live: Session, viewers: Long?) {
+        current.update { it.copy(viewers = viewers) }
+        live.insights.statistics(parts.clock.epochMs(), viewers, likes = null)
+    }
+
+    private val pacer = QuotaPacer()
+
+    private suspend fun keepReading(read: suspend () -> Unit) {
         while (true) {
-            delay(VIEWERS_EVERY_MS)
+            delay(pacer.statisticsPeriodMs(parts.chat?.state?.value?.quotaRemaining ?: Int.MAX_VALUE))
             try {
-                val viewers = api.concurrentViewers(id)
-                current.update { it.copy(viewers = viewers) }
+                read()
             } catch (e: LiveApiException) {
                 if (e.error == LiveApiError.QUOTA_EXCEEDED) return
             }
         }
     }
+
+    /** 途中で落ちても移り変わりが残るように、ときどき書いておく。変わっていなければ書かない。 */
+    private suspend fun keepInsights(live: Session, open: OpenSession) {
+        var last: SessionInsights? = null
+        while (true) {
+            delay(INSIGHTS_EVERY_MS)
+            val now = live.insights.snapshot()
+            if (now.isEmpty || now == last) continue
+            last = now
+            openSessions.write(open.copy(insights = now))
+        }
+    }
+
+    /** 配信キーで配信しているときに、公開の配信の URL からコメントを読み始める（F-35）。探せなければ [LiveApiException]。 */
+    suspend fun readPublicChat(urlOrId: String): PublicLive? {
+        val api = parts.publicChat ?: return null
+        val found = api.find(urlOrId)
+        if (found.liveChatId == null) return null
+        current.update { if (it.stage == Stage.LIVE && it.broadcast == null) it.copy(publicLive = found) else it }
+        return found
+    }
+
+    fun stopPublicChat() = current.update { it.copy(publicLive = null, viewers = null) }
 
     // ---- 配信中の操作
 
@@ -821,8 +993,8 @@ class LiveController(
     }
 
     fun flipCamera() {
-        // ライトは背面だけなので、切り替えるときに消す。倍率と明るさは、カメラごとに範囲が違う。
-        changeCamera { it.copy(zoom = 1f, exposureEv = 0f, torch = false) }
+        // ライトは背面だけなので、切り替えるときに消す。倍率と、手で決めた明るさやピントは、カメラごとに範囲が違う。
+        changeCamera { it.automatic().copy(zoom = 1f, torch = false) }
         scope.launch {
             scenes.update { it.withScene(it.active.flippedCamera()) }
             session?.mark(MarkKind.CAMERA_SWITCHED)
@@ -846,6 +1018,45 @@ class LiveController(
     fun setExposure(ev: Float) = changeCamera { it.copy(exposureEv = ev) }
 
     fun setTorch(on: Boolean) = changeCamera { it.copy(torch = on) }
+
+    /** 押したところにピントを合わせて固定する。[x]・[y] は配信の画の中の割合。 */
+    fun focusAt(x: Float, y: Float) {
+        if (activeCamera()?.hasFocusPoint == true) changeCamera { it.copy(focus = FocusPoint(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))) }
+    }
+
+    fun setIso(iso: Int?) = changeCamera { it.copy(iso = iso) }
+
+    fun setShutter(ns: Long?) = changeCamera { it.copy(shutterNs = ns) }
+
+    fun setWhiteBalance(value: WhiteBalance?) = changeCamera { it.copy(whiteBalance = value) }
+
+    /** ピント・明るさ・色を、自動に戻す。 */
+    fun automaticCamera() = changeCamera { it.automatic() }
+
+    /** カメラを隠す・戻す（F-28）。声はそのまま入る。 */
+    fun setCameraOff(off: Boolean) {
+        stage.update { it.copy(cameraOff = off) }
+        current.update { it.copy(cameraOff = off) }
+    }
+
+    /** 映像の上に描いた線を差し替える。描き終えた線ごとに呼ぶ。 */
+    fun setDrawing(strokes: List<Stroke>) {
+        stage.update { it.copy(drawing = strokes) }
+        current.update { it.copy(drawing = strokes) }
+    }
+
+    /** 感情の効果を1回出す（F-25）。 */
+    fun react(kind: ReactionKind) {
+        if (remote.value.isOn(Feature.MOTION)) reaction.update { Reaction((it?.id ?: 0) + 1, kind) }
+    }
+
+    /** 保存せずに効かせる。つまみを動かしている途中に使う。 */
+    fun showSound(sound: SoundSettings) {
+        current.update { it.copy(audio = sound.applyTo(it.audio)) }
+        pushAudio()
+    }
+
+    val microphones: StateFlow<List<MicDevice>> = engine.microphones
 
     /** 題・公開範囲を変える（F-02）。 */
     fun updateBroadcast(title: String, privacy: Privacy) {
@@ -919,26 +1130,6 @@ class LiveController(
         engine.setAudioControls(current.value.audio)
     }
 
-    /** 端末・遠隔設定で使えないものを、映像からも外す。保存した場面は変えない。 */
-    private fun allowed(scene: Scene, config: RemoteConfig): Scene = scene.copy(
-        layers = scene.layers.filter {
-            when (it) {
-                is Layer.Widget -> config.isOn(Feature.WIDGET)
-                is Layer.Feed -> config.isOn(
-                    when (it.source) {
-                        FeedSource.EXTERNAL_CAMERA -> Feature.EXTERNAL_CAMERA
-                        FeedSource.SCREEN -> Feature.SCREEN_SHARE
-                    },
-                )
-                is Layer.Playlist -> config.isOn(Feature.PLAYLIST)
-                is Layer.Comments -> config.isOn(Feature.COMMENT_OVERLAY)
-                is Layer.Captions -> config.isOn(Feature.CAPTIONS)
-                is Layer.CameraPip -> config.isOn(Feature.DUAL_CAMERA) && engine.capabilities.frontAndBackTogether
-                else -> true
-            }
-        },
-    )
-
     private fun EngineState.toStartFailure(): StartFailure = when ((this as? EngineState.Failed)?.cause) {
         EngineFailure.PERMISSION -> StartFailure.PERMISSION
         EngineFailure.CAMERA_BUSY, EngineFailure.CAMERA -> StartFailure.CAMERA
@@ -968,6 +1159,9 @@ class LiveController(
         const val TAG = "LiveController"
         const val RESTART_DELAY_MS = 3_000L
 
+        /** 映像の形が決まるまで。始められずに H.264 へ下げるまでの長さを含む。 */
+        const val FORMAT_WAIT_MS = 5_000L
+
         /** 作り直しが効いたと見てよい長さ。 */
         const val STEADY_MS = 10_000L
         const val LINGER_MS = 5_000L
@@ -979,8 +1173,7 @@ class LiveController(
         const val GO_LIVE_POLL_MS = 5_000L
         const val BROADCAST_CHECK_MS = 5 * 60_000L
 
-        /** 1日の割り当てを使いすぎない間隔（24時間で1,440単位）。 */
-        const val VIEWERS_EVERY_MS = 60_000L
+        const val INSIGHTS_EVERY_MS = 60_000L
         const val COMPLETE_ATTEMPTS = 3
         const val API_TIMEOUT_MS = 15_000L
     }

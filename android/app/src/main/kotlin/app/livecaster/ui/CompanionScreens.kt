@@ -37,6 +37,7 @@ import app.livecaster.core.companion.CompanionClient
 import app.livecaster.core.companion.CompanionCommand
 import app.livecaster.core.companion.CompanionStatus
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.scene.ReactionKind
 import app.livecaster.input.CompanionRemoteState.Phase
 import app.livecaster.input.RemoteProblem
 import app.livecaster.ui.icons.AppIcons
@@ -241,6 +242,7 @@ private fun RemoteControls(status: CompanionStatus, enabled: Boolean, send: (Com
             modifier = Modifier.weight(1f),
         )
     }
+    SwitchRow("カメラを隠す", status.cameraOff, { send(CompanionCommand.CameraOff(it)) }, enabled = enabled, horizontalPadding = 0.dp)
     if (status.scenes.size > 1) {
         Heading("場面")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -261,6 +263,12 @@ private fun RemoteControls(status: CompanionStatus, enabled: Boolean, send: (Com
         Heading("この場面に出すもの")
         status.layers.forEach { layer ->
             SwitchRow(layer.name, layer.visible, { send(CompanionCommand.ShowLayer(layer.id, it)) }, enabled = enabled, horizontalPadding = 0.dp)
+        }
+    }
+    if (status.live) {
+        Heading("演出")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ReactionKind.entries.forEach { ChoiceChip(reactionText(it), selected = false, onClick = { if (enabled) send(CompanionCommand.React(it)) }) }
         }
     }
     if (status.commentPinned) {

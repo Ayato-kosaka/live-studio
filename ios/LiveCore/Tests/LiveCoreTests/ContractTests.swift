@@ -159,7 +159,7 @@ struct ContractTests {
             FakeHTTP.error(403, "forbidden"), FakeHTTP.error(404, "liveChatMessageNotFound"), .json(204, ""),
             FakeHTTP.error(403, "quotaExceeded"), .json(200, #"{"id":"ban"}"#),
         ])
-        let api = YouTubeLiveApi(transport: http, session: FakeAuth(), quota: rig.ledger, clock: rig.time)
+        let api = YouTubeLiveApi(transport: http, session: FakeAuth(), quota: rig.ledger, clock: rig.time, origin: YouTubeOrigin.api)
         let moderator = ChatModerator(api: api, hub: rig.hub, liveChatId: "chat")
         await #expect(throws: LiveApiError.self) { try await moderator.hide(messageId: "1") }
         #expect(rig.hub.pin(eventId: "1"), "YouTube で消せていないのに、手元だけ消さない")

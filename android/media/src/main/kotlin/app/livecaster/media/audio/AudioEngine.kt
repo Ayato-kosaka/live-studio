@@ -53,6 +53,14 @@ internal class AudioEngine(
     @Volatile
     var feeds = emptyMap<FeedSource, FeedAudio>()
 
+    /** 動画と曲の貼り付けの音。流していなければ null。 */
+    @Volatile
+    var playlist: FeedAudio? = null
+
+    /** 熱で雑音の抑制を止めてよいか。 */
+    @Volatile
+    var allowsNoiseReduction = true
+
     @Volatile
     var micTap: MicTap? = null
 
@@ -76,6 +84,7 @@ internal class AudioEngine(
     private val block = AudioMixer.Block()
     private val mixer = AudioMixer()
     private val feedMixer = FeedMixer()
+    private val noise = NoiseSwitch()
     private val pcm = ShortArray(AudioSpec.BLOCK)
     private val silence = ShortArray(AudioSpec.BLOCK * 2)
     private val clock = AudioPtsClock()
@@ -106,26 +115,32 @@ internal class AudioEngine(
     }
 
     private fun step() {
+        val now = controls
+        mic.select(now.microphone)
         val startedAtNs = readMic()
         syncSession()
-        val now = controls
         syncBgm(now.bgm)
         val slot = clock.place(startedAtNs)
         if (slot.drop) return
 
         if (micOpen && !now.micMuted) micTap?.onMic(pcm)
         for (i in pcm.indices) block.mic[i] = pcm[i] / 32_768f
+        // 使えないマイクと消音中の無音を計算しない。
+        noise.process(block.mic, on = now.noiseReduction && allowsNoiseReduction && micOpen && !now.micMuted)
         val live = encoding != null
         // 配信の前に曲を進めない。頭から聞こえるように。
         val player = bgm
         if (live && player != null) player.read(block.bgm) else block.bgm.fill(0f)
         if (live) alerts.read(block.alert) else block.alert.fill(0f)
         feedMixer.read(feeds, now.feedVolume, block.feed)
+        playlist?.read(block.playlist) ?: block.playlist.fill(0f)
         mixer.mix(
             block,
             micTarget = if (now.micMuted) 0f else now.micGain,
             bgmTarget = now.bgm?.volume ?: 0f,
             duck = now.bgm?.duckWhileSpeaking == true,
+            alertTarget = now.alertVolume,
+            playlistTarget = now.playlistVolume,
         )
         micPeak = mixer.micPeak
 
@@ -191,13 +206,13 @@ internal class AudioEngine(
 
     private fun syncBgm(settings: BgmSettings?) {
         val current = bgm
-        if (current?.track == settings?.track) {
+        if (current?.tracks == settings?.tracks) {
             if (settings != null) current?.loop = settings.loop
             return
         }
         current?.close()
         listener.onBgmAvailable(true)
-        bgm = settings?.let { s -> BgmPlayer(context, s.track, s.loop) { listener.onBgmAvailable(false) } }
+        bgm = settings?.let { s -> BgmPlayer(context, s.tracks, s.loop) { listener.onBgmAvailable(false) } }
     }
 
     private fun encode(samples: ShortArray, atNs: Long) {

@@ -8,11 +8,17 @@ import android.hardware.camera2.CameraAccessException
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
+import android.hardware.camera2.params.StreamConfigurationMap
 import android.os.Build
 import android.util.Log
+import android.util.Size
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.media.CameraCapabilities
 import app.livecaster.media.EngineCapabilities
+import app.livecaster.media.ManualExposureRange
+import app.livecaster.media.VideoMode
+import app.livecaster.media.WhiteBalance
+import app.livecaster.media.encode.EncoderCatalog
 
 /** 開くカメラ1台の性質。 */
 internal class CameraSpec(
@@ -29,16 +35,21 @@ internal class CameraSpec(
     val hasContinuousFocus: Boolean,
     val hasZoomRatio: Boolean,
     val usesBootTime: Boolean,
+    val awbModes: Map<WhiteBalance, Int> = emptyMap(),
+    /** 明るさを合わせる範囲も選べるか。 */
+    val hasExposureRegion: Boolean = false,
 )
 
 /** 端末のカメラの一覧。前と後ろを1台ずつ選ぶ。 */
 internal class CameraCatalog private constructor(
     val cameras: Map<CameraFacing, CameraSpec>,
     val together: Boolean,
+    videoModes: Set<VideoMode> = EngineCapabilities.BASIC_VIDEO_MODES,
 ) {
     val capabilities = EngineCapabilities(
         cameras = CameraFacing.entries.mapNotNull { cameras[it]?.capabilities },
         frontAndBackTogether = together,
+        videoModes = videoModes,
     )
 
     companion object {
@@ -61,7 +72,7 @@ internal class CameraCatalog private constructor(
             }.toMap()
             val pair = pickTogether(all.map { it.id to it.capabilities.facing }, concurrentIds(manager))
                 ?.mapValues { (_, id) -> all.first { it.id == id } }
-            return CameraCatalog(pair ?: single, together = pair != null)
+            return CameraCatalog(pair ?: single, together = pair != null, EncoderCatalog.read())
         }
 
         /**
@@ -110,8 +121,8 @@ internal class CameraCatalog private constructor(
             val kinds = c[CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES] ?: intArrayOf()
             // 深度だけのカメラなど、普通の絵を出せないものを除く。
             if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE !in kinds) return null
-            val sizes = c[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
-                ?.getOutputSizes(SurfaceTexture::class.java)
+            val streams = c[CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP]
+            val sizes = streams?.getOutputSizes(SurfaceTexture::class.java)
                 ?.map { PixelSize(it.width, it.height) }
                 .orEmpty()
             if (sizes.isEmpty()) return null
@@ -124,6 +135,10 @@ internal class CameraCatalog private constructor(
             val step = c[CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP]?.toFloat() ?: 0f
             val exposure = c[CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE]
             val stabilization = stabilizationMode(c)
+            val fpsRanges = c[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
+                ?.map { FpsRange(it.lower, it.upper) }
+                .orEmpty()
+            val awb = awbModes(c)
             val optical = CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON in
                 (c[CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION] ?: intArrayOf())
             return CameraSpec(
@@ -136,11 +151,14 @@ internal class CameraCatalog private constructor(
                     maxExposureEv = (exposure?.upper ?: 0) * step,
                     hasTorch = c[CameraCharacteristics.FLASH_INFO_AVAILABLE] == true,
                     hasStabilization = stabilization != null || optical,
+                    maxFps = if (streams != null && canDo60(streams, sizes, fpsRanges)) 60 else 30,
+                    hasFocusPoint = (c[CameraCharacteristics.CONTROL_MAX_REGIONS_AF] ?: 0) > 0 && CameraMetadata.CONTROL_AF_MODE_AUTO in
+                        (c[CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES] ?: intArrayOf()),
+                    manualExposure = manualExposure(c, kinds),
+                    whiteBalances = awb.keys,
                 ),
                 sizes = sizes,
-                fpsRanges = c[CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES]
-                    ?.map { FpsRange(it.lower, it.upper) }
-                    .orEmpty(),
+                fpsRanges = fpsRanges,
                 sensorOrientation = c[CameraCharacteristics.SENSOR_ORIENTATION] ?: 0,
                 sensorArea = c[CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE] ?: Rect(),
                 exposureStep = step,
@@ -151,7 +169,35 @@ internal class CameraCatalog private constructor(
                 hasZoomRatio = ratio != null,
                 usesBootTime = c[CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE] ==
                     CameraMetadata.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME,
+                awbModes = awb,
+                hasExposureRegion = (c[CameraCharacteristics.CONTROL_MAX_REGIONS_AE] ?: 0) > 0,
             )
+        }
+
+        /** 60コマは、1080p で出せるときだけ。小さい絵でしか出せない機種では、選んでも30コマになる。 */
+        private fun canDo60(streams: StreamConfigurationMap, sizes: List<PixelSize>, ranges: List<FpsRange>): Boolean {
+            if (ranges.none { it.max >= 60 }) return false
+            val size = CameraChoices.size(sizes, shortSide = 1080) ?: return false
+            // 60コマちょうどの間隔を、端数で外さない。
+            return streams.getOutputMinFrameDuration(SurfaceTexture::class.java, Size(size.width, size.height)) <= 1_000_000_000L / 59
+        }
+
+        private fun manualExposure(c: CameraCharacteristics, kinds: IntArray): ManualExposureRange? {
+            if (CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR !in kinds) return null
+            val iso = c[CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE] ?: return null
+            val shutter = c[CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE] ?: return null
+            return ManualExposureRange(iso.lower..iso.upper, shutter.lower..shutter.upper)
+        }
+
+        private fun awbModes(c: CameraCharacteristics): Map<WhiteBalance, Int> {
+            val available = c[CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES] ?: intArrayOf()
+            return mapOf(
+                WhiteBalance.INCANDESCENT to CameraMetadata.CONTROL_AWB_MODE_INCANDESCENT,
+                WhiteBalance.FLUORESCENT to CameraMetadata.CONTROL_AWB_MODE_FLUORESCENT,
+                WhiteBalance.DAYLIGHT to CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT,
+                WhiteBalance.CLOUDY to CameraMetadata.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
+                WhiteBalance.SHADE to CameraMetadata.CONTROL_AWB_MODE_SHADE,
+            ).filterValues { it in available }
         }
 
         /** 使えるなら、プレビューと配信で同じ絵になる新しい方式（Android 13〜）。 */

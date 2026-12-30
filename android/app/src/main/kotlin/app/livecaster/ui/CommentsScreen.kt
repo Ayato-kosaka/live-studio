@@ -64,7 +64,7 @@ import app.livecaster.core.remote.Feature
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.authorOrNull
 import app.livecaster.ui.icons.AppIcons
-import kotlinx.coroutines.delay
+import app.livecaster.ui.icons.StudioIcons
 import kotlinx.coroutines.launch
 
 /** 映像の上に流す、新しいコメント。触ると一覧を開く。 */
@@ -164,7 +164,8 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             CommentFilter.SUSPECT -> suspects.asReversed().map { it.event }
         }
     }
-    val filters = if (model.isOn(Feature.CHAT_MODERATION)) CommentFilter.entries else CommentFilter.entries - CommentFilter.SUSPECT
+    val canManage = status.broadcast?.liveChatId != null
+    val filters = if (canManage && model.isOn(Feature.CHAT_MODERATION)) CommentFilter.entries else CommentFilter.entries - CommentFilter.SUSPECT
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // いちばん下（新しい方）を見ているときだけ、新しいコメントに付いていく。
@@ -176,9 +177,10 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             title = "コメント",
             onBack = model::back,
             actions = {
-                IconButton(onClick = { model.open(Screen.Restrictions) }) { Icon(AppIcons.Block, contentDescription = "書き込みを止めた人") }
+                if (canManage) IconButton(onClick = { model.open(Screen.Restrictions) }) { Icon(StudioIcons.AdminPanelSettings, contentDescription = "コメントの管理") }
             },
-            bottom = { Composer(model, enabled = status.broadcast?.liveChatId != null) },
+            // URL から読んでいるだけの配信には、書き込めない。
+            bottom = if (status.publicLive == null) ({ Composer(model, enabled = canManage) }) else null,
         ) {
             Column(Modifier.fillMaxSize()) {
                 Choice(filters, filter, { filter = it }, Modifier.padding(horizontal = 20.dp)) {
@@ -205,7 +207,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
                     }
                     LazyColumn(state = list, reverseLayout = true, contentPadding = PaddingValues(vertical = 8.dp), modifier = Modifier.fillMaxSize()) {
                         items(events.asReversed(), key = { it.dedupeKey }) { event ->
-                            CommentRow(event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], onClick = { picked = event })
+                            CommentRow(model, status, event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], onClick = { picked = event })
                         }
                     }
                     if (!atNewest) {
@@ -222,7 +224,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             }
         }
         picked?.let { event ->
-            CommentPanel(model, event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], fromSame = display.events, onClose = { picked = null })
+            CommentPanel(model, status.broadcast?.liveChatId, event, isPinned = pinned?.dedupeKey == event.dedupeKey, reason = reasons[event.id], fromSame = display.events, onClose = { picked = null })
         }
     }
 }
@@ -248,7 +250,7 @@ private fun PinnedBar(event: ChatEvent, onUnpin: () -> Unit) {
 }
 
 @Composable
-private fun CommentRow(event: ChatEvent, isPinned: Boolean, reason: SpamReason?, onClick: () -> Unit) {
+private fun CommentRow(model: AppViewModel, status: LiveStatus, event: ChatEvent, isPinned: Boolean, reason: SpamReason?, onClick: () -> Unit) {
     val support = event as? ChatEvent.Support
     val author = event.authorOrNull
     Row(
@@ -286,7 +288,14 @@ private fun CommentRow(event: ChatEvent, isPinned: Boolean, reason: SpamReason?,
                 }
             }
             reason?.let { Text(it.text(), style = MaterialTheme.typography.labelMedium, color = Palette.Warning) }
-            event.headline()?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = base) }
+            if (event is ChatEvent.Gift) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    GiftImage(model, status, event)
+                    Text(event.headline().orEmpty(), style = MaterialTheme.typography.titleMedium, color = base)
+                }
+            } else {
+                event.headline()?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = base) }
+            }
             event.body().takeIf { it.isNotBlank() }?.let {
                 Text(it, style = MaterialTheme.typography.bodyLarge, color = if (author == null) Palette.TextMuted else base)
             }
@@ -309,7 +318,7 @@ fun ChatAuthor.role(): String? = when {
 
 /** 顔の絵の代わり。1人ごとに画像を取りに行かない（配信中の通信と熱を増やさないため）。 */
 @Composable
-private fun Initial(author: ChatAuthor) {
+internal fun Initial(author: ChatAuthor) {
     val hue = Math.floorMod(author.channelId.hashCode() * 47, 360).toFloat()
     Box(
         Modifier.size(34.dp).background(Color.hsl(hue, 0.35f, 0.36f), CircleShape).clearAndSetSemantics { },
@@ -353,9 +362,10 @@ private const val MAX_COMMENT = 200
 
 /** 1件のコメントと、その人への操作。 */
 @Composable
-private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolean, reason: SpamReason?, fromSame: List<ChatEvent>, onClose: () -> Unit) {
+private fun CommentPanel(model: AppViewModel, chatId: String?, event: ChatEvent, isPinned: Boolean, reason: SpamReason?, fromSame: List<ChatEvent>, onClose: () -> Unit) {
     val author = event.authorOrNull ?: return
     var confirming by remember { mutableStateOf(false) }
+    var timing by remember { mutableStateOf(false) }
     BottomPanel(author.displayName, onClose) {
         Text(event.body().ifBlank { event.headline().orEmpty() }, style = MaterialTheme.typography.bodyLarge)
         PrimaryButton(
@@ -368,17 +378,21 @@ private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolea
             modifier = Modifier.fillMaxWidth(),
         )
         // 自分とモデレーターは止められない（YouTube の決まり）。
-        if (!author.isOwner && !author.isModerator && model.isOn(Feature.CHAT_MODERATION)) {
+        if (chatId != null && !author.isOwner && !author.isModerator && model.isOn(Feature.CHAT_MODERATION)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton("非表示", icon = AppIcons.VisibilityOff, modifier = Modifier.weight(1f), onClick = {
                     model.deleteComment(event)
                     onClose()
                 })
-                SecondaryButton("5分止める", icon = AppIcons.HourglassEmpty, modifier = Modifier.weight(1f), onClick = {
-                    model.restrict(author, durationSec = 300)
-                    onClose()
-                })
+                SecondaryButton("一時停止", icon = AppIcons.HourglassEmpty, modifier = Modifier.weight(1f), onClick = { timing = !timing })
             }
+            if (timing) {
+                RestrictChoices { seconds ->
+                    model.restrict(author, seconds)
+                    onClose()
+                }
+            }
+            if (model.studio.isAvailable) AppointButton(model, chatId, author, onClose)
             SecondaryButton(
                 "この人を追放する",
                 icon = AppIcons.Block,
@@ -404,7 +418,7 @@ private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolea
     if (confirming) {
         ConfirmDialog(
             title = "${author.displayName} を追放しますか",
-            body = "このチャンネルのチャットに書き込めなくなります。「書き込みを止めた人」から解除できます。",
+            body = "このチャンネルのチャットに書き込めなくなります。「コメントの管理」から解除できます。",
             confirm = "追放する",
             onConfirm = {
                 model.restrict(author, durationSec = null)
@@ -412,39 +426,5 @@ private fun CommentPanel(model: AppViewModel, event: ChatEvent, isPinned: Boolea
             },
             onDismiss = { confirming = false },
         )
-    }
-}
-
-/** 書き込みを止めた人の一覧。 */
-@Composable
-fun RestrictionsScreen(model: AppViewModel) {
-    val moderation = model.moderation ?: return
-    val restrictions by moderation.restrictions.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) {
-        while (true) {
-            moderation.dropExpired()
-            delay(5_000)
-        }
-    }
-    Page("書き込みを止めた人", model::back) {
-        if (restrictions.isEmpty()) {
-            EmptyState(AppIcons.Block, "止めている人はいません", body = "この配信で止めた人が、ここに出ます。")
-        }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(restrictions, key = { it.banId }) { restriction ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                    Initial(restriction.author)
-                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                        Text(restriction.author.displayName, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            restriction.untilEpochMs?.let { "${timeText(it)} まで" } ?: "解除するまで",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Palette.TextMuted,
-                        )
-                    }
-                    SecondaryButton("解除", onClick = { model.release(restriction) })
-                }
-            }
-        }
     }
 }

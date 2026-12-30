@@ -7,6 +7,7 @@ import LiveCoreTesting
 //   swift run -c release chat-load viewers-10k.json burst-1000.json
 //
 // `--socket` を付けると、URLSession を通さずに読む（窓口そのものの負荷を見るため）。
+// `--day` は、24時間ぶんを時計だけ速めて流し、1時間ごとのメモリを出す。
 // 負荷を出す側は、測る側のメモリと CPU に混ざらないように、同じプログラムを別のプロセスで動かす（`--serve`）。
 
 private func read(_ name: String) throws -> ChatLoad {
@@ -42,11 +43,23 @@ private func measure(_ name: String, usesURLSession: Bool) async throws -> ChatL
     }
 }
 
+private func day() -> Bool {
+    print("| 時間 | 届いた累計 | 使っているメモリ（MB） | RSS（MB） |\n|---:|---:|---:|---:|")
+    let result = ChatDayRun().run { print("| \($0.hour) | \($0.received) | \(($0.usedMb * 100).rounded() / 100) | \(($0.rssMb * 100).rounded() / 100) |") }
+    let growth = (result.growthMbPerHour * 10_000).rounded() / 10_000
+    print("送った \(result.sent)・届いた \(result.received)・投げ銭と加入 \(result.support)・一覧の最大 \(result.largestDisplay)・移り変わりの区切り \(result.insights.chat.count)")
+    print("13時間目からの傾き: 毎時 \(growth) MB")
+    return (0...50).contains(result.sent - result.received) && growth < 0.02 && result.largestDisplay <= 4_000
+}
+
 let arguments = CommandLine.arguments.dropFirst()
 do {
     if arguments.first == "--serve", let name = arguments.last {
         try serve(name)
         exit(0)
+    }
+    if arguments.first == "--day" {
+        exit(day() ? 0 : 1)
     }
     let names = arguments.filter { !$0.hasPrefix("--") }
     if names.isEmpty { throw ContractError("testdata/load/ のファイル名を渡す（例 viewers-10k.json）") }

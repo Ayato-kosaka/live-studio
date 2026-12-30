@@ -3,7 +3,9 @@ package app.livecaster.media
 import android.net.Uri
 import android.view.Surface
 import app.livecaster.core.control.QualityState
+import app.livecaster.core.control.Resolution
 import app.livecaster.core.encoded.EncodedFrameSink
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FeedSource
@@ -21,6 +23,10 @@ data class EngineConfig(
     val quality: QualityState,
     val keyFrameIntervalSec: Int = 2,
     val audioBitrateKbps: Int = 128,
+    /** 途中では変えない。始められなければ、H.264・30コマ・1080p に下げて始める（[EngineStats.reducedVideo]）。 */
+    val codec: VideoCodec = VideoCodec.H264,
+    /** 動く画像を動かしてよいか。false なら最初の1枚だけを出す（F-25）。文字の動きは場面の側で決める。 */
+    val animatedImages: Boolean = true,
 ) {
     init {
         require(keyFrameIntervalSec in 1..4) { "YouTube はキーフレーム4秒以内を求める" }
@@ -98,33 +104,78 @@ data class CameraCapabilities(
     val maxExposureEv: Float,
     val hasTorch: Boolean,
     val hasStabilization: Boolean,
+    val maxFps: Int = 30,
+    /** 画面の1点に合わせて、ピントを固定できる。 */
+    val hasFocusPoint: Boolean = false,
+    /** null なら ISO とシャッターを選べない。 */
+    val manualExposure: ManualExposureRange? = null,
+    /** 選べるホワイトバランス。自動しか無ければ空。 */
+    val whiteBalances: Set<WhiteBalance> = emptySet(),
 )
+
+data class ManualExposureRange(val iso: IntRange, val shutterNs: LongRange)
+
+/** 符号化の1つの組み合わせ。 */
+data class VideoMode(val codec: VideoCodec, val resolution: Resolution, val fps: Int)
 
 /** 端末でできること。画面は、できない操作を出さない。 */
 data class EngineCapabilities(
     val cameras: List<CameraCapabilities>,
     /** `CameraManager.getConcurrentCameraIds` に前後の組があるか。false なら前後の切替に案内する（F-04）。 */
     val frontAndBackTogether: Boolean,
-)
+    val videoModes: Set<VideoMode> = BASIC_VIDEO_MODES,
+) {
+    companion object {
+        /** どの端末でも試す組み合わせ。 */
+        val BASIC_VIDEO_MODES: Set<VideoMode> = Resolution.entries.filter { it <= Resolution.P1080 }
+            .map { VideoMode(VideoCodec.H264, it, 30) }.toSet()
+    }
+}
 
-/** カメラの操作（F-04）。範囲の外は [CameraCapabilities] に収める。どのカメラを映すかは場面の [app.livecaster.core.scene.Layer.Camera] が決める。 */
+/** ホワイトバランス。色温度の数ではなく、周りの光で選ぶ（機種ごとの色の調整が、そのまま効くため）。 */
+enum class WhiteBalance { INCANDESCENT, FLUORESCENT, DAYLIGHT, CLOUDY, SHADE }
+
+/** 配信の画の中の1点。左上が (0, 0)、右下が (1, 1)。 */
+data class FocusPoint(val x: Float, val y: Float) {
+    init {
+        require(x in 0f..1f && y in 0f..1f)
+    }
+}
+
+/** カメラの操作（F-04・F-28）。範囲の外は [CameraCapabilities] に収める。どのカメラを映すかは場面の [app.livecaster.core.scene.Layer.Camera] が決める。 */
 data class CameraControls(
     val zoom: Float = 1f,
     val exposureEv: Float = 0f,
     val stabilization: Boolean = true,
     val torch: Boolean = false,
-)
+    /** ここに合わせて固定する。null なら自動で合わせ続ける。変えるたびに合わせ直す。 */
+    val focus: FocusPoint? = null,
+    /** 片方だけ決めたら、もう片方は、決めたときに自動で選ばれていた値に固定する。両方 null なら自動。 */
+    val iso: Int? = null,
+    val shutterNs: Long? = null,
+    /** null なら自動。 */
+    val whiteBalance: WhiteBalance? = null,
+) {
+    /** 手で決めたものがあるか。 */
+    val isManual: Boolean get() = focus != null || exposureEv != 0f || iso != null || shutterNs != null || whiteBalance != null
 
-/** BGM（F-08）。端末内の曲だけ。 */
+    /** ピント・明るさ・ISO・シャッター・色を自動に戻す。 */
+    fun automatic(): CameraControls =
+        copy(focus = null, exposureEv = 0f, iso = null, shutterNs = null, whiteBalance = null)
+}
+
+/** BGM（F-08・F-29）。端末内の曲だけ。[tracks] の順に流す。読めない曲は飛ばす。 */
 data class BgmSettings(
-    val track: Uri,
+    val tracks: List<Uri>,
     val volume: Float = 0.3f,
+    /** 最後まで流したら、最初の曲に戻る。 */
     val loop: Boolean = true,
     /** 声が入っているあいだ下げる。 */
     val duckWhileSpeaking: Boolean = true,
 ) {
     init {
         require(volume in 0f..1f)
+        require(tracks.isNotEmpty())
     }
 }
 
@@ -146,11 +197,24 @@ data class AudioControls(
     val bgm: BgmSettings? = null,
     /** 外からの音の音量。書いていないものは 1（元のまま）。 */
     val feedVolume: Map<FeedSource, Float> = emptyMap(),
+    /** 通知の音。貼り付けごとの音量に掛ける。 */
+    val alertVolume: Float = 1f,
+    /** 動画と曲の貼り付け（F-22）。貼り付けごとの音量に掛ける。 */
+    val playlistVolume: Float = 1f,
+    /** 使うマイク（[MicDevice.key]）。null か、つながっていなければ端末のマイク。 */
+    val microphone: String? = null,
+    val noiseReduction: Boolean = false,
 ) {
     init {
         require(micGain in 0f..4f)
         require(feedVolume.values.all { it in 0f..2f })
+        require(alertVolume in 0f..2f && playlistVolume in 0f..2f)
     }
+}
+
+/** 選べるマイク1つ。[key] は、抜いて差し直しても同じ。 */
+data class MicDevice(val key: String, val kind: Kind, val name: String) {
+    enum class Kind { BUILT_IN, WIRED, USB, BLUETOOTH }
 }
 
 /** 1秒ごとの数。累計は [LiveEngine.start] から。 */
@@ -162,7 +226,9 @@ data class EngineStats(
     val composeMsP95: Float? = null,
     /** 0〜1。画面の音量計に使う。 */
     val micPeak: Float = 0f,
-    /** BGM の曲を読めない（消された・許可が切れた・対応していない形）。配信は続くので、画面で選び直しを促す。 */
+    /** 頼まれた画質で始められず、H.264・30コマ・1080p までに下げて配信している（F-27）。 */
+    val reducedVideo: Boolean = false,
+    /** BGM の曲を1つも読めない（消された・許可が切れた・対応していない形）。配信は続くので、画面で選び直しを促す。 */
     val bgmFailed: Boolean = false,
 )
 
@@ -195,6 +261,9 @@ interface LiveEngine : AutoCloseable {
     val stats: StateFlow<EngineStats>
     val recording: StateFlow<RecordingState>
     val capabilities: EngineCapabilities
+
+    /** いまつながっているマイク。抜き差しで変わる。1つしか無ければ選ばせない。 */
+    val microphones: StateFlow<List<MicDevice>>
 
     /** カメラとマイクを開き、[EngineState.Ready] まで進める。許可は呼ぶ前に取っておく。失敗は [EngineState.Failed] に出す（投げない）。 */
     suspend fun prepare(config: EngineConfig)

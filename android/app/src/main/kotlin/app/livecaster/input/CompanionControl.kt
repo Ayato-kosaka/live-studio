@@ -3,6 +3,7 @@ package app.livecaster.input
 import app.livecaster.core.companion.CompanionCommand
 import app.livecaster.core.companion.CompanionStatus
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
@@ -55,12 +56,12 @@ class CompanionControl(
             }
             CompanionCommand.UnpinComment -> unpin()
             is CompanionCommand.BgmVolume -> if (command.volume.isFinite()) {
-                scope.launch { changeSettings { it.copy(bgm = it.bgm?.copy(volume = command.volume.coerceIn(0f, 1f))) } }
+                scope.launch { changeSettings { it.copy(bgm = it.bgm.copy(volume = command.volume.coerceIn(0f, 1f))) } }
             }
             is CompanionCommand.Record -> if (status.stage == Stage.LIVE && (status.recording is RecordingState.On) != command.on) controller.toggleRecording()
             CompanionCommand.EndLive -> if (status.stage == Stage.LIVE) controller.end(completeBroadcast = true)
-            // カメラを止めることと感情の効果は、配信する側の画面にもまだ無い。
-            is CompanionCommand.CameraOff, is CompanionCommand.React -> Unit
+            is CompanionCommand.CameraOff -> controller.setCameraOff(command.off)
+            is CompanionCommand.React -> if (status.stage == Stage.LIVE && controller.remote.value.isOn(Feature.MOTION)) controller.react(command.kind)
         }
     }
 }
@@ -80,6 +81,7 @@ fun companionStatus(
     elapsedMs = status.startedAtMs?.let { (nowMs - it).coerceAtLeast(0) } ?: 0,
     reconnecting = status.stage == Stage.LIVE && status.publish !is PublishState.Live,
     micMuted = status.micMuted,
+    cameraOff = status.cameraOff,
     frontCamera = scenes.active.camera?.facing == CameraFacing.FRONT,
     zoom = status.camera.zoom,
     minZoom = camera?.minZoom ?: 1f,
@@ -87,7 +89,7 @@ fun companionStatus(
     exposureEv = status.camera.exposureEv,
     torch = status.camera.torch,
     recording = status.recording is RecordingState.On,
-    bgmVolume = settings.bgm?.volume ?: 0f,
+    bgmVolume = settings.bgm.volume.takeIf { settings.bgm.tracks.isNotEmpty() } ?: 0f,
     commentPinned = commentPinned,
     activeSceneId = scenes.activeSceneId,
     scenes = scenes.scenes.filter { it.orientation == scenes.active.orientation }.map { CompanionStatus.Item(it.id, it.name) },

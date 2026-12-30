@@ -5,7 +5,9 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import app.livecaster.core.encoded.AudioFormat
 import app.livecaster.core.encoded.EncodedFrame
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.encoded.VideoFormat
+import app.livecaster.media.encode.mime
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -34,10 +36,19 @@ internal class Mp4PartWriter(file: File, video: VideoFormat, audio: AudioFormat)
     init {
         try {
             videoTrack = muxer.addTrack(
-                MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, video.width, video.height).apply {
+                MediaFormat.createVideoFormat(video.codec.mime, video.width, video.height).apply {
                     setInteger(MediaFormat.KEY_FRAME_RATE, video.fps)
-                    setByteBuffer("csd-0", ByteBuffer.wrap(START_CODE + video.sps))
-                    setByteBuffer("csd-1", ByteBuffer.wrap(START_CODE + video.pps))
+                    when (video.codec) {
+                        VideoCodec.H264 -> {
+                            setByteBuffer("csd-0", ByteBuffer.wrap(START_CODE + video.sps))
+                            setByteBuffer("csd-1", ByteBuffer.wrap(START_CODE + video.pps))
+                        }
+                        // HEVC は3つを1つにまとめて渡す決まり。
+                        VideoCodec.HEVC -> {
+                            val sets = listOf(checkNotNull(video.vps), video.sps, video.pps)
+                            setByteBuffer("csd-0", ByteBuffer.wrap(sets.fold(ByteArray(0)) { all, nal -> all + START_CODE + nal }))
+                        }
+                    }
                     setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
                     setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
                     setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)

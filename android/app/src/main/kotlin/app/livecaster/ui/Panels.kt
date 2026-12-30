@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -24,7 +23,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -38,7 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.control.QualityLimit
 import app.livecaster.core.remote.Feature
-import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.youtube.AuthState
@@ -47,7 +44,6 @@ import app.livecaster.device.DeviceState
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.media.RecordingState
-import app.livecaster.scene.camera
 import app.livecaster.scene.pip
 import app.livecaster.scene.withPip
 import app.livecaster.scene.withScene
@@ -55,8 +51,7 @@ import app.livecaster.store.AppSettings
 import app.livecaster.store.Destination
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.icons.AppIcons
-import java.util.Locale
-import kotlin.math.abs
+import app.livecaster.ui.icons.StudioIcons
 import kotlinx.coroutines.launch
 
 private const val MAX_TITLE = 100
@@ -163,10 +158,11 @@ private fun AccountSection(model: AppViewModel, settings: AppSettings, onClose: 
         Text(
             account.channel?.title ?: if (account.loading) "読み込んでいます" else "YouTube",
             style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         )
+        SecondaryButton("切替", onClick = { model.switchAccount { consent.launch(IntentSenderRequest.Builder(it).build()) } })
         IconButton(onClick = model::refreshAccount) { Icon(AppIcons.Restore, contentDescription = "読み直す") }
     }
     account.problem?.let { NoticeBar(it) }
@@ -206,6 +202,12 @@ private fun AccountSection(model: AppViewModel, settings: AppSettings, onClose: 
     Choice(Privacy.entries, settings.privacy, { choice -> model.change { it.copy(privacy = choice) } }, label = ::privacyText)
     Text("子ども向けの内容ですか", style = MaterialTheme.typography.bodyMedium)
     Choice(listOf(false, true), settings.madeForKids, { choice -> model.change { it.copy(madeForKids = choice) } }) { if (it) "子ども向け" else "子ども向けではない" }
+    if (model.studio.isAvailable) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("くわしい設定", icon = AppIcons.Tune, modifier = Modifier.weight(1f), onClick = { model.open(Screen.BroadcastSetup) })
+            SecondaryButton("予約", icon = StudioIcons.CalendarMonth, modifier = Modifier.weight(1f), onClick = { model.open(Screen.Planned) })
+        }
+    }
     PrimaryButton("決める", enabled = title.isNotBlank() && settings.madeForKids != null, onClick = onClose, modifier = Modifier.fillMaxWidth())
 }
 
@@ -245,13 +247,20 @@ fun ScenePanel(model: AppViewModel, onClose: () -> Unit) {
     }
 }
 
-/** カメラの細かい操作・録画・BGM。 */
+/** たまに使う操作の入口と、入切だけで済むもの。[onDraw] が null なら、描く入口を出さない。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, onClose: () -> Unit) {
-    val scenes by model.scenes.collectAsStateWithLifecycle()
-    val camera = remember(scenes) { model.controller.activeCamera() }
+fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, onClose: () -> Unit, open: (PanelKind) -> Unit, onDraw: (() -> Unit)?) {
+    val live = status.stage == Stage.LIVE
     BottomPanel("ほか", onClose) {
-        if (status.stage == Stage.LIVE && model.isOn(Feature.RECORDING)) {
+        FlowRow(maxItemsInEachRow = 4, modifier = Modifier.fillMaxWidth()) {
+            val modifier = Modifier.weight(1f)
+            ToolButton(AppIcons.Videocam, "カメラ", onClick = { open(PanelKind.CAMERA) }, active = status.camera.isManual || status.cameraOff, modifier = modifier)
+            ToolButton(AppIcons.VolumeUp, "音", onClick = { open(PanelKind.SOUND) }, modifier = modifier)
+            if (live && model.isOn(Feature.MOTION)) ToolButton(AppIcons.Celebration, "演出", onClick = { open(PanelKind.REACTIONS) }, modifier = modifier)
+            if (onDraw != null) ToolButton(AppIcons.Draw, "描く", onClick = onDraw, active = status.drawing.isNotEmpty(), modifier = modifier)
+        }
+        if (live && model.isOn(Feature.RECORDING)) {
             val recording = status.recording as? RecordingState.On
             SwitchRow(
                 "録画",
@@ -261,38 +270,25 @@ fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, on
                 horizontalPadding = 0.dp,
             )
         }
-        if (camera?.hasTorch == true) {
-            SwitchRow("ライト", checked = status.camera.torch, onChange = model.controller::setTorch, horizontalPadding = 0.dp)
-        } else if (scenes.active.camera?.facing == CameraFacing.FRONT) {
-            SwitchRow("ライト", checked = false, onChange = { }, enabled = false, description = "背面のカメラで使えます", horizontalPadding = 0.dp)
-        }
-        if (camera != null && camera.minExposureEv < camera.maxExposureEv) {
-            LabeledSlider(
-                "カメラの明るさ",
-                status.camera.exposureEv,
-                { model.controller.setExposure(if (kotlin.math.abs(it) < 0.1f) 0f else it) },
-                range = camera.minExposureEv..camera.maxExposureEv,
-                valueText = if (abs(status.camera.exposureEv) < 0.05f) "0" else "%+.1f".format(Locale.ROOT, status.camera.exposureEv),
-            )
-        }
-        if (camera?.hasStabilization == true) {
-            SwitchRow(
-                "手ぶれ補正",
-                checked = settings.stabilization,
-                onChange = { on -> model.change { it.copy(stabilization = on) } },
-                description = "画角が少し狭くなります",
-                horizontalPadding = 0.dp,
-            )
-        }
-        if (model.isOn(Feature.BGM)) BgmSection(model, settings)
+        SwitchRow(
+            "カメラを隠す",
+            checked = status.cameraOff,
+            onChange = model.controller::setCameraOff,
+            description = "代わりの絵を出します。声はそのまま入ります",
+            horizontalPadding = 0.dp,
+        )
         CaptionsRow(model)
         ConnectButtons(model, onClose)
-        if (status.stage == Stage.LIVE && status.broadcast != null) {
+        if (live && status.broadcast != null && model.isOn(Feature.ADS)) AdsSection(model, status.broadcast.id)
+        if (live && status.broadcast == null && model.canReadPublicChat) {
+            SecondaryButton(if (status.publicLive == null) "配信の URL からコメントを読む" else "読んでいる配信", icon = AppIcons.Chat, modifier = Modifier.fillMaxWidth(), onClick = { open(PanelKind.PUBLIC_CHAT) })
+        }
+        if (live && status.chatId != null) {
             SwitchRow(
-                "映像にコメントを重ねる",
+                "この画面にコメントを重ねる",
                 checked = settings.showComments,
                 onChange = { on -> model.change { it.copy(showComments = on) } },
-                description = "この画面だけです。配信には出ません",
+                description = "配信には出ません",
                 horizontalPadding = 0.dp,
             )
             SecondaryButton("コメントの一覧", icon = AppIcons.Chat, modifier = Modifier.fillMaxWidth(), onClick = {
@@ -301,27 +297,6 @@ fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, on
             })
         }
     }
-}
-
-/** BGM（F-08）。 */
-@Composable
-fun BgmSection(model: AppViewModel, settings: AppSettings) {
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(model::chooseBgm) }
-    val bgm = settings.bgm
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Icon(AppIcons.MusicNote, contentDescription = null, tint = Palette.TextMuted, modifier = Modifier.size(22.dp))
-        Column(Modifier.weight(1f)) {
-            Text("BGM", style = MaterialTheme.typography.bodyLarge)
-            Text(bgm?.title ?: "流していません", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        SecondaryButton(if (bgm == null) "曲を選ぶ" else "替える", onClick = { picker.launch(arrayOf("audio/*")) })
-    }
-    if (bgm == null) return
-    var volume by remember(bgm.uri) { mutableFloatStateOf(bgm.volume) }
-    LabeledSlider("BGM の音量", volume, { volume = it }, onFinished = { model.change { s -> s.copy(bgm = s.bgm?.copy(volume = volume)) } })
-    SwitchRow("くり返す", bgm.loop, { on -> model.change { s -> s.copy(bgm = s.bgm?.copy(loop = on)) } }, horizontalPadding = 0.dp)
-    SwitchRow("話しているあいだは小さくする", bgm.duckWhileSpeaking, { on -> model.change { s -> s.copy(bgm = s.bgm?.copy(duckWhileSpeaking = on)) } }, horizontalPadding = 0.dp)
-    SecondaryButton("BGM を止める", onClick = { model.change { it.copy(bgm = null) } }, modifier = Modifier.fillMaxWidth())
 }
 
 /** 配信の状態の数字。 */
@@ -342,6 +317,7 @@ fun StatusPanel(status: LiveStatus, device: DeviceState, onClose: () -> Unit) {
             )
         }
         Fact("送っている量", speedText(status.sentKbps), note = (status.publish as? PublishState.Live)?.reconnects?.takeIf { it > 0 }?.let { "この配信でつなぎ直した回数 $it" })
+        status.delay?.let { Fact("配信に出るまで", secondsText(it.remainingMs)) }
         device.batteryC?.let { Fact("本体の温度", temperatureText(it)) }
         device.batteryPercent?.let { Fact("電池", "$it%", note = if (device.charging == true) "充電しています" else null) }
         (status.recording as? RecordingState.On)?.let {

@@ -29,7 +29,7 @@ public struct YouTubeChatSource: ChatSource {
         transport: any HTTPTransport,
         credential: ApiCredential,
         clock: any LiveClock,
-        origin: String = YouTubeOrigin.api,
+        origin: String,
         language: String = "ja"
     ) {
         self.kind = kind

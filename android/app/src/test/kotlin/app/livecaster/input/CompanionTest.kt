@@ -18,6 +18,7 @@ import app.livecaster.live.StartRequest
 import app.livecaster.scene.camera
 import app.livecaster.scene.withScene
 import app.livecaster.store.BgmChoice
+import app.livecaster.store.BgmTrack
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,7 +118,7 @@ class CompanionTest {
         connect()
         visible.value = false
         until("切れない") { desk.state.value.remotes.isEmpty() }
-        assertEquals(CompanionRemoteState.Phase.RECONNECTING, remote.state.value.phase)
+        until("つなぎ直しに入らない") { remote.state.value.phase == CompanionRemoteState.Phase.RECONNECTING }
         visible.value = true
         until("戻らない") { remote.state.value.phase == CompanionRemoteState.Phase.CONNECTED }
         desk.disconnectAll()
@@ -169,7 +170,7 @@ class CompanionTest {
     @Test
     fun 全部の頼みを受けられ_使えないものは捨てる() = runBlocking<Unit> {
         live()
-        app.change { it.copy(bgm = BgmChoice(uri = "content://a", title = "曲", volume = 0.5f)) }
+        app.change { it.copy(bgm = BgmChoice(listOf(BgmTrack("content://a", "曲")), volume = 0.5f)) }
         val scenes = app.graph.scenes
         scenes.update { all -> all.withScene(all.active.addLayer(Layer.Clock(id = "clock", frame = Frame(0.1f, 0.1f, 0.3f, 0.1f)))) }
         scenes.update { all -> all.copy(scenes = all.scenes + all.active.copy(id = "wait", name = "待機")) }
@@ -190,7 +191,11 @@ class CompanionTest {
         remote.send(CompanionCommand.Zoom(0f))
         remote.send(CompanionCommand.UnpinComment)
         remote.send(CompanionCommand.CameraOff(true))
-        remote.send(CompanionCommand.React(ReactionKind.entries.first()))
+        until("カメラが隠れない") { seen.cameraOff && controller.status.value.cameraOff }
+        remote.send(CompanionCommand.CameraOff(false))
+        until("カメラが戻らない") { !seen.cameraOff }
+        remote.send(CompanionCommand.React(ReactionKind.CLAP))
+        until("演出が出ない") { app.parts.engine.overlay.reaction?.kind == ReactionKind.CLAP }
         remote.send(CompanionCommand.SwitchScene("wait"))
         until("場面が変わらない") { scenes.collection.value.activeSceneId == "wait" }
         assertEquals(before.scenes, scenes.collection.value.scenes)

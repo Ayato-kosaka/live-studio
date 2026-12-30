@@ -1,6 +1,7 @@
 package app.livecaster.core.scene
 
 import app.livecaster.core.LiveCasterJson
+import app.livecaster.core.qr.QrCode
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -23,7 +24,7 @@ object SceneCodec {
     const val MAX_COMMENTS = 10
 
     /** 読み取れる粗さの QR に収まる長さ（UTF-8 のバイト数）。 */
-    const val MAX_QR_BYTES = 500
+    const val MAX_QR_BYTES = QrCode.MAX_BYTES
     const val MAX_STROKES = 200
 
     /** 絵1枚の点の合計。場面の保存がふくらみすぎないように。 */

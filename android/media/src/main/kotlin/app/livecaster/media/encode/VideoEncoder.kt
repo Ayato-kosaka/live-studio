@@ -9,6 +9,7 @@ import android.os.Handler
 import android.util.Log
 import android.view.Surface
 import app.livecaster.core.encoded.EncodedFrame
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.encoded.VideoFormat
 import java.io.IOException
 
@@ -18,10 +19,17 @@ internal data class VideoSpec(
     val fps: Int,
     val bitrateKbps: Int,
     val keyFrameIntervalSec: Int,
+    val codec: VideoCodec = VideoCodec.H264,
 )
 
+internal val VideoCodec.mime: String
+    get() = when (this) {
+        VideoCodec.H264 -> MediaFormat.MIMETYPE_VIDEO_AVC
+        VideoCodec.HEVC -> MediaFormat.MIMETYPE_VIDEO_HEVC
+    }
+
 /**
- * H.264 のハードウェア符号化1本。画は [surface] に GPU で描いて渡し、CPU を通さない。
+ * H.264 か HEVC のハードウェア符号化1本。画は [surface] に GPU で描いて渡し、CPU を通さない。
  * 出来たものは [handler] のスレッドで [Listener] に渡す。
  */
 internal class VideoEncoder(
@@ -61,12 +69,12 @@ internal class VideoEncoder(
         surface = opened.second
     }
 
-    /** 望む設定から順に試す。CBR や High を受け付けない機種でも、配信できる形で開く。 */
+    /** 望む設定から順に試す。CBR や望んだ形（プロファイル）を受け付けない機種でも、配信できる形で開く。 */
     private fun open(): Pair<MediaCodec, Surface> {
         var failure: Exception? = null
         for (attempt in Attempt.entries) {
             val codec = try {
-                MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                MediaCodec.createEncoderByType(spec.codec.mime)
             } catch (e: Exception) {
                 // ほかのアプリが使い切っている・メディアのサービスが立ち上がり直している。
                 Log.w(TAG, "符号化器を作れない", e)
@@ -87,13 +95,13 @@ internal class VideoEncoder(
                 codec.release()
             }
         }
-        throw IOException("H.264 の符号化器を開けない", failure)
+        throw IOException("${spec.codec} の符号化器を開けない", failure)
     }
 
-    private enum class Attempt { HIGH_CBR, CBR, PLAIN }
+    private enum class Attempt { PROFILE_CBR, CBR, PLAIN }
 
     private fun format(attempt: Attempt) =
-        MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, spec.width, spec.height).apply {
+        MediaFormat.createVideoFormat(spec.codec.mime, spec.width, spec.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, spec.bitrateKbps * 1_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, spec.fps)
@@ -105,15 +113,23 @@ internal class VideoEncoder(
             setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
             setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
             setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
-            if (attempt == Attempt.HIGH_CBR) {
-                setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.AVCProfileHigh)
-                setInteger(MediaFormat.KEY_LEVEL, levelFor(spec))
+            if (attempt == Attempt.PROFILE_CBR) {
+                when (spec.codec) {
+                    VideoCodec.H264 -> {
+                        setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.AVCProfileHigh)
+                        setInteger(MediaFormat.KEY_LEVEL, levelFor(spec))
+                    }
+                    // 10ビットで出す機種があるので、8ビットだけを名指しする。段は符号化器に決めさせる。
+                    VideoCodec.HEVC -> setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.HEVCProfileMain)
+                }
             }
         }
 
     private fun levelFor(spec: VideoSpec): Int {
         val pixelsPerSec = spec.width.toLong() * spec.height * spec.fps
         return when {
+            pixelsPerSec > 2560L * 1440 * 30 -> CodecProfileLevel.AVCLevel51
+            pixelsPerSec > 1920L * 1088 * 60 || spec.width * spec.height > 1920 * 1088 -> CodecProfileLevel.AVCLevel5
             pixelsPerSec > 1920L * 1088 * 30 -> CodecProfileLevel.AVCLevel42
             pixelsPerSec > 1280L * 720 * 60 -> CodecProfileLevel.AVCLevel4
             else -> CodecProfileLevel.AVCLevel32
@@ -165,18 +181,18 @@ internal class VideoEncoder(
         override fun onInputBufferAvailable(codec: MediaCodec, index: Int) = Unit
 
         override fun onOutputFormatChanged(codec: MediaCodec, format: MediaFormat) {
-            val sets = AnnexB.parameterSets(format.bytes("csd-0"), format.bytes("csd-1"))
+            val sets = AnnexB.parameterSets(spec.codec, format.bytes("csd-0"), format.bytes("csd-1"), format.bytes("csd-2"))
             if (sets == null) {
                 Log.e(TAG, "SPS・PPS が無い")
                 listener.onError(this@VideoEncoder)
                 return
             }
             // 色の情報などだけを変えて2度知らせる機種がある。形が同じなら、受け手を始め直させない。
-            announced?.let { if (it.sps.contentEquals(sets.sps) && it.pps.contentEquals(sets.pps)) return }
+            if (announced?.sameAs(sets) == true) return
             announced = sets
             listener.onFormat(
                 this@VideoEncoder,
-                VideoFormat(spec.width, spec.height, spec.fps, bitrateKbps, sets.sps, sets.pps),
+                VideoFormat(spec.width, spec.height, spec.fps, bitrateKbps, sets.sps, sets.pps, spec.codec, sets.vps),
             )
         }
 
@@ -189,7 +205,7 @@ internal class VideoEncoder(
                     null
                 } else {
                     buffer.position(info.offset).limit(info.offset + info.size)
-                    AnnexB.normalize(ByteArray(info.size).also(buffer::get))
+                    AnnexB.normalize(spec.codec, ByteArray(info.size).also(buffer::get))
                 }
                 codec.releaseOutputBuffer(index, false)
                 data?.let {

@@ -1,14 +1,19 @@
 package app.livecaster.live
 
 import app.livecaster.core.control.QualityState
+import app.livecaster.core.scene.Stroke
 import app.livecaster.core.youtube.Broadcast
+import app.livecaster.core.youtube.BroadcastSetup
 import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.PublicLive
 import app.livecaster.media.AudioControls
 import app.livecaster.media.CameraControls
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
 import app.livecaster.media.RecordingState
+import app.livecaster.stream.DelayProgress
 import app.livecaster.stream.PublishState
+import java.io.File
 
 /** 配信の進み具合。 */
 enum class Stage {
@@ -52,7 +57,13 @@ sealed interface StartRequest {
     data object StreamKey : StartRequest
 
     /** 新しい配信枠を作って配信する。 */
-    data class NewBroadcast(val title: String, val privacy: Privacy, val madeForKids: Boolean) : StartRequest
+    data class NewBroadcast(
+        val title: String,
+        val privacy: Privacy,
+        val madeForKids: Boolean,
+        val setup: BroadcastSetup = BroadcastSetup(),
+        val thumbnail: File? = null,
+    ) : StartRequest
 
     /** 進行中の配信枠に、この端末から続ける（F-03）。 */
     data class Continue(val broadcastId: String) : StartRequest
@@ -69,6 +80,11 @@ data class LiveStatus(
     val startedAtMs: Long? = null,
     val broadcast: Broadcast? = null,
     val viewers: Long? = null,
+    val likes: Long? = null,
+    /** 配信キーで配信しているときに、URL から読んでいる公開の配信（F-35）。 */
+    val publicLive: PublicLive? = null,
+    /** 枠に付けられなかった設定。配信は続いている。 */
+    val setupProblems: Set<SetupPart> = emptySet(),
     val sentKbps: Int = 0,
     val camera: CameraControls = CameraControls(),
     val audio: AudioControls = AudioControls(),
@@ -79,6 +95,18 @@ data class LiveStatus(
 
     /** 選んだ曲を読めない（消された・許可が切れたなど）。 */
     val bgmFailed: Boolean = false,
+    /** 選んだ画質で始められず、H.264・30コマ・1080p までに下げている（F-27）。 */
+    val reducedVideo: Boolean = false,
+    /** カメラを隠し、代わりの絵を出している（F-28）。 */
+    val cameraOff: Boolean = false,
+    /** オープニングから本編へ移る時刻。流していなければ null（F-22）。 */
+    val openingEndsAtMs: Long? = null,
+    /** 遅らせて送っているときの進み。遅らせていなければ null（F-30）。 */
+    val delay: DelayProgress? = null,
+    /** 撮るのは終えて、溜めた残りを送っている。 */
+    val sendingRest: Boolean = false,
+    /** 映像の上に描いた線（F-23）。 */
+    val drawing: List<Stroke> = emptyList(),
     val recording: RecordingState = RecordingState.Off,
     val startFailure: StartFailure? = null,
     /** 終えた直後の配信。まとめを開いたら [LiveController.recapShown] で消す。 */
@@ -86,5 +114,8 @@ data class LiveStatus(
     /** 題の変更・終了などで、YouTube に届かなかった操作がある。 */
     val apiProblem: Boolean = false,
 ) {
+    /** いま読めるコメント欄。 */
+    val chatId: String? get() = broadcast?.liveChatId ?: publicLive?.liveChatId
+
     val isOnAir: Boolean get() = stage == Stage.STARTING || stage == Stage.LIVE || stage == Stage.ENDING
 }

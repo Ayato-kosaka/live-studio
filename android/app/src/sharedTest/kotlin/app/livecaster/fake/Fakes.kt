@@ -30,19 +30,30 @@ import app.livecaster.core.remote.RemoteDecision
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.SceneCollection
 import app.livecaster.core.scene.SceneStore
+import app.livecaster.core.youtube.AdSchedule
+import app.livecaster.core.youtube.AdStatus
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.IngestStatus
 import app.livecaster.core.youtube.IngestStream
+import app.livecaster.core.youtube.Latency
 import app.livecaster.core.youtube.LiveApi
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
+import app.livecaster.core.youtube.LiveStatistics
+import app.livecaster.core.youtube.Moderator
 import app.livecaster.core.youtube.MyChannel
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
+import app.livecaster.core.youtube.PublicLive
 import app.livecaster.core.youtube.Secret
+import app.livecaster.core.youtube.StudioApi
+import app.livecaster.core.youtube.ThumbnailImage
+import app.livecaster.core.youtube.VideoCategory
 import app.livecaster.live.LiveParts
+import app.livecaster.live.PublicChat
 import app.livecaster.live.SessionLogs
+import app.livecaster.live.StreamDelay
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.stream.PublishStats
@@ -51,7 +62,9 @@ import app.livecaster.stream.ReconnectPolicy
 import app.livecaster.stream.StreamPublisher
 import java.io.IOException
 import java.io.OutputStream
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -215,11 +228,17 @@ class FakeChatHub : ChatHub {
 
     override fun batches(subscriber: String): Flow<ChatBatch> = all
 
+    /** いま読んでいるチャット。 */
+    var reading: String? = null
+        private set
+
     override fun start(liveChatId: String) {
+        reading = liveChatId
         state.value = state.value.copy(connection = ChatConnection.LIVE)
     }
 
     override fun stop() {
+        reading = null
         state.value = state.value.copy(connection = ChatConnection.STOPPED)
     }
 
@@ -262,6 +281,7 @@ class FakeLiveApi : LiveApi {
     val banned = mutableListOf<Pair<String, Long?>>()
     val unbanned = mutableListOf<String>()
     val deleted = mutableListOf<String>()
+    val created = mutableListOf<NewBroadcast>()
 
     /** 枠を作る直前に起きること。 */
     var beforeCreate: () -> Unit = {}
@@ -294,6 +314,7 @@ class FakeLiveApi : LiveApi {
     override suspend fun createBroadcast(request: NewBroadcast): Broadcast {
         beforeCreate()
         failIfAsked()
+        created += request
         return put(
             Broadcast(
                 id = "broadcast-${broadcasts.size + 1}",
@@ -301,6 +322,7 @@ class FakeLiveApi : LiveApi {
                 privacy = request.privacy,
                 status = BroadcastStatus.READY,
                 liveChatId = "chat-${broadcasts.size + 1}",
+                scheduledStartMs = request.scheduledStartMs,
             ),
         )
     }
@@ -356,17 +378,101 @@ class FakeLiveApi : LiveApi {
     fun put(broadcast: Broadcast) = broadcast.also { broadcasts[it.id] = it }
 }
 
+/** 枠の設定・広告・管理者・数。[refused] に入れた操作は、いつも断る。 */
+class FakeStudioApi(private val live: FakeLiveApi) : StudioApi {
+    val calls = mutableListOf<String>()
+    val refused = mutableMapOf<String, LiveApiError>()
+
+    /** null なら、広告を使えないチャンネル。 */
+    var ads: AdStatus? = null
+    val moderators = mutableListOf<Moderator>()
+    var likes: Long? = null
+
+    private fun call(name: String, detail: String = "") {
+        calls += if (detail.isEmpty()) name else "$name $detail"
+        refused[name]?.let { throw LiveApiException(it) }
+    }
+
+    override suspend fun categories(region: String, language: String): List<VideoCategory> {
+        call("categories")
+        return listOf(VideoCategory("19", "旅行とイベント"), VideoCategory("20", "ゲーム"), VideoCategory("22", "ブログ"))
+    }
+
+    override suspend fun applyDetails(broadcastId: String, description: String, categoryId: String?) = call("details", "$categoryId")
+
+    override suspend fun applyPlayback(broadcastId: String, latency: Latency, dvr: Boolean) = call("playback", "$latency $dvr")
+
+    override suspend fun setThumbnail(broadcastId: String, image: ThumbnailImage) = call("thumbnail", "${image.bytes.size}")
+
+    override suspend fun deleteBroadcast(broadcastId: String) {
+        call("delete", broadcastId)
+        live.broadcasts.remove(broadcastId)
+    }
+
+    override suspend fun ads(broadcastId: String): AdStatus? {
+        call("ads")
+        return ads
+    }
+
+    override suspend fun insertAd(broadcastId: String) = call("insertAd")
+
+    override suspend fun setAdSchedule(broadcastId: String, schedule: AdSchedule): AdStatus {
+        call("schedule", "$schedule")
+        return AdStatus(on = true, schedule = schedule).also { ads = it }
+    }
+
+    override suspend fun moderators(liveChatId: String): List<Moderator> {
+        call("moderators")
+        return moderators.toList()
+    }
+
+    override suspend fun addModerator(liveChatId: String, channelId: String): Moderator {
+        call("appoint", channelId)
+        return Moderator("moderator-$channelId", channelId, "視聴者").also { moderators += it }
+    }
+
+    override suspend fun removeModerator(moderatorId: String) {
+        call("dismiss", moderatorId)
+        moderators.removeAll { it.id == moderatorId }
+    }
+
+    override suspend fun statistics(broadcastId: String): LiveStatistics {
+        call("statistics")
+        return LiveStatistics(live.viewers, likes)
+    }
+
+    override suspend fun pastBroadcasts(): List<Broadcast> {
+        call("past")
+        return live.broadcasts.values.filter { it.status == BroadcastStatus.COMPLETE }
+    }
+}
+
+/** ログインなしのコメント。[lives] にある配信だけが見つかる。 */
+class FakePublicChat : PublicChat {
+    val lives = mutableMapOf<String, PublicLive>()
+    var isUsed = false
+        private set
+
+    override suspend fun find(urlOrId: String): PublicLive = lives[urlOrId] ?: throw LiveApiException(LiveApiError.NOT_FOUND)
+
+    override fun use(on: Boolean) {
+        isUsed = on
+    }
+}
+
 class FakeLiveParts(
     override val clock: Clock,
     scope: CoroutineScope,
     override val liveApi: FakeLiveApi? = null,
     override val engine: FakeEngine = FakeEngine(clock, scope),
+    override val publicChat: FakePublicChat? = null,
 ) : LiveParts {
+    override val studio: FakeStudioApi? = liveApi?.let(::FakeStudioApi)
     val personalizer = FakePersonalizer()
     override val profileStore = FakeProfileStore()
     override val sceneStore = FakeSceneStore()
     override val sessionLogs = FakeSessionLogs()
-    override val chat: FakeChatHub? = liveApi?.let { FakeChatHub() }
+    override val chat: FakeChatHub? = if (liveApi != null || publicChat != null) FakeChatHub() else null
 
     /** 最後に作った送信。 */
     var publisher: FakePublisher? = null
@@ -378,11 +484,21 @@ class FakeLiveParts(
 
     override fun personalizer(decision: RemoteDecision) = personalizer
 
-    override fun newPublisher() = FakePublisher(clock).also {
-        it.nextFailure = nextPublishFailure
-        it.neverConnect = neverConnect
-        nextPublishFailure = null
-        publisher = it
+    /** 最後に渡した送信。遅らせるときは、[publisher] を包んだほう。 */
+    var latest: StreamPublisher? = null
+        private set
+
+    /** 遅らせるほうの部品が使うスレッド。 */
+    var delayDispatcher: CoroutineDispatcher = Dispatchers.Main
+
+    override fun newPublisher(delayMs: Long): StreamPublisher {
+        val made = FakePublisher(clock).also {
+            it.nextFailure = nextPublishFailure
+            it.neverConnect = neverConnect
+            nextPublishFailure = null
+            publisher = it
+        }
+        return StreamDelay.wrap(made, clock, delayMs, delayDispatcher).also { latest = it }
     }
 
     override fun newQualityController(config: QualityConfig) = DefaultQualityController(config)

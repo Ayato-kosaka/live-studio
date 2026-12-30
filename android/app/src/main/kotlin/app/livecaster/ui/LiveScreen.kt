@@ -69,6 +69,7 @@ import app.livecaster.media.RecordingFailure
 import app.livecaster.media.RecordingState
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.icons.AppIcons
+import app.livecaster.ui.icons.StudioIcons
 import kotlinx.coroutines.delay
 
 /** 1秒ごとに進む、いまの時刻（単調時計）。 */
@@ -91,13 +92,15 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
     val device by model.device.collectAsStateWithLifecycle()
     var panel by rememberSaveable { mutableStateOf<PanelKind?>(null) }
     var dimmed by rememberSaveable { mutableStateOf(false) }
+    var drawing by rememberSaveable { mutableStateOf(false) }
+    val tools = rememberDrawTools()
     var lastTouch by remember { mutableLongStateOf(0L) }
     val live = status.stage == Stage.LIVE
 
     // 戻るを押しても、配信中のまま画面だけ閉じる・終わる、を起こさない。
-    BackHandler { panel = if (live) PanelKind.END else panel }
-    LaunchedEffect(settings.dimAfterMinutes, lastTouch, dimmed, live, panel) {
-        if (settings.dimAfterMinutes == 0 || dimmed || !live || panel != null) return@LaunchedEffect
+    BackHandler { if (drawing) drawing = false else panel = if (live) PanelKind.END else panel }
+    LaunchedEffect(settings.dimAfterMinutes, lastTouch, dimmed, live, panel, drawing) {
+        if (settings.dimAfterMinutes == 0 || dimmed || !live || panel != null || drawing) return@LaunchedEffect
         delay(settings.dimAfterMinutes * 60_000L)
         dimmed = true
     }
@@ -121,8 +124,20 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
             engine = model.graph.parts.engine,
             orientation = settings.orientation,
             showPreview = status.quality?.preview != PreviewMode.OFF,
-            onZoom = model.controller::zoomBy,
-            overlay = { sideways ->
+            touch = StageTouch(model.controller::zoomBy, model.controller::focusAt).takeUnless { drawing },
+            focus = status.camera.focus.takeUnless { drawing || status.cameraOff },
+            // 描いているあいだは、端まで描けるように全体を見せる。
+            fill = settings.fillPreview && !drawing,
+            over = {
+                if (drawing) {
+                    DrawSurface(status.drawing, tools, onDone = { stroke ->
+                        val strokes = model.controller.status.value.drawing
+                        if (strokes.canAdd(stroke)) model.controller.setDrawing(strokes + stroke) else model.say("これ以上は描けません。いくつか消してください")
+                    }, Modifier.fillMaxSize())
+                }
+            },
+            overlay = overlay@{ sideways ->
+                if (drawing) return@overlay
                 if (status.quality?.preview == PreviewMode.OFF) {
                     Text(
                         "映りの表示を休んでいます。\n配信は続いています。",
@@ -145,23 +160,48 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
                         modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                     ) {
                         Box(Modifier.weight(1f)) {
-                            if (settings.showComments && status.broadcast != null && model.chat != null && model.isOn(Feature.CHAT)) {
+                            if (status.broadcast == null && status.publicLive == null && model.canReadPublicChat) {
+                                Pill(Modifier.heightIn(min = 44.dp), onClick = { panel = PanelKind.PUBLIC_CHAT }) {
+                                    Icon(AppIcons.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Text("コメントを読む", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            if (settings.showComments && status.chatId != null && model.chat != null && model.isOn(Feature.CHAT)) {
                                 CommentOverlay(model, settings.commentScale, Modifier.heightIn(max = if (sideways) 170.dp else 250.dp), onOpen = { model.open(Screen.Comments) })
                             }
                         }
                         val scenes by model.scenes.collectAsStateWithLifecycle()
                         val camera = remember(scenes) { model.controller.activeCamera() }
-                        if (camera != null) ZoomSteps(camera, status.camera.zoom, model.controller::setZoom, Modifier.padding(start = 10.dp))
+                        if (camera != null && !status.cameraOff) ZoomSteps(camera, status.camera.zoom, model.controller::setZoom, Modifier.padding(start = 10.dp))
                     }
                 }
             },
-            controls = { sideways -> LiveControls(model, status, sideways, onDim = { dimmed = true }, open = { panel = it }) },
+            controls = { sideways ->
+                if (drawing && live) {
+                    DrawToolbar(
+                        tools,
+                        status.drawing,
+                        model.controller::setDrawing,
+                        onDone = { drawing = false },
+                        if (sideways) Modifier.width(316.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(14.dp) else Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                } else {
+                    LiveControls(model, status, sideways, onDim = { dimmed = true }, open = { panel = it })
+                }
+            },
         )
-        if (!live) Progress(status, onCancel = model.controller::cancelStart)
+        if (!live) Progress(status, onCancel = model.controller::cancelStart, onSkipRest = model.controller::skipRest)
         when (panel) {
             PanelKind.SCENES -> ScenePanel(model, onClose = { panel = null })
             PanelKind.EFFECTS -> EffectsPanel(model, settings, onClose = { panel = null })
-            PanelKind.MORE -> MorePanel(model, settings, status, onClose = { panel = null })
+            PanelKind.MORE -> MorePanel(model, settings, status, onClose = { panel = null }, open = { panel = it }, onDraw = {
+                panel = null
+                drawing = true
+            })
+            PanelKind.CAMERA -> CameraPanel(model, settings, status, onClose = { panel = null })
+            PanelKind.SOUND -> SoundPanel(model, settings, onClose = { panel = null })
+            PanelKind.REACTIONS -> ReactionPanel(model.controller::react, onClose = { panel = null })
+            PanelKind.PUBLIC_CHAT -> PublicChatPanel(model, status, onClose = { panel = null })
             PanelKind.STATUS -> StatusPanel(status, device, onClose = { panel = null })
             PanelKind.BROADCAST -> BroadcastPanel(model, status, onClose = { panel = null })
             PanelKind.END -> EndPanel(model, status, onClose = { panel = null })
@@ -194,6 +234,12 @@ private fun LiveHeader(model: AppViewModel, status: LiveStatus, device: DeviceSt
             status.viewers?.let {
                 Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "見ている人 ${countText(it)}人" }) {
                     Icon(AppIcons.Group, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text(countText(it), style = MaterialTheme.typography.labelLarge.tabular)
+                }
+            }
+            status.likes?.let {
+                Pill(Modifier.semantics(mergeDescendants = true) { contentDescription = "高評価 ${countText(it)}" }) {
+                    Icon(StudioIcons.ThumbUp, contentDescription = null, modifier = Modifier.size(14.dp))
                     Text(countText(it), style = MaterialTheme.typography.labelLarge.tabular)
                 }
             }
@@ -279,7 +325,15 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         if (EngineFailure.FEED in status.problems && external.listening && !external.connected) {
             add { NoticeBar("外部カメラの映像が届いていません。", icon = AppIcons.VideocamOff, action = "見る", onAction = { model.open(Screen.ExternalCamera) }) }
         }
-        if (EngineFailure.CAMERA_BUSY in status.problems || EngineFailure.CAMERA in status.problems) {
+        status.delay?.firstSendAtMs?.let { at ->
+            add { NoticeBar("あと${secondsText(at - now)}で配信に出ます", tone = NoticeTone.INFO, icon = AppIcons.History) }
+        }
+        status.openingEndsAtMs?.let { end ->
+            add { NoticeBar("オープニングを流しています　${clockText(end - now)}", tone = NoticeTone.INFO, action = "本編へ", onAction = model.controller::endOpening) }
+        }
+        if (status.cameraOff) {
+            add { NoticeBar("カメラを隠しています。", tone = NoticeTone.INFO, icon = AppIcons.VideocamOff, action = "戻す", onAction = { model.controller.setCameraOff(false) }) }
+        } else if (EngineFailure.CAMERA_BUSY in status.problems || EngineFailure.CAMERA in status.problems) {
             add { NoticeBar("ほかのアプリがカメラを使っています。閉じると映像が戻ります。", icon = AppIcons.VideocamOff) }
         }
         if (status.mutedByCall && !status.micMuted) {
@@ -304,16 +358,22 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
                 add { NoticeBar("回線が細いので、画質を下げています。", icon = AppIcons.SignalCellularAlt) }
             }
         }
+        if (status.reducedVideo) {
+            add { NoticeBar("選んだ画質で始められず、1080p・30コマ・H.264 までに下げています。", tone = NoticeTone.INFO, icon = AppIcons.Info) }
+        }
         when (chat?.connection) {
             ChatConnection.QUOTA_EXHAUSTED -> add { NoticeBar("今日はコメントをこれ以上読めません。配信は続いています。", icon = AppIcons.Chat) }
             ChatConnection.AUTH_REQUIRED -> add { NoticeBar("コメントを読めません。配信のあとにログインし直してください。", icon = AppIcons.Chat) }
             else -> Unit
         }
         if (status.bgmFailed) {
-            add { NoticeBar("BGM の曲を開けません。「ほか」から選び直してください。", icon = AppIcons.MusicNote) }
+            add { NoticeBar("BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon = AppIcons.MusicNote) }
         }
         if (status.apiProblem) {
             add { NoticeBar("YouTube に反映できませんでした。", action = "閉じる", onAction = model.controller::dismissApiProblem) }
+        }
+        status.setupProblems.text()?.let {
+            add { NoticeBar("$it。", action = "閉じる", onAction = model.controller::dismissSetupProblems) }
         }
         if (device.batteryPercent != null && device.batteryPercent <= 10 && device.charging != true) {
             add { NoticeBar("電池が残り${device.batteryPercent}%です。充電してください。", icon = AppIcons.BatteryStd) }
@@ -393,7 +453,7 @@ private fun zoomText(zoom: Float): String {
 
 /** 始まるまで・終わるまでの間。 */
 @Composable
-private fun Progress(status: LiveStatus, onCancel: () -> Unit) {
+private fun Progress(status: LiveStatus, onCancel: () -> Unit, onSkipRest: () -> Unit) {
     val starting = status.stage == Stage.STARTING
     val waiting = status.publish is PublishState.Reconnecting
     Box(Modifier.fillMaxSize().background(Palette.Scrim), contentAlignment = Alignment.Center) {
@@ -405,6 +465,7 @@ private fun Progress(status: LiveStatus, onCancel: () -> Unit) {
             CircularProgressIndicator(color = Palette.Accent)
             Text(
                 when {
+                    status.sendingRest -> "残りを送っています\nあと${secondsText(status.delay?.remainingMs ?: 0)}"
                     !starting -> "配信を終えています"
                     waiting -> "YouTube につながりません。\nつながるまで試しています"
                     else -> "配信を始めています"
@@ -412,7 +473,9 @@ private fun Progress(status: LiveStatus, onCancel: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
             )
-            if (starting) SecondaryButton("やめる", onClick = onCancel, modifier = Modifier.background(Palette.Surface, RoundedCornerShape(16.dp)))
+            val button = Modifier.background(Palette.Surface, RoundedCornerShape(16.dp))
+            if (starting) SecondaryButton("やめる", onClick = onCancel, modifier = button)
+            if (status.sendingRest) SecondaryButton("すぐ終える", onClick = onSkipRest, modifier = button)
         }
     }
 }
@@ -425,21 +488,35 @@ private fun EndPanel(model: AppViewModel, status: LiveStatus, onClose: () -> Uni
         status.startedAtMs?.let {
             Text("ここまで ${durationText(now - it)}", style = MaterialTheme.typography.bodyLarge, color = Palette.TextMuted)
         }
+        val rest = status.delay?.remainingMs?.takeIf { it > 0 }
+        if (rest != null) {
+            Text("まだ配信に出ていない分が、${secondsText(rest)}あります。", style = MaterialTheme.typography.bodyLarge)
+        }
         PrimaryButton(
-            "配信を終える",
+            if (rest == null) "配信を終える" else "残りを送ってから終える",
             color = Palette.Live,
             onClick = {
                 onClose()
-                model.controller.end(completeBroadcast = true)
+                model.controller.end(completeBroadcast = true, sendRest = rest != null)
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        if (rest != null) {
+            SecondaryButton(
+                "残りを捨ててすぐ終える",
+                onClick = {
+                    onClose()
+                    model.controller.end(completeBroadcast = true)
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         if (status.broadcast != null) {
             SecondaryButton(
                 "この端末だけ止める",
                 onClick = {
                     onClose()
-                    model.controller.end(completeBroadcast = false)
+                    model.controller.end(completeBroadcast = false, sendRest = rest != null)
                 },
                 modifier = Modifier.fillMaxWidth(),
             )

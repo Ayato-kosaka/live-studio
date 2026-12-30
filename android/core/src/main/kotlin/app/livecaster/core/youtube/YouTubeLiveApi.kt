@@ -15,7 +15,7 @@ class YouTubeLiveApi(
     session: AuthSession,
     quota: QuotaLedger,
     private val clock: Clock,
-    origin: String = YOUTUBE_API_ORIGIN,
+    origin: String,
     /**
      * このアプリの入口に付ける名前。YouTube Studio で利用者にも見える。これで見分けて使い回すので、
      * **両 OS で同じ文字にし、一度公開したら変えない**（変えると新しい鍵ができ、別の端末から続けられなくなる）。

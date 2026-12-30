@@ -1,5 +1,6 @@
 package app.livecaster.auth
 
+import android.accounts.Account
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -48,6 +49,9 @@ interface SignInSession : AuthSession {
     /** ログインを始める。前に同意していれば、画面を出さずに終わる。 */
     suspend fun beginSignIn(): SignInStep
 
+    /** 使うアカウントを選び直す。選び終えるまでは、いまのログインのまま。 */
+    suspend fun beginSwitch(): SignInStep
+
     /** 同意の画面から戻ったときに呼ぶ。やめた・断ったら false。 */
     fun finishSignIn(resultCode: Int, data: Intent?): Boolean
 }
@@ -72,9 +76,15 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
     @Volatile
     private var rejected: Secret? = null
 
-    override suspend fun beginSignIn(): SignInStep = mutex.withLock {
+    override suspend fun beginSignIn(): SignInStep = begin(request())
+
+    override suspend fun beginSwitch(): SignInStep = begin(
+        AuthorizationRequest.builder().setRequestedScopes(SCOPES).setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT).build(),
+    )
+
+    private suspend fun begin(request: AuthorizationRequest): SignInStep = mutex.withLock {
         try {
-            val result = client.authorize(REQUEST).await()
+            val result = client.authorize(request).await()
             val consent = result.pendingIntent
             if (result.hasResolution() && consent != null) {
                 SignInStep.NeedsConsent(consent.intentSender)
@@ -103,7 +113,7 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
                 client.clearToken(ClearTokenRequest.builder().setToken(old.value).build()).await()
                 rejected = null
             }
-            val result = client.authorize(REQUEST).await()
+            val result = client.authorize(request()).await()
             if (result.hasResolution() || !accept(result)) {
                 current.value = AuthState.EXPIRED
                 throw LiveApiException(LiveApiError.UNAUTHORIZED)
@@ -146,7 +156,7 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
 
     /** 取り消しに使う認可。画面を出さずに取れなければあきらめる。 */
     private suspend fun silentToken(): Secret? = try {
-        client.authorize(REQUEST).await().takeUnless { it.hasResolution() }?.accessToken?.let(::Secret)
+        client.authorize(request()).await().takeUnless { it.hasResolution() }?.accessToken?.let(::Secret)
     } catch (_: ApiException) {
         null
     }
@@ -155,11 +165,26 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
         val value = result.accessToken ?: return false
         // 同意の画面で YouTube の許可だけ外せるので、戻ってきた範囲を見る。
         if (SCOPE !in result.grantedScopes) return false
-        token = Secret(value)
         marker.parentFile?.mkdirs()
-        marker.writeText("")
+        // 画面を出さずに取り直すとき、切り替えたあとのアカウントを使うため。分からなければ端末の選び方に任せる。
+        marker.writeText(accountOf(result).orEmpty())
+        token = Secret(value)
         current.value = AuthState.SIGNED_IN
         return true
+    }
+
+    @Suppress("DEPRECATION") // ほかに、選ばれたアカウントを受け取る口が無い。
+    private fun accountOf(result: AuthorizationResult): String? = result.toGoogleSignInAccount()?.email
+
+    private fun request(): AuthorizationRequest {
+        val builder = AuthorizationRequest.builder().setRequestedScopes(SCOPES)
+        val name = try {
+            marker.readText()
+        } catch (_: IOException) {
+            ""
+        }
+        if (name.isNotBlank()) builder.setAccount(Account(name, "com.google"))
+        return builder.build()
     }
 
     /** Google の側の許可も取り消す。通信に失敗しても、端末からは消えている。 */
@@ -186,7 +211,7 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
     private companion object {
         /** 配信枠の操作・コメントの読み書き・追放の全部に要る。 */
         const val SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
-        val REQUEST: AuthorizationRequest = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE))).build()
+        val SCOPES = listOf(Scope(SCOPE))
     }
 }
 
