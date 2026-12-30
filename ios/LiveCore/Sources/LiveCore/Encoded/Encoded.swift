@@ -83,8 +83,10 @@ public struct EncodedFrame: Equatable, Sendable, CustomStringConvertible {
     public let ptsUs: Int64
     /// ここから復号を始められるか。音は常に true。
     public let isKeyFrame: Bool
+    /// 復号する時刻。このアプリが作るものは `ptsUs` と同じ。外から届く映像では、B フレームのために早くなることがある。
+    public let dtsUs: Int64
 
-    public init(kind: Kind, data: Data, ptsUs: Int64, isKeyFrame: Bool) throws {
+    public init(kind: Kind, data: Data, ptsUs: Int64, isKeyFrame: Bool, dtsUs: Int64? = nil) throws {
         try require(!data.isEmpty, "空のフレーム")
         try require(ptsUs >= 0, "時刻が負")
         try require(kind == .video || isKeyFrame, "音は常に単独で復号できる")
@@ -92,6 +94,7 @@ public struct EncodedFrame: Equatable, Sendable, CustomStringConvertible {
         self.data = data
         self.ptsUs = ptsUs
         self.isKeyFrame = isKeyFrame
+        self.dtsUs = dtsUs ?? ptsUs
     }
 
     public var description: String { "\(kind.rawValue) pts=\(ptsUs)us \(data.count)B\(isKeyFrame ? " key" : "")" }

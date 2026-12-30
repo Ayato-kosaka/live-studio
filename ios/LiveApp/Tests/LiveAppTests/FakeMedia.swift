@@ -125,6 +125,8 @@ final class FakeEngine: LiveEngine {
 
 final class FakePublisher: StreamPublisher {
     struct Told {
+        var delayMs: Int64 = 0
+        var drained = 0
         /// 次につなぐときの結果。nil ならつながる。
         var nextFailure: PublishFailure?
         /// これから何回続けて断るか。
@@ -196,6 +198,8 @@ final class FakePublisher: StreamPublisher {
 
     func onNetworkChanged() { told.withLock { $0.networkChanges += 1 } }
     func stop() async { stateSource.send(.idle) }
+    func setDelay(ms: Int64) { told.withLock { $0.delayMs = ms } }
+    func drainDelay() async { told.withLock { $0.drained += 1 } }
     func close() {
         told.withLock { $0.closed = true }
         requests.finish()

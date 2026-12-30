@@ -135,6 +135,14 @@ public protocol StreamPublisher: EncodedFrameSink {
 
     /// `stop` を待たずに、すべてを手放す。以後は使えない。
     func close()
+
+    /// 送る側で遅らせる長さ（F-30）。0〜60,000。次の `start` から効く。
+    /// 遅らせているあいだは、最初の絵を出す時刻の少し前までつながず、`.connecting` のまま待つ。
+    func setDelay(ms: Int64)
+
+    /// 溜めた分を送り切るまで待つ。`LiveEngine.stop()` の後、`stop()` の前に呼ぶ。すぐ終えるなら呼ばない。
+    /// 待つのをやめるには、呼んだ Task を取り消すか `stop()` を呼ぶ。
+    func drainDelay() async
 }
 
 extension StreamPublisher {

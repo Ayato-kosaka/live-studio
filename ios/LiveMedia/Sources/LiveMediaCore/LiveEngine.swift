@@ -1,5 +1,6 @@
 import Foundation
 import LiveCore
+import LiveStream
 
 /// 準備するときに決める設定。変えるには `LiveEngine.release()` してから準備し直す。
 public struct EngineConfig: Equatable, Sendable {
@@ -470,7 +471,8 @@ public protocol LiveEngine: AnyObject, Sendable {
 public enum ExternalCameraState: Equatable, Sendable {
     case off
     /// 待ち受けている。`urls` を、カメラの配信先の欄にそのまま入れてもらう（合言葉は、配信キーの欄に入れる）。
-    case waiting(urls: [String])
+    /// `problem` は、直前につながった機器の映像を使えなかった理由。
+    case waiting(urls: [String], problem: ReceiveProblem? = nil)
     /// 映像が届いている。
     case connected(width: Int, height: Int)
     /// 同じ回線につながっていない、または待ち受けを断られた。つながれば自分で開き直す。
