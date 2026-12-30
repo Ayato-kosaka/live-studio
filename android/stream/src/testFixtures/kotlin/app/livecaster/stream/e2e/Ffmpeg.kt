@@ -210,8 +210,15 @@ class Receiver(port: Int, val file: File) : AutoCloseable {
 
     /** つないで確かめると、その1本を受けて終わってしまうので、OS の一覧で見る。 */
     private fun isListening(port: Int): Boolean {
+        val list = File("/proc/net/tcp")
+        if (!list.exists()) {
+            // Mac（iPhone の通しの試験）には無いので、道具に聞く。
+            val asked = ProcessBuilder("lsof", "-nP", "-t", "-iTCP:$port", "-sTCP:LISTEN")
+                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+            return asked.waitFor() == 0
+        }
         val suffix = ":%04X".format(port)
-        return File("/proc/net/tcp").readLines().any { line ->
+        return list.readLines().any { line ->
             val columns = line.trim().split(Regex("\\s+"))
             columns.size > 3 && columns[1].endsWith(suffix) && columns[3] == "0A"
         }

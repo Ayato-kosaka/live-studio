@@ -72,10 +72,19 @@ OS の宣言（`getConcurrentCameraIds`）は、使えるかどうかの判断�
 | `ui/InsetControls` の `InsetHandle` | 指の受け皿。準備は引いて動かす。配信中は0.5秒押し続けてから。2本指で大きさ。軽く押すと入れ替え |
 | `VideoPipeline.pictureOf(facing)` | 小窓・主に描く絵。動く映像でも写真でも同じ `VideoSource` なので、補正はこれを受け取ればよい |
 
+## iPhone
+
+`AVCaptureMultiCamSession` が前後を同時に開く。使えるか（`isMultiCamSupported`）も、組の重さ（`hardwareCost`・`systemPressureCost`）も OS が答えるので、準備の画面で順に試す段は無い。重ければ `CaptureCameras.fit` が大きさとコマ数を下げる。
+
+- 操作は Android と同じ: 準備は引いて動かす、配信中は0.5秒押してから、2本指で大きさ、軽く押すと入れ替え。計算は `LiveApp/Scene/InsetFraming`、指の受け皿は `ios/App/UI/InsetControls`
+- 入れ替えは `LiveController.flipCamera()`。開き直さず、主に合わせた撮り方だけを入れ替える
+- HOT 以上では小窓のカメラを閉じ、最後のコマを写真として出す（`OptionalLoad.secondCamera`）。冷めたら戻す
+- シミュレーターでは仮のカメラ（`SimulatedCameras`）が前後を同時に出す。操作と合成はここまで確かめ、本物のカメラ2台・コマ数・熱は実機待ち
+
 ## まだ作っていないこと
 
 - 縁・影・現れ方、撮る前の 3・2・1、「撮った時刻」の表示の場所、左右を返す入切、四隅のつまみ、読み上げで位置を変える操作
 - 一定の間隔で撮り直す設定、動く映像だけを遠隔で止める口（いまの `DUAL_CAMERA` は小窓ごと止まる）
 - 2台目のスマートフォンを小窓のカメラにする方法
-- iPhone 側の同じ作り（`OptionalLoad.SECOND_CAMERA` も Android だけ）
+- iPhone の写真の小窓を、押して撮り直す操作（熱のあいだの最後のコマだけ）。前後同時に使えない iPhone では、小窓の項目を出さない
 - 写真のあいだに端末の向きを変えると、写真も一緒に回る

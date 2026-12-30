@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # iPhone の通しの試験。端末の外の相手（tools/stand）を起こし、つないで回す。JDK 21 と ffmpeg が要る。
-# - Mac（Xcode・XcodeGen）: アプリをシミュレーターで組み立て、部品の試験と、画面を押す試験。シミュレーターは DEVICE で選ぶ
+# - Mac（Xcode・XcodeGen）: アプリをシミュレーターで組み立て、部品の試験と、画面を押す試験。シミュレーターは DEVICE で選ぶ。
+#   ONLY=LiveFlowTests のように書くと、画面の試験をその組だけにする
 # - Linux: 画面と撮影のほかは本物で、同じ道をたどる（ios/LiveApp の StandTests）
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -61,18 +62,22 @@ video_pid=$!
 code=0
 # TEST_RUNNER_ で始まる名前は、それを取った名前で試験に渡る。
 TEST_RUNNER_LC_STAND=http://localhost:18081 run e2e xcodebuild test-without-building "${common[@]}" \
-  -resultBundlePath "$out/e2e.xcresult" -parallel-testing-enabled NO -only-testing:LiveCasterUITests || code=$?
+  -resultBundlePath "$out/e2e.xcresult" -parallel-testing-enabled NO -only-testing:"LiveCasterUITests${ONLY:+/$ONLY}" || code=$?
 kill -INT "$video_pid" 2>/dev/null || true
 wait "$video_pid" || cat "$work/video.log"
 xcrun xcresulttool export attachments --path "$out/e2e.xcresult" --output-path "$out/screens" > /dev/null || true
-# 画面写真を、試験で付けた名前にする。
+# 画面写真を、試験で付けた名前にする。成果物の名前に使えない字は除く。
 python3 - "$out/screens" <<'PY' || true
 import json, pathlib, re, sys
 root = pathlib.Path(sys.argv[1])
 for test in json.loads((root / "manifest.json").read_text()):
     for item in test["attachments"]:
         name = re.sub(r"_\d+_[0-9A-Fa-f-]{36}(?=\.\w+$)", "", item["suggestedHumanReadableName"])
-        (root / item["exportedFileName"]).rename(root / name)
+        (root / item["exportedFileName"]).rename(root / re.sub(r'["<>|*?:\\/\r\n]', "", name))
 PY
 cp "$work/stand.log" "$out/stand.log"
+# 結果の束は細かいファイルが何千もあるので、1つにまとめる。
+for result in units e2e; do
+  tar -czf "$out/$result.xcresult.tar.gz" -C "$out" "$result.xcresult" && rm -rf "$out/$result.xcresult"
+done
 exit "$code"

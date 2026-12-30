@@ -21,6 +21,10 @@ on:
         description: Linux の試験を飛ばし、Mac の組み立てと E2E だけを回す（枝を直しているあいだ）
         type: boolean
         default: false
+      only:
+        description: 画面の試験をこの組だけにする（LiveFlowTests など。空なら全部）
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -97,6 +101,8 @@ jobs:
       - name: 受けた映像を調べる ffmpeg を入れる
         run: brew install ffmpeg
       - name: 組み立て・部品の試験・E2E
+        env:
+          ONLY: ${{ inputs.only }}
         run: tools/e2e-ios.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
