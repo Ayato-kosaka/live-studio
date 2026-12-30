@@ -55,6 +55,8 @@ import app.livecaster.store.AppSettings
 import app.livecaster.store.Destination
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.icons.AppIcons
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 private const val MAX_TITLE = 100
@@ -62,13 +64,14 @@ private const val MAX_TITLE = 100
 /** 配信先・題・公開範囲。ログインの設定が無い版では、配信キーだけを出す（F-02）。 */
 @Composable
 fun DestinationPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit) {
+    val destination = model.destination(settings)
     BottomPanel("配信先", onClose) {
         if (model.canSignIn) {
-            Choice(Destination.entries, settings.destination, { choice -> model.change { it.copy(destination = choice) } }) {
+            Choice(Destination.entries, destination, { choice -> model.change { it.copy(destination = choice) } }) {
                 if (it == Destination.ACCOUNT) "YouTube にログイン" else "配信キー"
             }
         }
-        if (model.canSignIn && settings.destination == Destination.ACCOUNT) AccountSection(model, settings, onClose) else StreamKeySection(model, onClose)
+        if (destination == Destination.ACCOUNT) AccountSection(model, settings, onClose) else StreamKeySection(model, onClose)
     }
 }
 
@@ -226,11 +229,11 @@ fun ScenePanel(model: AppViewModel, onClose: () -> Unit) {
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton("この場面を編集", icon = AppIcons.Edit, modifier = Modifier.weight(1f), onClick = {
+            SecondaryButton("編集", icon = AppIcons.Edit, modifier = Modifier.weight(1f), onClick = {
                 onClose()
                 model.edit(scenes.activeSceneId)
             })
-            SecondaryButton("すべての場面", icon = AppIcons.Dashboard, modifier = Modifier.weight(1f), onClick = {
+            SecondaryButton("一覧", icon = AppIcons.Dashboard, modifier = Modifier.weight(1f), onClick = {
                 onClose()
                 model.open(Screen.Scenes)
             })
@@ -305,7 +308,7 @@ fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, on
                 status.camera.exposureEv,
                 { model.controller.setExposure(if (kotlin.math.abs(it) < 0.1f) 0f else it) },
                 range = camera.minExposureEv..camera.maxExposureEv,
-                valueText = "%+.1f".format(java.util.Locale.ROOT, status.camera.exposureEv),
+                valueText = if (abs(status.camera.exposureEv) < 0.05f) "0" else "%+.1f".format(Locale.ROOT, status.camera.exposureEv),
             )
         }
         if (camera?.hasStabilization == true) {

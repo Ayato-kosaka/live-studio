@@ -7,7 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.unit.Density
 import androidx.datastore.core.DataStoreFactory
 import androidx.test.core.app.ApplicationProvider
 import app.livecaster.auth.SignInSession
@@ -144,9 +146,10 @@ class TestApp(
 }
 
 /** カメラの代わりの、屋外の景色に見立てた絵。 */
-fun ComposeContentTestRule.showApp(model: AppViewModel) = setContent {
+fun ComposeContentTestRule.showApp(model: AppViewModel, fontScale: Float = 1f) = setContent {
     LiveCasterTheme {
         CompositionLocalProvider(
+            LocalDensity provides Density(LocalDensity.current.density, fontScale),
             LocalPreview provides { _, modifier ->
                 Box(modifier.background(Brush.verticalGradient(0f to Color(0xFF8FC3E8), 0.45f to Color(0xFFE9DFC8), 0.5f to Color(0xFF7C8B62), 1f to Color(0xFF3F4A35))))
             },

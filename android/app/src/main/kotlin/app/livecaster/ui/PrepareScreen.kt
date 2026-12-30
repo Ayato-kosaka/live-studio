@@ -63,7 +63,8 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
 
     LaunchedEffect(settings.orientation, settings.quality) { model.controller.openPreview() }
 
-    val ready = when (settings.destination) {
+    val destination = model.destination(settings)
+    val ready = when (destination) {
         Destination.STREAM_KEY -> hasKey
         Destination.ACCOUNT -> auth == AuthState.SIGNED_IN && settings.title.isNotBlank() && settings.madeForKids != null
     }
@@ -90,13 +91,13 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
             },
             controls = { sideways ->
                 val modifier = if (sideways) {
-                    Modifier.width(236.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 14.dp, top = 10.dp, bottom = 10.dp)
+                    Modifier.width(264.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
                 } else {
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
                 }
                 Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp, if (sideways) Alignment.CenterVertically else Alignment.Top)) {
                     if (sideways) PrepareTools(model, settings, status, Modifier.fillMaxWidth()) { panel = it }
-                    DestinationSummary(settings, hasKey, auth) { panel = PanelKind.DESTINATION }
+                    DestinationSummary(settings, destination, hasKey, auth) { panel = PanelKind.DESTINATION }
                     PrimaryButton(
                         text = if (ready) "配信を始める" else "配信先を決める",
                         icon = if (ready) AppIcons.Videocam else null,
@@ -219,10 +220,11 @@ private fun PrepareNotices(model: AppViewModel, status: LiveStatus, device: Devi
 
 /** どこへ・どの名前で配信するか。 */
 @Composable
-private fun DestinationSummary(settings: AppSettings, hasKey: Boolean, auth: AuthState, onClick: () -> Unit) {
+private fun DestinationSummary(settings: AppSettings, destination: Destination, hasKey: Boolean, auth: AuthState, onClick: () -> Unit) {
     val (title, detail) = when {
-        settings.destination == Destination.STREAM_KEY && hasKey -> "配信キーで配信" to "題と公開範囲は YouTube で決めます"
-        settings.destination == Destination.STREAM_KEY -> "配信先がまだありません" to "YouTube の配信キーを入れます"
+        destination == Destination.STREAM_KEY && hasKey -> "配信キーで配信" to "題と公開範囲は YouTube で決めます"
+        destination == Destination.STREAM_KEY -> "配信先がまだありません" to "YouTube の配信キーを入れます"
+        auth == AuthState.SIGNED_OUT -> "配信先がまだありません" to "YouTube にログインします"
         auth != AuthState.SIGNED_IN -> "ログインが切れています" to "もう一度ログインしてください"
         settings.title.isBlank() -> "題がまだありません" to privacyText(settings.privacy)
         else -> settings.title to privacyText(settings.privacy)
@@ -238,7 +240,7 @@ private fun DestinationSummary(settings: AppSettings, hasKey: Boolean, auth: Aut
     ) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Icon(AppIcons.Edit, contentDescription = null, tint = Palette.TextMuted, modifier = Modifier.padding(start = 10.dp).size(20.dp))
     }

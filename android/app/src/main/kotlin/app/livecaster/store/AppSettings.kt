@@ -1,17 +1,17 @@
 package app.livecaster.store
 
+import androidx.datastore.core.CorruptionException
+import androidx.datastore.core.Serializer
 import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.youtube.Privacy
-import androidx.datastore.core.CorruptionException
-import androidx.datastore.core.Serializer
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 
 @Serializable
 enum class Destination { ACCOUNT, STREAM_KEY }
@@ -29,7 +29,8 @@ data class BgmChoice(
 /** 利用者が選んだこと。配信キーはここに入れない（[StreamKeyStore]）。 */
 @Serializable
 data class AppSettings(
-    val destination: Destination = Destination.STREAM_KEY,
+    /** 選ぶまでは null。 */
+    val destination: Destination? = null,
     val title: String = "",
     val privacy: Privacy = Privacy.UNLISTED,
     /** 子ども向けかどうか。YouTube が必ず答えさせるので、選ぶまでは null。 */

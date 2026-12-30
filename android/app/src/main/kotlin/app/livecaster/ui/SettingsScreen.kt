@@ -69,7 +69,7 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
 
             SectionTitle("画質")
             SettingRow("解像度とコマ数", icon = AppIcons.Videocam, value = qualityText(settings.quality), onClick = { dialog = SettingDialog.QUALITY })
-            SettingRow("映像の量", icon = AppIcons.SignalCellularAlt, value = speedText(settings.quality.videoBitrateKbps), onClick = { dialog = SettingDialog.BITRATE })
+            SettingRow("ビットレート", icon = AppIcons.SignalCellularAlt, value = speedText(settings.quality.videoBitrateKbps), onClick = { dialog = SettingDialog.BITRATE })
             if (model.isOn(Feature.PERSONALIZE)) {
                 SwitchRow(
                     "いつもの配信に合わせる",
@@ -111,7 +111,7 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
         SettingDialog.STREAM_KEY -> StreamKeyPanel(model, close)
         SettingDialog.QUALITY -> QualityPanel(model, settings, close)
         SettingDialog.BITRATE -> PickPanel(
-            "映像の量",
+            "ビットレート",
             // 解像度に見合わない組は、縮めた画質よりも荒れるので出さない。
             AppSettings.BITRATES_KBPS.filter { it <= maxKbps(settings.quality) },
             settings.quality.videoBitrateKbps,

@@ -101,7 +101,7 @@ fun RecapScreen(model: AppViewModel, id: String) {
             if (recap.recordings.isNotEmpty()) Recordings(model, recap, files)
             recap.watchUrl?.let { url ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("YouTube で見る", icon = AppIcons.OpenInNew, modifier = Modifier.weight(1f), onClick = { if (!context.openLink(url)) model.say("開けるアプリがありません") })
+                    SecondaryButton("視聴ページ", icon = AppIcons.OpenInNew, modifier = Modifier.weight(1f), onClick = { if (!context.openLink(url)) model.say("開けるアプリがありません") })
                     SecondaryButton("URL を送る", icon = AppIcons.Share, modifier = Modifier.weight(1f), onClick = { context.shareText(url) })
                 }
             }
@@ -161,7 +161,7 @@ private fun facts(summary: SessionSummary): List<RecapFact> = listOfNotNull(
     summary.peakViewers?.let { RecapFact("いちばん多いときの視聴", "${countText(it)}人") },
     summary.chatReceived.takeIf { it > 0 }?.let { RecapFact("コメント", "${countText(it)}件") },
     RecapFact("平均の送信", speedText(summary.averageKbps)),
-    RecapFact("平均のコマ数", "%.1f".format(Locale.ROOT, summary.averageFps), droppedNote(summary)),
+    summary.averageFps.takeIf { it > 0 }?.let { RecapFact("平均のコマ数", "%.1f".format(Locale.ROOT, it), droppedNote(summary)) },
     summary.maxBatteryC?.let { max -> RecapFact("いちばん熱いとき", temperatureText(max), summary.severeMs?.takeIf { it > 0 }?.let { "とても熱い状態 ${durationText(it)}" }) },
     summary.batteryPercentUsed?.takeIf { it > 0 }?.let { RecapFact("使った電池", "$it%") },
 )

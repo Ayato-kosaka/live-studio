@@ -1,0 +1,70 @@
+package app.livecaster.live
+
+import app.livecaster.core.chat.ChatAmount
+import app.livecaster.core.chat.ChatAuthor
+import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.scene.Frame
+import app.livecaster.core.scene.Layer
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+import kotlin.test.assertEquals
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AlertQueueTest {
+    private var layer: Layer.Alert? = Layer.Alert(id = "a", frame = Frame.FULL, durationMs = 5_000)
+
+    private fun superChat(id: String, tier: Int = 1) = ChatEvent.SuperChat(id, 0, ChatAuthor("c", "視聴者"), ChatAmount(1_000_000, "JPY", "￥1"), tier)
+
+    private suspend fun TestScope.shown(vararg events: ChatEvent, forMs: Long = 60_000): List<String> {
+        val queue = AlertQueue { layer }
+        val seen = mutableListOf<String>()
+        backgroundScope.launch { queue.run() }
+        backgroundScope.launch { queue.current.collect { event -> event?.let { seen += it.id } } }
+        queue.offer(events.toList())
+        advanceTimeBy(forMs)
+        return seen
+    }
+
+    @Test
+    fun showsEveryAlertInOrder() = runTest {
+        assertEquals((1..10).map(Int::toString), shown(*Array(10) { superChat("${it + 1}") }))
+    }
+
+    @Test
+    fun keepsEachOnScreenForItsDuration() = runTest {
+        assertEquals(listOf("1"), shown(superChat("1"), superChat("2"), forMs = 5_300))
+    }
+
+    @Test
+    fun skipsSmallAmountsBelowTheChosenTier() = runTest {
+        layer = layer?.copy(minTier = 3)
+        assertEquals(listOf("big"), shown(superChat("small", tier = 2), superChat("big", tier = 3)))
+    }
+
+    @Test
+    fun aMembershipGiftToManyRingsOnce() = runTest {
+        val gifts = listOf(ChatEvent.MembershipGift("g", 0, ChatAuthor("c", "贈った人"), count = 5)) +
+            (1..5).map { ChatEvent.MembershipGiftReceived("r$it", 0, ChatAuthor("r$it", "受け取った人"), giftEventId = "g") }
+        assertEquals(listOf("g"), shown(*gifts.toTypedArray()))
+    }
+
+    @Test
+    fun nothingPilesUpWhileTheSceneHasNoAlert() = runTest {
+        val before = layer
+        layer = null
+        val queue = AlertQueue { layer }
+        val seen = mutableListOf<String>()
+        backgroundScope.launch { queue.run() }
+        backgroundScope.launch { queue.current.collect { event -> event?.let { seen += it.id } } }
+        queue.offer(listOf(superChat("old")))
+        advanceTimeBy(1_000)
+        layer = before
+        queue.offer(listOf(superChat("new")))
+        advanceTimeBy(1_000)
+        assertEquals(listOf("new"), seen)
+    }
+}

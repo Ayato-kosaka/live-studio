@@ -38,8 +38,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -73,11 +79,13 @@ fun CommentOverlay(model: AppViewModel, scale: Float, modifier: Modifier = Modif
                 Text("コメント", style = MaterialTheme.typography.labelMedium)
             }
         } else {
+            val list = rememberLazyListState()
             LazyColumn(
+                state = list,
                 reverseLayout = true,
                 userScrollEnabled = false,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.weight(1f, fill = false).clickable(onClickLabel = "コメントを開く", role = Role.Button, onClick = onOpen),
+                modifier = Modifier.weight(1f, fill = false).fadeTop(list.canScrollForward).clickable(onClickLabel = "コメントを開く", role = Role.Button, onClick = onOpen),
             ) {
                 items(recent.asReversed(), key = { it.dedupeKey }) { OverlayLine(it, scale) }
             }
@@ -101,13 +109,22 @@ fun CommentOverlay(model: AppViewModel, scale: Float, modifier: Modifier = Modif
 
 private const val OVERLAY_COUNT = 8
 
+/** 映像の上では、名前より本文を読めるようにする。 */
+private fun String.shortened(): String = if (codePointCount(0, length) <= 12) this else substring(0, offsetByCodePoints(0, 11)) + "…"
+
+/** 上へ流れて消えていくところを、切れて見えないようにぼかす。 */
+private fun Modifier.fadeTop(on: Boolean) = if (!on) this else graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    drawContent()
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), endY = 36.dp.toPx()), blendMode = BlendMode.DstIn)
+}
+
 @Composable
 private fun OverlayLine(event: ChatEvent, scale: Float) {
     val support = event is ChatEvent.Support
     val style = MaterialTheme.typography.bodyMedium.let { it.copy(fontSize = it.fontSize * scale, lineHeight = it.lineHeight * scale) }
     Text(
         buildAnnotatedString {
-            event.authorOrNull?.let { withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (support) Palette.OnWarning else Palette.Accent)) { append(it.displayName) } }
+            event.authorOrNull?.let { withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = if (support) Palette.OnWarning else Palette.Accent)) { append(it.displayName.shortened()) } }
             event.headline()?.let {
                 append("  ")
                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(it) }
@@ -271,9 +288,9 @@ fun ChatAuthor.role(): String? = when {
 /** 顔の絵の代わり。1人ごとに画像を取りに行かない（配信中の通信と熱を増やさないため）。 */
 @Composable
 private fun Initial(author: ChatAuthor) {
-    val hue = Math.floorMod(author.channelId.hashCode(), 360).toFloat()
+    val hue = Math.floorMod(author.channelId.hashCode() * 47, 360).toFloat()
     Box(
-        Modifier.size(34.dp).background(Color.hsl(hue, 0.35f, 0.36f), CircleShape).semantics { contentDescription = "" },
+        Modifier.size(34.dp).background(Color.hsl(hue, 0.35f, 0.36f), CircleShape).clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Text(author.displayName.trimStart('@').take(1).ifBlank { "？" }, style = MaterialTheme.typography.labelLarge, color = Color.White)

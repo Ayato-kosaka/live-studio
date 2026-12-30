@@ -39,6 +39,8 @@ import app.livecaster.store.Destination
 import app.livecaster.store.OpenSession
 import app.livecaster.store.Recap
 import app.livecaster.store.StreamKeyStore
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -51,8 +53,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
 
 sealed interface Screen {
     data object Home : Screen
@@ -287,14 +287,20 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
 
     // ---- 配信
 
-    /** 足りない設定があれば、その名前を返す。足りていれば始める。 */
+    /** 選ぶまでは、ログインできる版ではログインを先に見せる。ログインの無い版では、いつも配信キー。 */
+    fun destination(settings: AppSettings): Destination = when {
+        !canSignIn -> Destination.STREAM_KEY
+        else -> settings.destination ?: Destination.ACCOUNT
+    }
+
+    /** 足りない設定があれば false。足りていれば始める。 */
     fun start(): Boolean {
         val now = settings.value ?: return false
-        val request = when (now.destination) {
+        val request = when (destination(now)) {
             Destination.STREAM_KEY -> if (graph.keys.hasKey.value) StartRequest.StreamKey else return false
             Destination.ACCOUNT -> {
                 val kids = now.madeForKids
-                if (!canSignIn || authState.value != AuthState.SIGNED_IN || now.title.isBlank() || kids == null) return false
+                if (authState.value != AuthState.SIGNED_IN || now.title.isBlank() || kids == null) return false
                 StartRequest.NewBroadcast(now.title.trim(), now.privacy, kids)
             }
         }

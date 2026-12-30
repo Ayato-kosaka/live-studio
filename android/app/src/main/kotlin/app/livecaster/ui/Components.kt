@@ -4,7 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,13 +45,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -251,18 +255,16 @@ fun BottomPanel(
     BackHandler(onBack = onClose)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val sideways = maxWidth > maxHeight
-        Box(
-            Modifier
-                .fillMaxSize()
-                .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "閉じる", onClick = onClose),
-        )
+        // 読み上げでは、下の「閉じる」を使う。
+        val close by rememberUpdatedState(onClose)
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
         val shape = if (sideways) {
             RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp)
         } else {
             RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         }
         Surface(
-            color = Palette.Surface.copy(alpha = 0.97f),
+            color = Palette.Surface,
             contentColor = Palette.Text,
             shape = shape,
             modifier = if (sideways) {
@@ -406,6 +408,8 @@ fun SettingRow(
     badge: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
+    // 字を大きくしていると横に並ばないので、値を下に置く。
+    val stacked = LocalDensity.current.fontScale > 1.3f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -423,11 +427,12 @@ fun SettingRow(
             if (description != null) {
                 Text(description, style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
             }
+            if (value != null && stacked) Text(value, style = MaterialTheme.typography.bodyMedium, color = Palette.Accent)
         }
         if (badge) {
             Box(Modifier.padding(start = 8.dp).size(8.dp).background(Palette.Live, CircleShape).semantics { contentDescription = "新しいお知らせ" })
         }
-        if (value != null) {
+        if (value != null && !stacked) {
             Text(
                 value,
                 style = MaterialTheme.typography.bodyMedium,

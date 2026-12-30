@@ -1,11 +1,13 @@
 package app.livecaster.ui
 
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -86,5 +88,7 @@ val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
 /** 暗い配色だけを使う。配信中の画面の電力と、暗い場所での映り込みを抑えるため。 */
 @Composable
 fun LiveCasterTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = Colors, typography = Type, shapes = AppShapes, content = content)
+    MaterialTheme(colorScheme = Colors, typography = Type, shapes = AppShapes) {
+        CompositionLocalProvider(LocalContentColor provides Palette.Text, content = content)
+    }
 }
