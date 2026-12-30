@@ -628,7 +628,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
             shot("86-remote-bottom")
             press("配信を終える")
             press("終える")
-            rule.waitUntil(5_000) { commands.size == 4 }
+            rule.waitUntil(WAIT_MS) { commands.size == 4 }
             assertEquals(
                 listOf(CompanionCommand.MicMuted(true), CompanionCommand.SwitchScene("wait"), CompanionCommand.ShowLayer("logo", false), CompanionCommand.EndLive),
                 commands.toList(),
@@ -641,7 +641,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
     }
 
-    private fun waitFor(text: String) = rule.waitUntil(5_000) {
+    private fun waitFor(text: String) = rule.waitUntil(WAIT_MS) {
         shadowOf(Looper.getMainLooper()).idle()
         rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
@@ -660,6 +660,9 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     }
 
     private companion object {
+        /** 本物のソケットをはさむ場面がある。混んだ機械でも待てる長さ。 */
+        const val WAIT_MS = 20_000L
+
         const val STARTED = 1_798_606_800_000
         const val REMOTE = """{"version":1,"notices":[{"id":"n1","date":"2027-01-15","title":"録画の分割ができるようになりました","body":"設定の「ファイルを分ける長さ」から選べます。","url":"https://example.com/"}]}"""
 

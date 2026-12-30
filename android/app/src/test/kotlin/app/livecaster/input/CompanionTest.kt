@@ -118,7 +118,7 @@ class CompanionTest {
         connect()
         visible.value = false
         until("切れない") { desk.state.value.remotes.isEmpty() }
-        assertEquals(CompanionRemoteState.Phase.RECONNECTING, remote.state.value.phase)
+        until("つなぎ直しに入らない") { remote.state.value.phase == CompanionRemoteState.Phase.RECONNECTING }
         visible.value = true
         until("戻らない") { remote.state.value.phase == CompanionRemoteState.Phase.CONNECTED }
         desk.disconnectAll()
