@@ -110,17 +110,22 @@ extension AppModel {
     }
 
     /// 描いた線をいまの場面に足す（F-23）。描く場所が無ければ作る。
+    /// `stroke` の点は、映像の全体に対する割合。
     public func draw(_ stroke: Stroke) {
         changeScenes { try $0.changingActive { scene in
+            let frame = scene.drawing?.frame ?? .full
+            let placed = Stroke(points: stroke.points.enumerated().map { index, value in
+                index % 2 == 0 ? (value - frame.x) / frame.width : (value - frame.y) / frame.height
+            }, color: stroke.color, width: stroke.width)
             guard let drawing = scene.drawing else {
                 guard case .drawing(var layer) = NewLayers.drawing() else { return scene }
-                layer.strokes = [stroke]
+                layer.strokes = [placed]
                 return try scene.addingLayer(.drawing(layer))
             }
             return try scene.updatingLayer(drawing.id) { layer in
                 guard case .drawing(var drawing) = layer else { return }
                 // 上限を超えたら、古い線から消える。
-                drawing.strokes.append(stroke)
+                drawing.strokes.append(placed)
                 while drawing.strokes.count > SceneCodec.maxStrokes || drawing.strokes.reduce(0, { $0 + $1.points.count / 2 }) > SceneCodec.maxStrokePoints {
                     drawing.strokes.removeFirst()
                 }

@@ -40,6 +40,8 @@ public final class AppModel {
 
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored public let moderation: Moderation?
+    /// 書いている途中の設定の数。
+    @ObservationIgnored private var saving = 0
     @ObservationIgnored private var mirrors: [Task<Void, Never>] = []
     @ObservationIgnored private let orders: AsyncStream<@Sendable (LiveController) async -> Void>.Continuation
 
@@ -101,7 +103,7 @@ public final class AppModel {
             me.onStatus(before)
         }
         mirror(services.device.state) { $0.device = $1 }
-        mirror(services.settings.state) { $0.settings = $1 }
+        mirror(services.settings.state) { me, saved in if me.saving == 0 { me.settings = saved } }
         mirror(controller.remote) { $0.remote = $1 }
         mirror(services.scenes.collection) { $0.scenes = $1 }
         mirror(services.recaps.recaps) { $0.recaps = $1 }
@@ -175,6 +177,9 @@ public final class AppModel {
     public func messageShown(_ text: String) {
         if message == text { message = nil }
     }
+
+    /// 単調時計。経過時間の表示に使う。
+    public var nowMs: Int64 { services.parts.clock.monotonicMs() }
 
     // MARK: 使えるもの
 
@@ -310,13 +315,24 @@ public final class AppModel {
 
     // MARK: 設定
 
-    public func change(_ change: @escaping @Sendable (inout AppSettings) -> Void) { Task { await save(change) } }
+    public func change(_ change: @escaping @Sendable (inout AppSettings) -> Void) {
+        change(&settings)
+        saving += 1
+        Task {
+            await save(change)
+            saving -= 1
+            if saving == 0 { settings = services.settings.value }
+        }
+    }
 
     @discardableResult
     func save(_ change: @Sendable (inout AppSettings) -> Void) async -> Bool {
+        // 書き終わるのを待たずに見せる。待つと、入れたスイッチが一瞬戻って見える。
+        change(&settings)
+        saving += 1
         let saved = await services.settings.save(change)
-        // 変えた直後に、同じ画面が古い値で決めないように、知らせを待たずに写す。
-        settings = services.settings.value
+        saving -= 1
+        if saving == 0 { settings = services.settings.value }
         if !saved { say(Self.notSaved) }
         return saved
     }
