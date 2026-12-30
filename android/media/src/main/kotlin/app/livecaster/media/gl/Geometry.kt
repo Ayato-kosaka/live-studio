@@ -117,6 +117,29 @@ internal object Geometry {
         return affine(a, b, 0.5f - (a + b) / 2, d, e, 0.5f - (d + e) / 2)
     }
 
+    /**
+     * 出来上がりの画の1点 ([x], [y]) に映っているのが、カメラの絵のどこか。どちらも左上が (0, 0)、右下が (1, 1)。
+     * 貼り付けの外なら、いちばん近い端。
+     */
+    fun sourcePoint(
+        source: SourceShape,
+        deviceRotation: Int,
+        frame: Frame,
+        canvasW: Int,
+        canvasH: Int,
+        x: Float,
+        y: Float,
+    ): Pair<Float, Float> {
+        val w = frame.width * canvasW
+        val h = frame.height * canvasH
+        val dx = x * canvasW - (frame.x * canvasW + w / 2)
+        val dy = y * canvasH - (frame.y * canvasH + h / 2)
+        val rad = Math.toRadians(frame.rotationDeg.toDouble())
+        val across = (dx * cos(rad) + dy * sin(rad)).toFloat() / w + 0.5f
+        val down = (dy * cos(rad) - dx * sin(rad)).toFloat() / h + 0.5f
+        val (u, v) = map(cameraCrop(source, deviceRotation, w, h), across.coerceIn(0f, 1f), 1 - down.coerceIn(0f, 1f))
+        return u to 1 - v
+    }
 }
 
 /** 届く絵の形。[width]・[height] は、立てたあとの大きさ。 */

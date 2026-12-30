@@ -40,8 +40,8 @@ interface LiveParts {
     /** [decision] は、次の配信に使う遠隔の設定。 */
     fun personalizer(decision: RemoteDecision): Personalizer
 
-    /** 配信1回ごとに作る。 */
-    fun newPublisher(): StreamPublisher
+    /** 配信1回ごとに作る。[delayMs] が 0 でなければ、その長さだけ遅らせて送る。 */
+    fun newPublisher(delayMs: Long): StreamPublisher
 
     /** 配信1回ごとに作る。 */
     fun newQualityController(config: QualityConfig): QualityController

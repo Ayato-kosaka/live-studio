@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.media.audio.AudioRecordMic
+import app.livecaster.media.audio.MicDevices
 import app.livecaster.media.camera.CameraCatalog
 import app.livecaster.media.camera.CameraFrameSource
 import app.livecaster.media.camera.CameraGroup
@@ -20,11 +21,14 @@ class DeviceInputs(context: Context) : MediaInputs {
     private val catalog: CameraCatalog
         @Synchronized get() = known ?: CameraCatalog.read(context).also { if (it.cameras.isNotEmpty()) known = it }
     private val group = CameraGroup()
+    private val mics by lazy { MicDevices(this.context) }
 
     // カメラの開け閉めは順番を守るため、1本のスレッドで全部行う。アプリと同じ長さで持つ。
     private val handler by lazy { Handler(HandlerThread("camera").apply { start() }.looper) }
 
     override val capabilities get() = catalog.capabilities
+
+    override val microphones get() = mics.all
 
     override val followsDeviceRotation get() = true
 
@@ -34,5 +38,5 @@ class DeviceInputs(context: Context) : MediaInputs {
     override fun createVideo(facing: CameraFacing): FrameSource =
         CameraFrameSource(context, catalog.cameras.getValue(facing), handler, group)
 
-    override fun createMic(): MicSource = AudioRecordMic(context)
+    override fun createMic(): MicSource = AudioRecordMic(context, mics)
 }

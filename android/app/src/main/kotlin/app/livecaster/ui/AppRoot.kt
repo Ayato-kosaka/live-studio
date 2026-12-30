@@ -88,6 +88,7 @@ fun AppRoot(model: AppViewModel) {
             Screen.Restrictions -> RestrictionsScreen(model)
             Screen.Scenes -> ScenesScreen(model)
             is Screen.SceneEditor -> SceneEditorScreen(model)
+            Screen.Library -> LibraryScreen(model)
             Screen.Settings -> SettingsScreen(model, status)
             Screen.Notices -> NoticesScreen(model)
             Screen.SendFeedback -> FeedbackScreen(model)

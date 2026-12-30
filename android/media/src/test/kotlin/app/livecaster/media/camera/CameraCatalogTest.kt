@@ -11,6 +11,8 @@ import android.util.Rational
 import android.util.Size
 import androidx.test.core.app.ApplicationProvider
 import app.livecaster.core.scene.CameraFacing
+import app.livecaster.media.ManualExposureRange
+import app.livecaster.media.WhiteBalance
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,7 +35,7 @@ class CameraCatalogTest {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, true)
     }
 
-    private fun add(id: String, facing: Int, colorCamera: Boolean = true, torch: Boolean = false) {
+    private fun add(id: String, facing: Int, colorCamera: Boolean = true, torch: Boolean = false, more: ShadowCameraCharacteristics.() -> Unit = {}) {
         val c = ShadowCameraCharacteristics.newCameraCharacteristics()
         val s = Shadow.extract<ShadowCameraCharacteristics>(c)
         s.set(CameraCharacteristics.LENS_FACING, facing)
@@ -50,6 +52,7 @@ class CameraCatalogTest {
         s.set(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE, Range(-20, 20))
         s.set(CameraCharacteristics.FLASH_INFO_AVAILABLE, torch)
         s.set(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE, Rect(0, 0, 4000, 3000))
+        s.more()
         manager.addCamera(id, c)
     }
 
@@ -96,5 +99,37 @@ class CameraCatalogTest {
     fun カメラの無い端末でも落ちない() {
         shadowOf(context.packageManager).setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, false)
         assertEquals(emptyList(), CameraCatalog.read(context).capabilities.cameras)
+    }
+
+    @Test
+    fun 手で決められるものは申告した機種でだけ出す() {
+        add("0", CameraMetadata.LENS_FACING_BACK) {
+            set(
+                CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES,
+                intArrayOf(
+                    CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE,
+                    CameraMetadata.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR,
+                ),
+            )
+            set(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE, Range(50, 3_200))
+            set(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE, Range(10_000L, 500_000_000L))
+            set(CameraCharacteristics.CONTROL_MAX_REGIONS_AF, 1)
+            set(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES, intArrayOf(CameraMetadata.CONTROL_AF_MODE_AUTO))
+            set(
+                CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES,
+                intArrayOf(CameraMetadata.CONTROL_AWB_MODE_AUTO, CameraMetadata.CONTROL_AWB_MODE_DAYLIGHT),
+            )
+        }
+        add("1", CameraMetadata.LENS_FACING_FRONT)
+        val cameras = CameraCatalog.read(context).capabilities.cameras.associateBy { it.facing }
+        val back = cameras.getValue(CameraFacing.BACK)
+        assertEquals(ManualExposureRange(50..3_200, 10_000L..500_000_000L), back.manualExposure)
+        assertTrue(back.hasFocusPoint)
+        assertEquals(setOf(WhiteBalance.DAYLIGHT), back.whiteBalances)
+        val front = cameras.getValue(CameraFacing.FRONT)
+        assertEquals(null, front.manualExposure)
+        assertFalse(front.hasFocusPoint)
+        assertTrue(front.whiteBalances.isEmpty())
+        assertEquals(30, front.maxFps)
     }
 }

@@ -2,6 +2,7 @@ package app.livecaster.ui
 
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,6 +44,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -51,6 +54,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle as UiTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -59,9 +64,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.livecaster.core.qr.QrCode
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.Opening
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
+import app.livecaster.core.scene.SceneCollection
 import app.livecaster.core.scene.TextStyle
 import app.livecaster.core.scene.duplicateScene
 import app.livecaster.core.scene.removeScene
@@ -87,6 +96,7 @@ fun ScenesScreen(model: AppViewModel) {
     var naming by remember { mutableStateOf<Scene?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<Scene?>(null) }
+    var opening by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = scenes.scenes.filter { it.orientation == orientation }
     Page(
         title = "場面",
@@ -116,6 +126,8 @@ fun ScenesScreen(model: AppViewModel) {
                         onCopy = { model.changeScenes { it.duplicateScene(scene.id, newId(), "${scene.name} のコピー".take(MAX_SCENE_NAME)) } },
                         onDelete = { deleting = scene },
                         canDelete = scenes.scenes.size > 1,
+                        opening = scenes.opening?.takeIf { it.sceneId == scene.id },
+                        onOpening = if (model.isOn(Feature.PLAYLIST)) ({ opening = scene.id }) else null,
                     )
                 }
             }
@@ -127,6 +139,7 @@ fun ScenesScreen(model: AppViewModel) {
     naming?.let { scene ->
         NameDialog("名前を変える", scene.name, onDismiss = { naming = null }) { name -> model.changeScenes { it.withScene(scene.copy(name = name)) } }
     }
+    opening?.let { id -> OpeningPanel(model, scenes, id, onClose = { opening = null }) }
     deleting?.let { scene ->
         ConfirmDialog(
             "「${scene.name}」を消しますか",
@@ -139,6 +152,25 @@ fun ScenesScreen(model: AppViewModel) {
     }
 }
 
+/** 配信の始めに流す長さ（F-22）。 */
+@Composable
+private fun OpeningPanel(model: AppViewModel, scenes: SceneCollection, sceneId: String, onClose: () -> Unit) {
+    val now = scenes.opening?.takeIf { it.sceneId == sceneId }
+    BottomPanel("オープニング", onClose) {
+        Text("配信の始めにこの場面を映し、時間が来たら、使っている場面へ自動で移ります。", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
+        val choose: (Opening?) -> Unit = { next ->
+            model.changeScenes { it.copy(opening = next) }
+            onClose()
+        }
+        OPENING_SECONDS.forEach { seconds ->
+            ChoiceChip(durationText(seconds * 1_000L), selected = now?.durationMs == seconds * 1_000L, onClick = { choose(Opening(sceneId, seconds * 1_000L)) }, modifier = Modifier.fillMaxWidth())
+        }
+        if (now != null) SecondaryButton("オープニングをやめる", onClick = { choose(null) }, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+private val OPENING_SECONDS = listOf(10, 30, 60, 180, 300)
+
 @Composable
 private fun SceneCard(
     scene: Scene,
@@ -150,6 +182,8 @@ private fun SceneCard(
     onRename: () -> Unit,
     onCopy: () -> Unit,
     onDelete: () -> Unit,
+    opening: Opening?,
+    onOpening: (() -> Unit)?,
 ) {
     var menu by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -160,12 +194,14 @@ private fun SceneCard(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .border(if (active) 3.dp else 1.dp, if (active) Palette.Accent else Palette.Outline, RoundedCornerShape(16.dp))
-                .selectable(selected = active, role = Role.RadioButton, onClick = onSelect),
+                .selectable(selected = active, role = Role.RadioButton, onClick = onSelect)
+                .semantics { contentDescription = scene.name },
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(scene.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (active) Text("使っています", style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
+                if (opening != null) Text("オープニング ${durationText(opening.durationMs)}", style = MaterialTheme.typography.labelMedium, color = Palette.Accent)
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(AppIcons.MoreHoriz, contentDescription = "${scene.name}の操作") }
@@ -183,6 +219,7 @@ private fun SceneCard(
                     item("編集", AppIcons.Edit, action = onEdit)
                     item("名前を変える", AppIcons.TextFields, action = onRename)
                     item("複製", AppIcons.ContentCopy, action = onCopy)
+                    if (onOpening != null) item("オープニングにする", AppIcons.SkipNext, action = onOpening)
                     item("消す", AppIcons.Delete, enabled = canDelete, action = onDelete)
                 }
             }
@@ -264,7 +301,24 @@ private fun LayerSketch(layer: Layer, assets: AssetStore, shortSide: Dp) {
         }
         is Layer.Comments -> SketchText("名前  コメント", layer.style, shortSide)
         is Layer.Captions -> SketchText("話した言葉", layer.style, shortSide)
-        is Layer.Widget, is Layer.Feed, is Layer.Playlist, is Layer.Qr, is Layer.Drawing -> Box(
+        is Layer.Drawing -> Canvas(Modifier.fillMaxSize()) { layer.strokes.forEach { draw(it) } }
+        is Layer.Qr -> {
+            val code = remember(layer.content) { QrCode.of(layer.content) }
+            // 配信に出る絵と同じく、まわりの余白まで描く。
+            Canvas(Modifier.fillMaxSize()) {
+                val side = minOf(size.width, size.height)
+                val cell = side / (code.size + 2 * QrCode.QUIET)
+                val left = (size.width - side) / 2
+                val top = (size.height - side) / 2
+                drawRect(argb(layer.backgroundColor), Offset(left, top), Size(side, side))
+                for (y in 0 until code.size) {
+                    for (x in 0 until code.size) {
+                        if (code[x, y]) drawRect(argb(layer.color), Offset(left + (x + QrCode.QUIET) * cell, top + (y + QrCode.QUIET) * cell), Size(cell * 1.02f, cell * 1.02f))
+                    }
+                }
+            }
+        }
+        is Layer.Widget, is Layer.Feed, is Layer.Playlist -> Box(
             Modifier.fillMaxSize().background(Color(0x3374DDD6), RoundedCornerShape(6.dp)).border(1.dp, Color(0x9974DDD6), RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center,
         ) { Icon(layerIcon(layer), contentDescription = null, tint = Palette.Accent, modifier = Modifier.size(shortSide * 0.12f)) }
@@ -311,7 +365,7 @@ fun clockPreview(layer: Layer.Clock, now: ZonedDateTime = ZonedDateTime.now()): 
 }
 
 @Composable
-private fun rememberAsset(assets: AssetStore, assetId: String) = produceState<ImageBitmap?>(null, assetId) {
+fun rememberAsset(assets: AssetStore, assetId: String) = produceState<ImageBitmap?>(null, assetId) {
     value = withContext(Dispatchers.IO) { assets.file(assetId)?.let { file -> decodeSmall(ImageDecoder.createSource(file)) } }?.asImageBitmap()
 }
 

@@ -5,17 +5,25 @@ import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.livecaster.TestApp
@@ -36,7 +44,14 @@ import app.livecaster.core.control.ThermalStatus
 import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
+import app.livecaster.live.Stage
 import app.livecaster.live.StartRequest
+import app.livecaster.core.encoded.EncodedFrame
+import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.Opening
+import app.livecaster.core.scene.Scene
+import app.livecaster.core.scene.Stroke
+import app.livecaster.core.scene.TextMotion
 import app.livecaster.core.scene.addLayer
 import app.livecaster.core.scene.FeedSource
 import app.livecaster.input.SpeechSupport
@@ -44,8 +59,12 @@ import app.livecaster.input.showsFeed
 import app.livecaster.input.withCaptions
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineProblems
+import app.livecaster.media.MicDevice
 import app.livecaster.scene.withScene
 import app.livecaster.showApp
+import app.livecaster.store.BgmChoice
+import app.livecaster.store.BgmTrack
+import app.livecaster.store.ImportResult
 import app.livecaster.stream.PublishFailure
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -293,6 +312,151 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("33-editor-widget")
     }
 
+    private fun goBack() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    /** カメラ・音・演出・描く（F-22〜F-29）。 */
+    @Test
+    fun liveMedia() {
+        val (app, model) = liveWithComments()
+        app.parts.engine.microphones.value += listOf(MicDevice("usb", MicDevice.Kind.USB, "Wireless GO II"), MicDevice("bt", MicDevice.Kind.BLUETOOTH, "イヤホン"))
+        scope.launch {
+            app.change { it.copy(bgm = BgmChoice(listOf(BgmTrack("content://a", "朝の散歩道"), BgmTrack("content://b", "とても長い名前の曲が入っていても一行に収まること")))) }
+            app.graph.scenes.update { it.withScene(it.active.addLayer(NewLayers.alert(it.active.orientation))) }
+        }
+        press("ほか")
+        press("カメラ")
+        shot("60-camera")
+        rule.runOnUiThread {
+            app.graph.controller.focusAt(0.3f, 0.4f)
+            app.graph.controller.setIso(400)
+            app.graph.controller.setShutter(4_000_000)
+        }
+        shot("61-camera-manual")
+        rule.onNodeWithText("画面いっぱい").performScrollTo()
+        shot("62-camera-bottom")
+        goBack()
+        shot("63-focus-locked")
+        press("ほか")
+        press("音")
+        shot("64-sound")
+        rule.onNodeWithText("くり返す").performScrollTo()
+        shot("65-sound-bgm")
+        goBack()
+        press("ほか")
+        press("演出")
+        shot("66-reactions")
+        goBack()
+        rule.runOnUiThread { model.controller.setCameraOff(true) }
+        shot("67-camera-off")
+        rule.runOnUiThread { model.controller.setCameraOff(false) }
+        press("ほか")
+        press("描く")
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("指で描くところ").performTouchInput {
+            swipe(Offset(width * 0.2f, height * 0.3f), Offset(width * 0.8f, height * 0.5f))
+        }
+        rule.waitForIdle()
+        assertEquals(1, app.graph.controller.status.value.drawing.size)
+        shot("68-drawing")
+        press("1つ戻す")
+        rule.waitForIdle()
+        assertTrue(app.graph.controller.status.value.drawing.isEmpty())
+        rule.onNodeWithText("描き終える").performScrollToIfNeeded().performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("終了").assertExists()
+    }
+
+    /** 遅らせて送っているときの、始まり方と終え方（F-30）。 */
+    @Test
+    fun delayedStream() {
+        val (app, _) = launchApp(signIn = true) { change { it.copy(delaySec = 60) } }
+        app.graph.controller.start(StartRequest.NewBroadcast("川沿いを歩く", Privacy.UNLISTED, madeForKids = false))
+        rule.waitForIdle()
+        val clock = app.graph.parts.clock
+        fun shoot() = app.parts.engine.sinks.forEach { it.onFrame(EncodedFrame(EncodedFrame.Kind.VIDEO, ByteArray(100) { 1 }, clock.monotonicMs() * 1_000, isKeyFrame = true)) }
+        shoot()
+        shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.SECONDS)
+        shoot()
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+        shot("69-delay-waiting")
+        press("終了")
+        shot("69b-delay-end")
+        press("残りを送ってから終える")
+        shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.SECONDS)
+        shot("69c-delay-rest")
+        press("すぐ終える")
+        rule.waitForIdle()
+        assertEquals(Stage.PREPARING, app.graph.controller.status.value.stage)
+    }
+
+    private fun SemanticsNodeInteraction.performScrollToIfNeeded() = try {
+        performScrollTo()
+    } catch (_: AssertionError) {
+        this
+    }
+
+    /** 素材・オープニング・新しい貼り付け。 */
+    @Test
+    fun mediaLayers() {
+        val (app, model) = launchApp(signIn = true)
+        val source = java.nio.file.Files.createTempDirectory("photos").toFile()
+        fun file(name: String, body: ByteArray) = android.net.Uri.fromFile(File(source, name).apply { writeBytes(body) })
+        val gif = checkNotNull(javaClass.getResource("/animated/moving.gif")).readBytes()
+        var picture = ""
+        var clip = ""
+        rule.runOnUiThread { model.open(Screen.Library) }
+        shot("70-library-empty")
+        scope.launch {
+            picture = (app.graph.assets.importImage(file("ひよこ.gif", gif)) as ImportResult.Done).id
+            clip = (app.graph.assets.importVideo(file("川の動画.mp4", ByteArray(3_000_000) { 1 })) as ImportResult.Done).id
+            app.graph.assets.importSound(file("始まりの曲.mp3", ByteArray(900_000) { 1 }))
+            app.graph.scenes.update {
+                val side = it.active.orientation
+                it.withScene(
+                    it.active
+                        .addLayer(NewLayers.playlist(listOf(clip), side))
+                        .addLayer(NewLayers.qr("https://example.com/", side))
+                        .addLayer(NewLayers.comments(side))
+                        .addLayer(NewLayers.text("右から左へ流れます").copy(motion = TextMotion.SCROLL))
+                        .addLayer(NewLayers.drawing().copy(strokes = listOf(Stroke(listOf(0.2f, 0.2f, 0.5f, 0.3f, 0.8f, 0.2f), "#FFFF6B6B", 0.03f)))),
+                ).withScene(Scene("intro", "始まり", side, listOf(NewLayers.image(picture, 1f, side)))).copy(opening = Opening("intro"))
+            }
+        }
+        rule.waitForIdle()
+        shot("71-library")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("ひよこを消す"))
+        rule.onNodeWithContentDescription("ひよこを消す").performClick()
+        shot("72-library-delete")
+        press("やめる")
+        model.open(Screen.Scenes)
+        shot("73-scenes-opening")
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("始まりの操作"))
+        rule.onNodeWithContentDescription("始まりの操作").performClick()
+        rule.waitForIdle()
+        press("オープニングにする")
+        shot("74-opening")
+        goBack()
+        rule.runOnUiThread { model.edit(app.graph.scenes.collection.value.activeSceneId) }
+        shot("75-editor-add")
+        fun select(name: String, kind: (Layer) -> Boolean) {
+            rule.runOnUiThread { model.editor.select(model.editor.scene!!.layers.first(kind).id) }
+            shot(name)
+        }
+        select("76-editor-playlist") { it is Layer.Playlist }
+        select("77-editor-qr") { it is Layer.Qr }
+        select("78-editor-comments") { it is Layer.Comments }
+        select("79-editor-motion") { it is Layer.Text }
+        select("80-editor-drawing") { it is Layer.Drawing }
+        press("続きを描く")
+        shot("81-editor-draw")
+        rule.onNodeWithContentDescription("指で描くところ").performTouchInput { swipe(Offset(width * 0.2f, height * 0.6f), Offset(width * 0.8f, height * 0.7f)) }
+        rule.waitForIdle()
+        assertEquals(2, model.editor.scene!!.layers.firstNotNullOf { it as? Layer.Drawing }.strokes.size)
+    }
+
     @Test
     fun settingsAndTheRest() {
         val (_, model) = launchApp(signIn = true, remoteJson = REMOTE)
@@ -302,6 +466,13 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("41-quality")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
+        rule.onNodeWithText("配信を遅らせる").performScrollTo().performClick()
+        press("60秒")
+        shot("41c-delay")
+        goBack()
+        rule.onNodeWithText("圧縮の方式").performScrollTo().performClick()
+        shot("41b-codec")
+        goBack()
         rule.onNodeWithText("使っている部品").performScrollTo()
         shot("42-settings-bottom")
         model.open(Screen.Notices)

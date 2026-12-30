@@ -21,7 +21,7 @@
 | F-05 美肌・色・プリセット | OW-010 | `ui/Panels`・`ui/PrepareScreen` → `live/LiveController` → media `gl/Compositor`・`gl/BeautyPlan`・`EffectPresets` | media `CompositorTest`・`ShadersTest`（Mesa で本物のシェーダーを描く） | 実機待ち（見た目・GPU の重さ） |
 | F-06 貼り付けと場面 | OW-008 | `ui/ScenesScreen`・`ui/SceneEditorScreen` → `scene/SceneRepository` → core `FileSceneStore`・media `overlay/` | core `SceneCodecTest`・`SceneEditsTest`・`FileSceneStoreTest`、media `OverlayTest`・`CompositorTest`、app `SceneEditsTest`・`ScreensTest` | 実機待ち（指での操作・配信に出た見た目） |
 | F-07 ブラウザウィジェット | OW-008 | `ui/SceneEditorScreen` → media `overlay/WebWidget`・`WidgetTextures`、回数の上限は core `DefaultQualityController` | media `OverlayTest`、core `DefaultQualityControllerTest`・`SceneCodecTest`（枚数・https） | 実機待ち（WebView の描画。JVM では動かない） |
-| F-08 BGM | OW-008 | `ui/Panels` → `live/LiveController` → media `audio/`（`Players`・`Mixing`） | media `AudioTest` | 実機待ち（端末の曲の読み取り・聞こえ方） |
+| F-08 BGM | OW-008 | `ui/SoundPanel` → `live/LiveController` → media `audio/`（`Players`・`Mixing`） | media `AudioTest` | 実機待ち（端末の曲の読み取り・聞こえ方） |
 | F-09 コメントの取得は1か所 | OW-005 | `live/LiveController` → core `DefaultChatHub` → 一覧・固定・通知・記録・迷惑の候補 | core `DefaultChatHubTest`、fakeyt `ChatEndToEndTest`、`docs/results/chat-load.md`、app `StandOnJvmTest`・`AlertQueueTest` | 実機待ち（本物の `streamList` の応答・端末の電池） |
 | F-10 固定・送信・非表示・追放・スパム | OW-012 | `ui/CommentsScreen` → `ui/AppViewModel`・`live/Moderation`・`live/SpamWatch` → core `DefaultChatHub`・`YouTubeLiveApi`・`SpamDetector` | core `SpamDetectorTest`、app `ModerationTest`・`LiveControllerTest`・`YouTubeWiringTest`・`ScreensTest`・`StandOnJvmTest` | 実機待ち（本物の API） |
 | F-11 熱・回線の自動制御 | OW-004 | `live/LiveController`（1秒ごと・開始前の熱も渡す）→ core `DefaultQualityController` → media `DefaultLiveEngine.applyQuality`・media `device/DeviceHealth` | core `DefaultQualityControllerTest`・`ClosedLoopTest`、media `DeviceHealthTest`、app `LiveControllerTest` | 実機待ち（境目の温度は仮の値。A56 の測定で決める） |
@@ -32,24 +32,24 @@
 | F-16 遠隔の設定と停止 | OW-022 | `remote/RemoteConfigRepository` → core `remote/`、各画面と `live/LiveController` が `isOn` を見る | core `RemoteConfigReaderTest`、app `RemoteConfigTest`・`LiveControllerTest` | 実機待ち（配る先の URL がまだ無い） |
 | F-17 外部カメラ | OW-011 | `ui/InputScreens`・`ui/SceneEditorScreen` → `input/ExternalCamera` → stream `receive/RtmpReceiver`（合言葉・同じ回線だけ）→ media `input/feed/EncodedFeed`（復号・そろえ）→ `LiveEngine.setFeed` | stream `RtmpReceiverTest`（ffmpeg から本物の映像を送る）、media `PlayoutTest`・`GeometryTest`、core `LocalNetworkTest`、app `ExternalCameraTest`・`ScreensTest` | 実機待ち（端末の復号・Wi-Fi の揺れ・熱） |
 | F-18 AI サムネイル・ショート | OW-018 | — | — | 未実装（仕様で公開後） |
-| F-19 リモコン | PRISM の63機能 | 受ける側: `ui/CompanionScreens` → `input/CompanionDesk`・`CompanionControl` → core `companion/CompanionHost`。つなぐ側: `input/CompanionRemote` → core `CompanionClient`。つなぎ方は `companion-protocol.md` | core `CompanionLinkTest`・`CompanionTest`、app `CompanionTest`・`ScreensTest`（どれも本物のソケット） | 実機待ち（2台の端末・iPhone との相互）。カメラを止める・感情の効果は、受けても何もしない |
+| F-19 リモコン | PRISM の63機能 | 受ける側: `ui/CompanionScreens` → `input/CompanionDesk`・`CompanionControl` → core `companion/CompanionHost`。つなぐ側: `input/CompanionRemote` → core `CompanionClient`。つなぎ方は `companion-protocol.md` | core `CompanionLinkTest`・`CompanionTest`、app `CompanionTest`・`ScreensTest`（どれも本物のソケット） | 実機待ち（2台の端末・iPhone との相互） |
 | F-20 画面の配信 | PRISM の63機能 | `ui/InputScreens` → `input/ScreenShare`・`live/LiveService`（前面サービスの種類）→ media `input/screen/ScreenFeed` → `LiveEngine.setFeed`。操作の部品は `input/FloatingControls` | media `ScreenSizeTest`、app `ScreenShareTest`・`ScreensTest` | 実機待ち（画面と端末の音の取り込み・前面サービス・浮く部品） |
 | F-21 自動字幕 | PRISM の63機能 | `ui/InputScreens`・`ui/SceneEditorScreen` → `input/Captions`（いつ聞くか・熱・やり直し）→ `input/AndroidSpeech`（端末内の認識だけ）、音は media `LiveEngine.setMicTap` から | app `CaptionsTest`・`ScreensTest`、media `OverlayTest` | 実機待ち（認識そのもの・配信とのマイクの共用・熱） |
-| F-22 動画・再生リスト・オープニング | PRISM の63機能 | `Layer.Playlist`・`Opening` | core `SceneCodecTest` | 未実装（担当 media） |
-| F-23 お絵描き | PRISM の63機能 | `Layer.Drawing` | core `SceneCodecTest` | 未実装（担当 media） |
-| F-24 QR | PRISM の63機能 | `Layer.Qr` | core `SceneCodecTest` | 未実装（担当 media） |
-| F-25 動き | PRISM の63機能 | `TextMotion`・`Reaction`・`OptionalLoad` | core `SceneCodecTest`・`OptionalLoadTest` | 未実装（担当 media） |
-| F-26 コメントを重ねる・自動で消す | PRISM の63機能 | `Layer.Comments`・`hideAfterMs` | core `SceneCodecTest` | 未実装（担当 media） |
-| F-27 画質の拡張 | PRISM の63機能 | `Resolution.P1440` と、熱・履歴での下げ方 | core `DefaultQualityControllerTest`・`DefaultPersonalizerTest` | 未実装（担当 media） |
-| F-28 カメラの手動設定 | PRISM の63機能 | `Camera.mirrored`（描くところまで） | core `SceneCodecTest` | 未実装（担当 media） |
-| F-29 音 | PRISM の63機能 | `AudioControls.micGain`・`feedVolume` | media `AudioTest` | 未実装（担当 media） |
-| F-30 遅延 | PRISM の63機能 | — | — | 未実装（担当 media） |
+| F-22 動画・再生リスト・オープニング | PRISM の63機能 | `ui/ScenesScreen`（オープニング）・`ui/LayerSections` → `live/LiveController` → media `playlist/` | core `SceneCodecTest`、media `PlaylistPlayerTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（端末の復号器での動画の再生・そのときの熱） |
+| F-23 お絵描き | PRISM の63機能 | `ui/Drawing`（配信中・場面の編集）→ `live/LiveController` → media `overlay/ArtworkPainter` | core `SceneCodecTest`、media `LayersOnGpuTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（指での描き心地） |
+| F-24 QR | PRISM の63機能 | `ui/LayerSections` → core `qr/QrCode` → media `overlay/ArtworkPainter` | core `QrCodeTest`（ZXing で読み戻す）、media `LayersOnGpuTest`、app `ScreensTest` | 実機待ち（1080p の配信を別の端末で読み取る） |
+| F-25 動き | PRISM の63機能 | `ui/LayerSections`・`ui/StagePanels` → `live/LiveController` → media `overlay/`（`Motion`・`FrameSequence`・`AnimatedTextures`） | core `SceneCodecTest`・`OptionalLoadTest`、media `MotionTest`・`FrameSequenceTest`・`LayersOnGpuTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（見た目・熱） |
+| F-26 コメントを重ねる・自動で消す | PRISM の63機能 | `ui/SceneEditorScreen`・`ui/LayerSections` → `live/LiveController`（`flowingComments`）→ media `overlay/CommentFlow`・`OverlayPlanner` | core `SceneCodecTest`、media `OverlayTest`・`LayersOnGpuTest`、app `StageControlsTest` | 実機待ち（本物のコメントでの見た目） |
+| F-27 画質の拡張 | PRISM の63機能 | `ui/SettingsScreen` → `live/LiveController`（`codecFor`・`FormatWatch`）→ media `encode/`、熱と履歴での下げ方は core | core `DefaultQualityControllerTest`・`DefaultPersonalizerTest`、media `EncoderCatalogTest`・`AnnexBTest`、stream `RtmpDeliveryTest`（HEVC が受信サーバーに届く）、app `StageControlsTest`・`ScreensTest` | 実機待ち（HEVC・1440p・60コマの符号化と、下げて始めるところ。YouTube が受けるか） |
+| F-28 カメラの手動設定 | PRISM の63機能 | `ui/CameraPanel`・`ui/Stage`・`ui/Panels` → `live/LiveController`・`live/StageScene` → media `camera/` | media `CameraCatalogTest`・`CameraChoicesTest`・`GeometryTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（ピント・ISO・シャッター・色合いの効き） |
+| F-29 音 | PRISM の63機能 | `ui/SoundPanel` → `live/LiveController` → media `audio/`（`Mixing`・`MicDevices`・`NoiseReducer`・`Players`） | media `AudioTest`・`NoiseReducerTest`、app `StageControlsTest`・`ScreensTest` | 実機待ち（USB・Bluetooth のマイクの切り替わり・雑音を減らした声の聞こえ方） |
+| F-30 遅延 | PRISM の63機能 | `ui/SettingsScreen`・`ui/LiveScreen`（終え方）→ `live/LiveController`・`live/StreamDelay` → stream `DelayedPublisher`・`DelayLine` | stream `DelayedPublisherTest`・`RtmpDeliveryTest`（本物の受信サーバーで、切れた後も続きが届く）、app `StageControlsTest`・`ScreensTest` | 実機待ち（本物の YouTube での30秒・60秒と、メモリの量） |
 | F-31 予約と枠の設定 | PRISM の63機能 | core `YouTubeLiveApi`（予約の一覧と開始時刻） | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
 | F-32 広告 | PRISM の63機能 | — | — | 未実装（担当 service） |
 | F-33 管理者・制限・ギフト | PRISM の63機能 | core `YouTubeLiveApi`（追放・時間制限） | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
 | F-34 分析・アカウント・履歴 | PRISM の63機能 | `ui/RecapScreen`（仕様 F-14 の分） | — | 未実装（担当 service） |
 | F-35 ログインなしのコメント | PRISM の63機能 | core `PublicLiveLookup` | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
-| F-36 素材の一覧 | PRISM の63機能 | `store/AssetStore` | — | 未実装（担当 media） |
+| F-36 素材の一覧 | PRISM の63機能 | `ui/LibraryScreen` → `ui/AppViewModel` → `store/AssetStore`・`scene/SceneEdits` | app `AssetStoreTest`・`SceneEditsTest`・`ScreensTest` | 実機待ち（写真・ファイルの選択画面からの取り込み） |
 
 「未実装」の行の「場所」は、先に置いた型と口。画面からは、まだ使えない。PRISM の番号ごとの状態は `prism-coverage.md`。
 

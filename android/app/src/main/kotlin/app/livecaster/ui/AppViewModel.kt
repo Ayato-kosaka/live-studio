@@ -5,6 +5,7 @@ import android.content.IntentSender
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.compose.runtime.mutableStateListOf
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.livecaster.AppGraph
@@ -36,11 +37,17 @@ import app.livecaster.scene.SceneUpdate
 import app.livecaster.scene.activeFor
 import app.livecaster.scene.newId
 import app.livecaster.scene.withScene
+import app.livecaster.scene.withoutAsset
 import app.livecaster.store.AppSettings
+import app.livecaster.store.Asset
 import app.livecaster.store.BgmChoice
+import app.livecaster.store.BgmTrack
 import app.livecaster.store.Destination
+import app.livecaster.store.ImportFailure
+import app.livecaster.store.ImportResult
 import app.livecaster.store.OpenSession
 import app.livecaster.store.Recap
+import app.livecaster.store.SoundSettings
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.store.save
 import java.io.File
@@ -68,6 +75,9 @@ sealed interface Screen {
     data object Scenes : Screen
 
     data class SceneEditor(val sceneId: String) : Screen
+
+    /** 取り込んだ素材（F-36）。 */
+    data object Library : Screen
 
     data object Settings : Screen
 
@@ -244,28 +254,44 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         viewModelScope.launch { graph.keys.clear() }
     }
 
-    fun chooseBgm(uri: Uri) {
+    fun changeBgm(transform: (BgmChoice) -> BgmChoice) = change { it.copy(bgm = transform(it.bgm)) }
+
+    fun changeSound(transform: (SoundSettings) -> SoundSettings) = change { it.copy(sound = transform(it.sound)) }
+
+    /** 曲を並びの後ろに足す。 */
+    fun addBgm(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         viewModelScope.launch {
             val resolver = graph.context.contentResolver
-            val title = withContext(Dispatchers.IO) {
-                try {
-                    // 次に開いたときも読めるように、許可を残してもらう。
-                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                        if (it.moveToFirst()) it.getString(0) else null
-                    } ?: "曲"
-                } catch (_: RuntimeException) {
-                    // 許可が無いときのほか、選んだ先のアプリが、中の失敗をそのまま投げてくることがある。
-                    null
+            val tracks = withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    try {
+                        // 次に開いたときも読めるように、許可を残してもらう。
+                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        }
+                        BgmTrack(uri.toString(), name?.substringBeforeLast('.') ?: "曲")
+                    } catch (_: RuntimeException) {
+                        // 許可が無いときのほか、選んだ先のアプリが、中の失敗をそのまま投げてくることがある。
+                        null
+                    }
                 }
             }
-            if (title == null) {
-                say("この曲は使えません")
-            } else {
-                save {
-                    val before = it.bgm ?: BgmChoice(uri = "", title = "")
-                    it.copy(bgm = before.copy(uri = uri.toString(), title = title.substringBeforeLast('.')))
-                }
+            if (tracks.size < uris.size) say(if (tracks.isEmpty()) "この曲は使えません" else "使えない曲がありました")
+            if (tracks.isNotEmpty()) {
+                save { it.copy(bgm = it.bgm.copy(tracks = (it.bgm.tracks + tracks).distinctBy(BgmTrack::uri).take(MAX_BGM_TRACKS))) }
+            }
+        }
+    }
+
+    fun removeBgm(tracks: List<BgmTrack>) {
+        changeBgm { it.copy(tracks = it.tracks - tracks.toSet()) }
+        tracks.forEach {
+            try {
+                graph.context.contentResolver.releasePersistableUriPermission(it.uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // もう許可が無い。
             }
         }
     }
@@ -454,19 +480,69 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         back()
     }
 
-    fun importImage(uri: Uri, onReady: (String) -> Unit) {
-        viewModelScope.launch { graph.assets.importImage(uri)?.let(onReady) ?: say("この画像は使えません") }
+    // ---- 素材
+
+    val assets = graph.assets.assets
+
+    private val importingState = MutableStateFlow(false)
+
+    /** 動画などを写しているあいだ true。 */
+    val importing: StateFlow<Boolean> = importingState.asStateFlow()
+
+    fun importImage(uri: Uri, onReady: (String) -> Unit) = import(onReady, "この画像は使えません") { graph.assets.importImage(uri) }
+
+    fun importMaterial(material: Material, onReady: (String) -> Unit) = import(onReady, "素材を取れませんでした") {
+        graph.remote.material(material)?.let { graph.assets.importImage(it, material.name) } ?: ImportResult.Failed(ImportFailure.UNREADABLE)
     }
 
-    fun importMaterial(material: Material, onReady: (String) -> Unit) {
+    fun importSound(uri: Uri, onReady: (String) -> Unit) = import(onReady, "この音は使えません") { graph.assets.importSound(uri) }
+
+    /** 順に流すもの（F-22）。選んだ順に、1つずつ写す。 */
+    fun importMany(uris: List<Uri>, onReady: (String) -> Unit) {
         viewModelScope.launch {
-            graph.remote.material(material)?.let { graph.assets.importImage(it) }?.let(onReady) ?: say("素材を取れませんでした")
+            importingState.value = true
+            uris.forEach { report(graph.assets.importAny(it), onReady, "読めないものがありました") }
+            importingState.value = false
         }
     }
 
-    fun importSound(uri: Uri, onReady: (String) -> Unit) {
-        viewModelScope.launch { graph.assets.importSound(uri)?.let(onReady) ?: say("この音は使えません") }
+    private fun import(onReady: (String) -> Unit, failure: String, body: suspend () -> ImportResult) {
+        viewModelScope.launch {
+            importingState.value = true
+            report(body(), onReady, failure)
+            importingState.value = false
+        }
     }
+
+    private fun report(result: ImportResult, onReady: (String) -> Unit, failure: String) = when (result) {
+        is ImportResult.Done -> {
+            if (result.stilled) say("大きい画像なので、動かさずに使います")
+            onReady(result.id)
+        }
+        is ImportResult.Failed -> say(
+            when (result.cause) {
+                ImportFailure.UNREADABLE -> failure
+                ImportFailure.TOO_LARGE -> "大きすぎて使えません"
+                ImportFailure.NO_SPACE -> "空き容量が足りません"
+            },
+        )
+    }
+
+    /** 素材を消す。使っている場面からも外す（F-36）。 */
+    fun deleteAsset(asset: Asset) {
+        viewModelScope.launch {
+            val update = graph.scenes.update { it.withoutAsset(asset.id) }
+            if (update == SceneUpdate.REJECTED) {
+                say("消せませんでした")
+                return@launch
+            }
+            save { if (it.standbyImageId == asset.id) it.copy(standbyImageId = null) else it }
+            graph.assets.remove(asset.id)
+        }
+    }
+
+    /** 待機の絵を選ぶ（F-28）。null なら決まった文字に戻す。 */
+    fun setStandbyImage(assetId: String?) = change { it.copy(standbyImageId = assetId) }
 
     // ---- まとめ
 
@@ -522,7 +598,8 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         settings.first { it != null }
     }
 
-    private companion object {
-        const val NOT_SAVED = "保存できませんでした"
+    companion object {
+        const val MAX_BGM_TRACKS = 50
+        private const val NOT_SAVED = "保存できませんでした"
     }
 }

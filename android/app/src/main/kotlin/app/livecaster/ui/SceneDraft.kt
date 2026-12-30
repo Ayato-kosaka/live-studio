@@ -121,6 +121,27 @@ object NewLayers {
         cornerRadius = 0.04f,
     )
 
+    /** 横長の動画が、そのままの形で入る。 */
+    fun playlist(assetIds: List<String>, orientation: Orientation) = Layer.Playlist(
+        id = newId(),
+        frame = if (orientation == Orientation.PORTRAIT) Frame(0f, 0.34f, 1f, 0.3164f) else Frame(0.55f, 0.06f, 0.42f, 0.42f),
+        assetIds = assetIds,
+    )
+
+    /** 画面の上で正方形になる。1080p の配信をスマートフォンで見ても読み取れる大きさ。 */
+    fun qr(content: String, orientation: Orientation) = Layer.Qr(
+        id = newId(),
+        frame = if (orientation == Orientation.PORTRAIT) Frame(0.6f, 0.12f, 0.34f, 0.19125f) else Frame(0.78f, 0.58f, 0.19125f, 0.34f),
+        content = content,
+    )
+
+    fun comments(orientation: Orientation) = Layer.Comments(
+        id = newId(),
+        frame = if (orientation == Orientation.PORTRAIT) Frame(0.04f, 0.67f, 0.7f, 0.22f) else Frame(0.02f, 0.4f, 0.36f, 0.5f),
+    )
+
+    fun drawing() = Layer.Drawing(id = newId())
+
     /** [ratio] は画像の幅÷高さ。 */
     fun image(assetId: String, ratio: Float, orientation: Orientation): Layer.Image {
         val screen = if (orientation == Orientation.PORTRAIT) 9f / 16f else 16f / 9f

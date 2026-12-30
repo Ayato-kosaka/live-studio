@@ -5,7 +5,10 @@ import app.livecaster.core.scene.CameraFacing
 import app.livecaster.media.CameraControls
 import app.livecaster.media.EngineCapabilities
 import app.livecaster.media.EngineFailure
+import app.livecaster.media.MicDevice
 import app.livecaster.media.gl.SourceShape
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * 映像と音の入口。端末のカメラとマイク（[DeviceInputs]）を、録画したファイルや生成した絵（[SyntheticInputs]）に差し替えられる。
@@ -13,6 +16,9 @@ import app.livecaster.media.gl.SourceShape
  */
 interface MediaInputs {
     val capabilities: EngineCapabilities
+
+    /** つながっているマイク。見る人がいるあいだだけ、抜き差しを知らせる。 */
+    val microphones: Flow<List<MicDevice>> get() = flowOf(emptyList())
 
     /** 許可が足りなければ false。 */
     fun hasPermission(): Boolean
@@ -33,6 +39,8 @@ data class FrameRequest(
     val controls: CameraControls,
     /** 前後のカメラを同時に使う。 */
     val concurrent: Boolean = false,
+    /** [CameraControls.focus] が、この元の絵（届いたまま）のどこか。左上が (0, 0)、右下が (1, 1)。 */
+    val focusAt: Pair<Float, Float>? = null,
 )
 
 /**
@@ -97,6 +105,9 @@ interface MicSource : AutoCloseable {
 
     /** [buffer] がいっぱいになるまで待つ。false なら読めなくなった（呼ぶ側が閉じて開き直す）。 */
     fun read(buffer: ShortArray): Boolean
+
+    /** 使うマイク（[MicDevice.key]）。null か、つながっていなければ端末のマイク。次の [open] から効く。 */
+    fun select(key: String?) = Unit
 
     /** 直前の [read] の先頭の音を拾った時刻。端末の起動からの経過（ナノ秒）。 */
     fun lastBlockStartNs(): Long

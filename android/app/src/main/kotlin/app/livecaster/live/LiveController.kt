@@ -15,6 +15,7 @@ import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityController
 import app.livecaster.core.control.QualityState
 import app.livecaster.core.control.ThermalInput
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.MetricSample
 import app.livecaster.core.metrics.SessionHeader
@@ -25,10 +26,12 @@ import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
-import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.OverlayContent
+import app.livecaster.core.scene.Reaction
+import app.livecaster.core.scene.ReactionKind
 import app.livecaster.core.scene.Scene
+import app.livecaster.core.scene.Stroke
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.IngestStatus
@@ -44,8 +47,11 @@ import app.livecaster.media.CameraControls
 import app.livecaster.media.EngineConfig
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
+import app.livecaster.media.FocusPoint
+import app.livecaster.media.MicDevice
 import app.livecaster.media.RecordingConfig
 import app.livecaster.media.RecordingState
+import app.livecaster.media.WhiteBalance
 import app.livecaster.remote.RemoteConfig
 import app.livecaster.scene.SceneRepository
 import app.livecaster.scene.activeFor
@@ -58,8 +64,10 @@ import app.livecaster.store.OpenSession
 import app.livecaster.store.OpenSessionStore
 import app.livecaster.store.Recap
 import app.livecaster.store.RecapStore
+import app.livecaster.store.SoundSettings
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.store.save
+import app.livecaster.stream.DelayedPublisher
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.stream.PublishTarget
@@ -81,6 +89,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
@@ -155,14 +164,20 @@ class LiveController(
     private var usageApplied = false
     private var previewWanted = false
     private var shownEffects = EffectSettings()
+    private val stage = MutableStateFlow(StageNow())
+    private var openingJob: Job? = null
+    private var draining: Job? = null
     private val spam = SpamWatch()
 
     /** 迷惑かもしれないコメント（F-10）。選ぶだけで、消すのは配信者。 */
     val suspects: StateFlow<List<SpamSuspect>> = spam.suspects
-    private val alerts = AlertQueue { scenes.collection.value.active.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
 
-    /** 配信に出している場面。端末・遠隔設定で使えないものは除いてある。 */
-    val shownScene: Flow<Scene> = combine(scenes.collection.map { it.active }, fixedRemote, ::allowed).distinctUntilChanged()
+    private val shown = MutableStateFlow(scenes.collection.value.active)
+
+    /** 映像に出している場面。端末・遠隔設定で使えないものは除き、オープニングなどの重ねたものを入れてある。 */
+    val shownScene: StateFlow<Scene> = shown.asStateFlow()
+    private val reaction = MutableStateFlow<Reaction?>(null)
+    private val alerts = AlertQueue { shown.value.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
 
     init {
         scope.launch {
@@ -171,13 +186,14 @@ class LiveController(
         }
         scope.launch { engine.state.collect { s -> current.update { it.copy(engine = s) } } }
         scope.launch { engine.problems.collect { p -> current.update { it.copy(problems = p.active) } } }
-        scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak, bgmFailed = s.bgmFailed) } } }
+        scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak, bgmFailed = s.bgmFailed, reducedVideo = s.reducedVideo) } } }
         scope.launch { engine.recording.collect(::onRecording) }
-        scope.launch { shownScene.collect(engine::setScene) }
         scope.launch {
-            settings.map { mapOf(FeedSource.EXTERNAL_CAMERA to it.externalCameraVolume, FeedSource.SCREEN to it.screenVolume) }.distinctUntilChanged().collect { volumes ->
-                current.update { it.copy(audio = it.audio.copy(feedVolume = volumes)) }
-                pushAudio()
+            combine(scenes.collection, stage, settings.map { it.standbyImageId }.distinctUntilChanged(), remote) { all, now, standby, config ->
+                all.shown(now, standby, config, engine.capabilities)
+            }.distinctUntilChanged().collect {
+                shown.value = it
+                engine.setScene(it)
             }
         }
         scope.launch {
@@ -193,8 +209,8 @@ class LiveController(
         }
         scope.launch {
             combine(settings, remote, device.state.map { it.inCall }.distinctUntilChanged()) { s, config, inCall ->
-                (s.muteDuringCalls && inCall) to s.bgm?.takeIf { config.isOn(Feature.BGM) }?.let {
-                    BgmSettings(it.uri.toUri(), it.volume, it.loop, it.duckWhileSpeaking)
+                (s.muteDuringCalls && inCall) to s.bgm.takeIf { config.isOn(Feature.BGM) && it.tracks.isNotEmpty() }?.let {
+                    BgmSettings(it.tracks.map { track -> track.uri.toUri() }, it.volume, it.loop, it.duckWhileSpeaking)
                 }
             }.distinctUntilChanged().collect { (mutedByCall, bgm) ->
                 current.update { it.copy(mutedByCall = mutedByCall, audio = it.audio.copy(bgm = bgm)) }
@@ -202,10 +218,23 @@ class LiveController(
             }
         }
         scope.launch {
-            combine(parts.chat?.pinned ?: flowOf(null), alerts.current, caption) { pinned, alert, words ->
-                OverlayContent(pinned, alert, caption = words)
+            combine(settings.map { it.sound }, remote) { sound, config -> if (config.isOn(Feature.NOISE_REDUCTION)) sound else sound.copy(noiseReduction = false) }
+                .distinctUntilChanged().collect(::showSound)
+        }
+        scope.launch {
+            combine(parts.chat?.pinned ?: flowOf(null), alerts.current, flowingComments(), caption, reaction) { pinned, alert, comments, words, reaction ->
+                OverlayContent(pinned, alert, comments = comments, caption = words, reaction = reaction)
             }.distinctUntilChanged().collect(engine::setOverlay)
         }
+    }
+
+    /** 映像に流すコメント（F-26）。置いていないあいだは、コメントの更新を追わない。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun flowingComments(): Flow<List<ChatEvent>> {
+        val chat = parts.chat ?: return flowOf(emptyList())
+        return shown.map { scene -> scene.layers.firstNotNullOfOrNull { (it as? Layer.Comments)?.takeIf(Layer::visible) }?.maxCount ?: 0 }
+            .distinctUntilChanged()
+            .flatMapLatest { count -> if (count == 0) flowOf(emptyList()) else chat.display.map { it.events.takeLast(count) } }
     }
 
     /** 話した言葉の字幕（F-21）。null で消す。 */
@@ -249,6 +278,9 @@ class LiveController(
             orientation = setting.orientation,
             // 準備の画面では、熱くても映りを見せる。
             quality = startController(suggestion.config).state.copy(preview = PreviewMode.FULL),
+            keyFrameIntervalSec = setting.keyFrameIntervalSec,
+            codec = setting.codecFor(remote.value, engine.capabilities),
+            animatedImages = remote.value.isOn(Feature.MOTION),
         )
         if (config == preparedFor && engine.state.value == EngineState.Ready) return true
         releaseEngine()
@@ -272,6 +304,8 @@ class LiveController(
         // ライトは、次に開いたときに点いたままにしない。
         if (current.value.camera.torch) changeCamera { it.copy(torch = false) }
     }
+
+    private fun AppSettings.delayMs(): Long = if (remote.value.isOn(Feature.STREAM_DELAY)) delaySec * 1_000L else 0
 
     private suspend fun suggest(setting: AppSettings): StartSuggestion {
         val decision = remote.value.decision
@@ -297,9 +331,11 @@ class LiveController(
                 ),
             )
         }
-        suggested.value = result
-        applyUsage(result)
-        return result
+        // 溜めておける量に合わせる。始めてから捨てるより、始めに少し下げるほうがよい。
+        val limited = result.copy(config = StreamDelay.limit(result.config, setting.delayMs()))
+        suggested.value = limited
+        applyUsage(limited)
+        return limited
     }
 
     /** よく使う場面と効果を、アプリを開いて最初の準備のときだけ初期値にする。そのあとに選んだものは上書きしない。 */
@@ -345,14 +381,32 @@ class LiveController(
 
     /**
      * 配信を終える。[completeBroadcast] が false なら、この端末だけ止めて配信枠を残す（別の端末で続けるため）。
+     * 遅らせて送っているとき、[sendRest] なら撮るのだけを終え、溜めた残りを送り切ってから終える。
      */
-    fun end(completeBroadcast: Boolean) {
+    fun end(completeBroadcast: Boolean, sendRest: Boolean = false) {
         scope.launch {
             transition.withLock {
                 val live = session ?: return@withLock
-                endLocked(live, completeBroadcast)
+                endLocked(live, completeBroadcast, sendRest)
             }
         }
+    }
+
+    /** 残りを送り切るのをやめて、すぐ終える。 */
+    fun skipRest() {
+        draining?.cancel()
+    }
+
+    /** 撮るのを終え、溜めた残りを送り切る。接続の見張りは動かしたままなので、途中で切れてもつなぎ直す。 */
+    private suspend fun sendRest(live: Session, delayed: DelayedPublisher) {
+        live.engineWatch?.cancelAndJoin()
+        engine.stop()
+        current.update { it.copy(sendingRest = true) }
+        val job = live.jobs.launch { delayed.drain() }
+        draining = job
+        job.join()
+        draining = null
+        current.update { it.copy(sendingRest = false) }
     }
 
     private suspend fun startLocked(request: StartRequest) {
@@ -400,7 +454,7 @@ class LiveController(
         val live = Session(
             target = target,
             api = parts.liveApi.takeIf { broadcast != null },
-            publisher = parts.newPublisher(),
+            publisher = parts.newPublisher(setting.delayMs()),
             quality = startController(config),
             log = parts.sessionLogs.create(
                 SessionHeader(
@@ -424,11 +478,22 @@ class LiveController(
         live.jobs.launch { live.publisher.keyFrameRequests.collect { engine.requestKeyFrame() } }
         engine.applyQuality(live.quality.state)
         engine.addSink(live.publisher)
+        val opening = scenes.collection.value.openingFor(setting.orientation).takeIf { request !is StartRequest.Continue && remote.value.isOn(Feature.PLAYLIST) }
+        if (opening != null) stage.update { it.copy(sceneId = opening.sceneId) }
+        val format = FormatWatch().takeIf { checkNotNull(preparedFor).codec == VideoCodec.HEVC }
+        format?.let(engine::addSink)
         // 送り先を決めているあいだ（通信で数秒）にも、カメラや GPU は失われる。
         engine.start()
         if (engine.state.value !is EngineState.Running) return engine.state.value.toStartFailure()
+        if (format != null) {
+            withTimeoutOrNull(FORMAT_WAIT_MS) { format.await() }
+            engine.removeSink(format)
+        }
         live.publisher.start(target)
         live.jobs.launch { live.publisher.state.collect { state -> current.update { it.copy(publish = state) } } }
+        live.delayed?.let { delayed ->
+            live.jobs.launch { delayed.progress.collect { progress -> current.update { it.copy(delay = progress) } } }
+        }
 
         val (video, reached) = combine(engine.state, live.publisher.state, ::Pair).first { (video, sending) ->
             video is EngineState.Failed || sending is PublishState.Live || sending is PublishState.Failed
@@ -449,8 +514,38 @@ class LiveController(
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
         run(live, broadcast)
+        if (opening != null) runOpening(live, opening.durationMs)
         if (setting.autoRecord) startRecording()
         return null
+    }
+
+    /** 決めた長さだけオープニングを映し、本編へ移る（F-22）。場面を選び直したら、すぐ移る。 */
+    private fun runOpening(live: Session, durationMs: Long) {
+        current.update { it.copy(openingEndsAtMs = parts.clock.monotonicMs() + durationMs) }
+        openingJob = live.jobs.launch {
+            withTimeoutOrNull(durationMs) { scenes.collection.map { it.activeSceneId }.distinctUntilChanged().drop(1).first() }
+            leaveOpening()
+        }
+    }
+
+    /** オープニングを切り上げて、本編へ移る。 */
+    fun endOpening() {
+        openingJob?.cancel()
+        leaveOpening()
+    }
+
+    private fun leaveOpening() {
+        openingJob = null
+        stage.update { it.copy(sceneId = null) }
+        current.update { it.copy(openingEndsAtMs = null) }
+    }
+
+    /** 配信1回だけの操作を、元に戻す。 */
+    private fun clearStage() {
+        openingJob = null
+        reaction.value = null
+        stage.value = StageNow()
+        current.update { it.copy(cameraOff = false, openingEndsAtMs = null, drawing = emptyList(), delay = null) }
     }
 
     /** 送り先を決める。配信キーが無ければ null。 */
@@ -483,7 +578,7 @@ class LiveController(
     private fun run(live: Session, broadcast: Broadcast?) {
         live.jobs.launch { markConnection(live) }
         live.jobs.launch { keepSending(live) }
-        live.jobs.launch { watchEngine(live) }
+        live.engineWatch = live.jobs.launch { watchEngine(live) }
         live.jobs.launch { everySecond(live) }
         live.jobs.launch { device.networkChanges.collect { live.publisher.onNetworkChanged() } }
         live.jobs.launch {
@@ -532,14 +627,16 @@ class LiveController(
             parts.sessionLogs.delete(live.id)
         }
         foreground.leave()
+        clearStage()
         current.update { it.copy(publish = PublishState.Idle, broadcast = null, startedAtMs = null) }
     }
 
-    private suspend fun endLocked(live: Session, completeBroadcast: Boolean) {
+    private suspend fun endLocked(live: Session, completeBroadcast: Boolean, sendRest: Boolean) {
         current.update { it.copy(stage = Stage.ENDING) }
+        val recording = finishRecording()
+        if (sendRest && live.delayed != null) sendRest(live, live.delayed)
         live.stopJobs()
         parts.chat?.stop()
-        val recording = finishRecording()
         live.mark(MarkKind.STREAM_STOPPED)
         engine.removeSink(live.publisher)
         live.publisher.stop()
@@ -561,6 +658,7 @@ class LiveController(
         recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
         if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
         spam.clear()
+        clearStage()
         session = null
         ignoreSuggestion = false
         foreground.leave()
@@ -687,10 +785,10 @@ class LiveController(
             engine.prepare(checkNotNull(preparedFor).copy(quality = live.quality.state))
             if (engine.state.value == EngineState.Ready) {
                 live.sending.withLock {
-                    // 映像の時刻が 0 に戻るので、送信も始め直す。
-                    live.publisher.stop()
+                    // 映像の時刻が 0 に戻るので、送信も始め直す。遅らせているときは、溜めた分が消えるので止めない（時刻は中で続きにする）。
+                    if (live.delayed == null) live.publisher.stop()
                     engine.start()
-                    if (engine.state.value is EngineState.Running) live.publisher.start(live.target)
+                    if (engine.state.value is EngineState.Running && live.publisher.state.value == PublishState.Idle) live.publisher.start(live.target)
                 }
                 if (live.wantsRecording && engine.state.value is EngineState.Running) startRecording()
                 // しばらく続けて動いたら、次に失敗したときはすぐ作り直す。
@@ -821,8 +919,8 @@ class LiveController(
     }
 
     fun flipCamera() {
-        // ライトは背面だけなので、切り替えるときに消す。倍率と明るさは、カメラごとに範囲が違う。
-        changeCamera { it.copy(zoom = 1f, exposureEv = 0f, torch = false) }
+        // ライトは背面だけなので、切り替えるときに消す。倍率と、手で決めた明るさやピントは、カメラごとに範囲が違う。
+        changeCamera { it.automatic().copy(zoom = 1f, torch = false) }
         scope.launch {
             scenes.update { it.withScene(it.active.flippedCamera()) }
             session?.mark(MarkKind.CAMERA_SWITCHED)
@@ -846,6 +944,45 @@ class LiveController(
     fun setExposure(ev: Float) = changeCamera { it.copy(exposureEv = ev) }
 
     fun setTorch(on: Boolean) = changeCamera { it.copy(torch = on) }
+
+    /** 押したところにピントを合わせて固定する。[x]・[y] は配信の画の中の割合。 */
+    fun focusAt(x: Float, y: Float) {
+        if (activeCamera()?.hasFocusPoint == true) changeCamera { it.copy(focus = FocusPoint(x.coerceIn(0f, 1f), y.coerceIn(0f, 1f))) }
+    }
+
+    fun setIso(iso: Int?) = changeCamera { it.copy(iso = iso) }
+
+    fun setShutter(ns: Long?) = changeCamera { it.copy(shutterNs = ns) }
+
+    fun setWhiteBalance(value: WhiteBalance?) = changeCamera { it.copy(whiteBalance = value) }
+
+    /** ピント・明るさ・色を、自動に戻す。 */
+    fun automaticCamera() = changeCamera { it.automatic() }
+
+    /** カメラを隠す・戻す（F-28）。声はそのまま入る。 */
+    fun setCameraOff(off: Boolean) {
+        stage.update { it.copy(cameraOff = off) }
+        current.update { it.copy(cameraOff = off) }
+    }
+
+    /** 映像の上に描いた線を差し替える。描き終えた線ごとに呼ぶ。 */
+    fun setDrawing(strokes: List<Stroke>) {
+        stage.update { it.copy(drawing = strokes) }
+        current.update { it.copy(drawing = strokes) }
+    }
+
+    /** 感情の効果を1回出す（F-25）。 */
+    fun react(kind: ReactionKind) {
+        if (remote.value.isOn(Feature.MOTION)) reaction.update { Reaction((it?.id ?: 0) + 1, kind) }
+    }
+
+    /** 保存せずに効かせる。つまみを動かしている途中に使う。 */
+    fun showSound(sound: SoundSettings) {
+        current.update { it.copy(audio = sound.applyTo(it.audio)) }
+        pushAudio()
+    }
+
+    val microphones: StateFlow<List<MicDevice>> = engine.microphones
 
     /** 題・公開範囲を変える（F-02）。 */
     fun updateBroadcast(title: String, privacy: Privacy) {
@@ -919,26 +1056,6 @@ class LiveController(
         engine.setAudioControls(current.value.audio)
     }
 
-    /** 端末・遠隔設定で使えないものを、映像からも外す。保存した場面は変えない。 */
-    private fun allowed(scene: Scene, config: RemoteConfig): Scene = scene.copy(
-        layers = scene.layers.filter {
-            when (it) {
-                is Layer.Widget -> config.isOn(Feature.WIDGET)
-                is Layer.Feed -> config.isOn(
-                    when (it.source) {
-                        FeedSource.EXTERNAL_CAMERA -> Feature.EXTERNAL_CAMERA
-                        FeedSource.SCREEN -> Feature.SCREEN_SHARE
-                    },
-                )
-                is Layer.Playlist -> config.isOn(Feature.PLAYLIST)
-                is Layer.Comments -> config.isOn(Feature.COMMENT_OVERLAY)
-                is Layer.Captions -> config.isOn(Feature.CAPTIONS)
-                is Layer.CameraPip -> config.isOn(Feature.DUAL_CAMERA) && engine.capabilities.frontAndBackTogether
-                else -> true
-            }
-        },
-    )
-
     private fun EngineState.toStartFailure(): StartFailure = when ((this as? EngineState.Failed)?.cause) {
         EngineFailure.PERMISSION -> StartFailure.PERMISSION
         EngineFailure.CAMERA_BUSY, EngineFailure.CAMERA -> StartFailure.CAMERA
@@ -967,6 +1084,9 @@ class LiveController(
         const val MIN_KBPS = 1_000
         const val TAG = "LiveController"
         const val RESTART_DELAY_MS = 3_000L
+
+        /** 映像の形が決まるまで。始められずに H.264 へ下げるまでの長さを含む。 */
+        const val FORMAT_WAIT_MS = 5_000L
 
         /** 作り直しが効いたと見てよい長さ。 */
         const val STEADY_MS = 10_000L

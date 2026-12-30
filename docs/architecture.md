@@ -13,8 +13,8 @@ android/            Gradle（AGP 9.5.3・Kotlin 2.5.0・compileSdk 37.1・target
     net/            同じ回線の相手かどうか
     remote/         遠隔の設定を読み、止める機能と数を決める（取りに行くのは app）
     encoded/        符号化済みの映像・音の型（media が作り、stream と録画が受け取る）
-  stream/           純粋な Kotlin/JVM。RTMP(S) 送信・再接続・送信待ちの管理、外部カメラの RTMP 受信（`receive/`）
-  media/            Android ライブラリ。カメラ・GPU 合成・符号化・音・録画。`input/feed/` は外部カメラの復号、`input/screen/` は画面の取り込み
+  stream/           純粋な Kotlin/JVM。RTMP(S) 送信・再接続・送信待ちの管理・遅延、外部カメラの RTMP 受信（`receive/`）
+  media/            Android ライブラリ。カメラ・GPU 合成・符号化・音・録画・動画の再生。`input/feed/` は外部カメラの復号、`input/screen/` は画面の取り込み
   app/              画面（Compose）・前面サービス・組み立て
 ios/
   LiveCore/         Swift Package。core と同じ中身。Linux で試験できる

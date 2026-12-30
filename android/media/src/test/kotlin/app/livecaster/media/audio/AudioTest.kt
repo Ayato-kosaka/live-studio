@@ -1,7 +1,12 @@
 package app.livecaster.media.audio
 
+import android.net.Uri
 import app.livecaster.core.scene.FeedSource
 import app.livecaster.media.input.FeedAudio
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.math.PI
 import kotlin.math.abs
@@ -14,7 +19,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class AudioTest {
     private fun sine(frames: Int, hz: Double, level: Float, rate: Int = AudioSpec.SAMPLE_RATE, from: Int = 0) =
         FloatArray(frames) { (sin(2 * PI * hz * (it + from) / rate) * level).toFloat() }
@@ -212,5 +220,50 @@ class AudioTest {
         assertTrue(clock.place(0).drop)
         val next = clock.place(slot.ptsNs + (slot.silenceBlocks + 1) * block)
         assertEquals(slot.ptsNs + (slot.silenceBlocks + 1) * block, next.ptsNs)
+    }
+
+    @Test
+    fun 曲は順に流し_読めない曲は飛ばし_全部だめなら知らせて終わる() {
+        val a = Uri.parse("file:///a")
+        val broken = Uri.parse("file:///broken")
+        val b = Uri.parse("file:///b")
+        val order = CopyOnWriteArrayList<Uri>()
+        val failed = CountDownLatch(1)
+        fun player(tracks: List<Uri>, loop: Boolean) = BgmPlayer(
+            tracks,
+            loop,
+            { uri, output ->
+                if (uri == broken) throw IOException("読めない")
+                order += uri
+                output.write(FloatArray(200) { 0.5f }, 100)
+            },
+            { failed.countDown() },
+        )
+        player(listOf(a, broken, b), loop = false).use { bgm ->
+            val out = FloatArray(500)
+            val until = System.nanoTime() + 5_000_000_000
+            while (order.size < 2 && System.nanoTime() < until) Thread.sleep(1)
+            Thread.sleep(20)
+            bgm.read(out)
+            assertEquals(listOf(a, b), order.toList())
+            assertEquals(400, out.count { it == 0.5f })
+            assertEquals(1, failed.count)
+        }
+        player(listOf(broken, broken), loop = true).use { assertTrue(failed.await(5, TimeUnit.SECONDS)) }
+    }
+
+    @Test
+    fun 通知と動画の音量は別々に効く() {
+        fun mixed(alert: Float, playlist: Float): Double {
+            val block = AudioMixer.Block()
+            block.alert.fill(0.2f)
+            block.playlist.fill(0.1f)
+            val mixer = AudioMixer()
+            repeat(20) { mixer.mix(block, 1f, 0f, false, alertTarget = alert, playlistTarget = playlist) }
+            return rms(block.out)
+        }
+        assertEquals(0.3, mixed(1f, 1f), 0.01)
+        assertEquals(0.1, mixed(0f, 1f), 0.01)
+        assertEquals(0.2, mixed(1f, 0f), 0.01)
     }
 }

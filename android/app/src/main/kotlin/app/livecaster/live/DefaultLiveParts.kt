@@ -88,7 +88,7 @@ class DefaultLiveParts(
 
     override fun personalizer(decision: RemoteDecision): Personalizer = DefaultPersonalizer(decision.thermal, decision.widgetFps)
 
-    override fun newPublisher(): StreamPublisher = RtmpStreamPublisher(clock)
+    override fun newPublisher(delayMs: Long): StreamPublisher = StreamDelay.wrap(RtmpStreamPublisher(clock), clock, delayMs)
 
     override fun newQualityController(config: QualityConfig) = DefaultQualityController(config)
 }

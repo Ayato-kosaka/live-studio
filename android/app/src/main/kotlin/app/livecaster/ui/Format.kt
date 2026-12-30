@@ -37,9 +37,13 @@ fun temperatureText(celsius: Float): String = "%.0f℃".format(Locale.ROOT, cels
 
 fun countText(count: Long): String = "%,d".format(Locale.ROOT, count)
 
+/** あと何秒か。1分を超えても秒で出す（遅らせる長さと見比べるため）。 */
+fun secondsText(ms: Long): String = "${(ms.coerceAtLeast(0) + 999) / 1_000}秒"
+
 fun sizeText(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> "%.1f GB".format(Locale.ROOT, bytes / 1e9)
-    else -> "%.0f MB".format(Locale.ROOT, bytes / 1e6)
+    bytes >= 1_000_000 || bytes == 0L -> "%.0f MB".format(Locale.ROOT, bytes / 1e6)
+    else -> "%.0f KB".format(Locale.ROOT, bytes / 1e3)
 }
 
 fun qualityText(target: QualityTarget): String = "${resolutionText(target.resolution)}・${target.fps}コマ"

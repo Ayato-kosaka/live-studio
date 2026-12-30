@@ -47,7 +47,7 @@ import app.livecaster.store.AppSettings
 import app.livecaster.store.Destination
 import app.livecaster.ui.icons.AppIcons
 
-enum class PanelKind { DESTINATION, SCENES, EFFECTS, MORE, STATUS, END, BROADCAST }
+enum class PanelKind { DESTINATION, SCENES, EFFECTS, MORE, STATUS, END, BROADCAST, CAMERA, SOUND, REACTIONS }
 
 /** 配信前の準備。映りを見ながら、足りないものだけを埋めて始める。 */
 @Composable
@@ -61,7 +61,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
     val remote by model.remote.collectAsStateWithLifecycle()
     var panel by rememberSaveable { mutableStateOf<PanelKind?>(null) }
 
-    LaunchedEffect(settings.orientation, settings.quality) { model.controller.openPreview() }
+    LaunchedEffect(settings.orientation, settings.quality, settings.hevc, settings.keyFrameIntervalSec, settings.delaySec) { model.controller.openPreview() }
 
     val destination = model.destination(settings)
     val ready = when (destination) {
@@ -74,7 +74,9 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
             engine = model.graph.parts.engine,
             orientation = settings.orientation,
             showPreview = true,
-            onZoom = model.controller::zoomBy,
+            touch = StageTouch(model.controller::zoomBy, model.controller::focusAt),
+            focus = status.camera.focus.takeUnless { status.cameraOff },
+            fill = settings.fillPreview,
             overlay = { sideways ->
                 Row(Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     RoundIcon(AppIcons.Settings, "設定", badge = model.hasNews(settings, remote)) { model.open(Screen.Settings) }
@@ -112,7 +114,9 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
             PanelKind.DESTINATION -> DestinationPanel(model, settings, onClose = { panel = null })
             PanelKind.SCENES -> ScenePanel(model, onClose = { panel = null })
             PanelKind.EFFECTS -> EffectsPanel(model, settings, onClose = { panel = null })
-            PanelKind.MORE -> MorePanel(model, settings, status, onClose = { panel = null })
+            PanelKind.MORE -> MorePanel(model, settings, status, onClose = { panel = null }, open = { panel = it }, onDraw = null)
+            PanelKind.CAMERA -> CameraPanel(model, settings, status, onClose = { panel = null })
+            PanelKind.SOUND -> SoundPanel(model, settings, onClose = { panel = null })
             else -> Unit
         }
         val session = interrupted
@@ -197,6 +201,7 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
             action = "もう一度",
             onAction = model.controller::openPreview,
         )
+        status.cameraOff -> NoticeBar("カメラを隠しています。", tone = NoticeTone.INFO, icon = AppIcons.VideocamOff, action = "戻す", onAction = { model.controller.setCameraOff(false) })
         EngineFailure.CAMERA_BUSY in status.problems -> NoticeBar("ほかのアプリがカメラを使っています。")
         !device.online -> NoticeBar("回線がつながっていません。", icon = AppIcons.WifiOff)
         device.batteryPercent != null && device.batteryPercent < 20 && device.charging != true ->

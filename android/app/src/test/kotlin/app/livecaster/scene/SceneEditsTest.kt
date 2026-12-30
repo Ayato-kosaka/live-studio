@@ -108,4 +108,21 @@ class SceneEditsTest {
             assertTrue(placed.x >= 0f && placed.y >= 0f && placed.x + placed.width <= 1f && placed.y + placed.height <= 1f)
         }
     }
+
+    @Test
+    fun removingAnAssetTakesItOutOfEveryScene() {
+        val playlist = NewLayers.playlist(listOf("a.video", "b.audio"), Orientation.PORTRAIT)
+        val image = NewLayers.image("a.png", 1f, Orientation.PORTRAIT)
+        val all = SceneCollection(
+            activeSceneId = "s",
+            scenes = listOf(scene.addLayer(playlist), Scene("t", "別", layers = listOf(image, NewLayers.alert(Orientation.PORTRAIT).copy(imageAssetId = "a.png")))),
+        )
+        assertEquals(listOf("別"), all.scenesUsing("a.png"))
+        assertEquals(listOf("縦"), all.scenesUsing("b.audio"))
+        val without = all.withoutAsset("a.png").withoutAsset("a.video")
+        assertEquals(listOf("b.audio"), (without.scenes[0].layers.last() as Layer.Playlist).assetIds)
+        assertNull((without.scenes[1].layers.single() as Layer.Alert).imageAssetId)
+        assertTrue(without.withoutAsset("b.audio").scenes[0].layers.none { it is Layer.Playlist }, "空の並びは残さない")
+        assertTrue(all.scenesUsing("other").isEmpty())
+    }
 }

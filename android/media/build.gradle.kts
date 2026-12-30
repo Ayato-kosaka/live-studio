@@ -43,6 +43,8 @@ dependencies {
     }
     testRuntimeOnly(libs.tomcat.annotations)
     // 端末の無い場所で、本物のシェーダーをソフトウェア描画（Mesa）で動かして画素を確かめる。
+    // 重ねた QR を、出来上がりの画から読み取る。
+    testImplementation(libs.zxing.core)
     testImplementation(libs.lwjgl.core)
     testImplementation(libs.lwjgl.egl)
     testImplementation(libs.lwjgl.opengles)

@@ -6,7 +6,9 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.view.Surface
 import app.livecaster.core.control.QualityState
+import app.livecaster.core.control.Resolution
 import app.livecaster.core.encoded.EncodedFrameSink
+import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FeedSource
@@ -22,9 +24,13 @@ import app.livecaster.media.EngineProblems
 import app.livecaster.media.EngineState
 import app.livecaster.media.EngineStats
 import app.livecaster.media.LiveEngine
+import app.livecaster.media.ManualExposureRange
+import app.livecaster.media.MicDevice
 import app.livecaster.media.MicTap
 import app.livecaster.media.RecordingConfig
 import app.livecaster.media.RecordingState
+import app.livecaster.media.VideoMode
+import app.livecaster.media.WhiteBalance
 import app.livecaster.core.Clock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,6 +52,8 @@ class FakeEngine(
     override val problems = MutableStateFlow(EngineProblems())
     override val stats = MutableStateFlow(EngineStats())
     override val recording = MutableStateFlow<RecordingState>(RecordingState.Off)
+
+    override val microphones = MutableStateFlow(listOf(MicDevice("built-in", MicDevice.Kind.BUILT_IN, "")))
 
     /** 試験で、次の準備を失敗させる。 */
     var nextPrepareFailure: EngineFailure? = null
@@ -191,10 +199,12 @@ class FakeEngine(
     companion object {
         val DEFAULT_CAPABILITIES = EngineCapabilities(
             cameras = listOf(
-                CameraCapabilities(CameraFacing.BACK, 0.5f, 8f, -2f, 2f, hasTorch = true, hasStabilization = true),
+                CameraCapabilities(CameraFacing.BACK, 0.5f, 8f, -2f, 2f, hasTorch = true, hasStabilization = true, maxFps = 60,
+                    hasFocusPoint = true, manualExposure = ManualExposureRange(50..3_200, 100_000L..33_000_000L), whiteBalances = WhiteBalance.entries.toSet()),
                 CameraCapabilities(CameraFacing.FRONT, 1f, 4f, -2f, 2f, hasTorch = false, hasStabilization = false),
             ),
             frontAndBackTogether = true,
+            videoModes = VideoCodec.entries.flatMap { codec -> Resolution.entries.flatMap { size -> listOf(30, 60).map { VideoMode(codec, size, it) } } }.toSet(),
         )
     }
 }

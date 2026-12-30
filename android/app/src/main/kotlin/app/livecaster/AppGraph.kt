@@ -190,7 +190,7 @@ class AppGraph(
     fun start() {
         scope.launch {
             scenes.load()
-            assets.removeUnused(scenes.collection.value)
+            assets.load()
         }
         scope.launch { recaps.load() }
         scope.launch {

@@ -31,6 +31,7 @@ Google ログインの設定（`livecaster.googleSignIn`）を渡さずに作っ
 | `ACCESS_LOCAL_NETWORK` | 外部カメラ（F-17）とリモコン（F-19）。Android 17 から、使うときに尋ねる |
 | `POST_NOTIFICATIONS` | 配信中の通知 |
 | `WAKE_LOCK` | 画面を消しているあいだも送り続ける |
+| `MODIFY_AUDIO_SETTINGS` | 選んだ Bluetooth のマイクにつなぐ（F-29）。許可の画面は出ない |
 | `app.livecaster.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX が自動で足す、アプリの中だけの権限。利用者には出ない |
 
 位置情報・連絡先・写真やファイル全体の読み取りは求めない。

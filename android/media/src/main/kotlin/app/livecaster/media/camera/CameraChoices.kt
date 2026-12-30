@@ -3,7 +3,10 @@ package app.livecaster.media.camera
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Scene
+import app.livecaster.media.CameraControls
+import app.livecaster.media.ManualExposureRange
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** 場面に合わせて、どのカメラを開くか。 */
 internal data class CameraPlan(val main: CameraFacing?, val pip: CameraFacing?) {
@@ -60,5 +63,55 @@ internal object CameraChoices {
         return intArrayOf(left, top, left + w, top + h)
     }
 
+    /**
+     * 届いた絵の1点 ([x], [y]) を、センサーの上の四角（左・上・右・下）に直す。ピントと明るさを合わせる範囲に使う。
+     * [area] は、いま写っている範囲（左・上・右・下）。[streamAspect] は、横長に置いたときの絵の縦横比。
+     */
+    fun meteringArea(area: IntArray, streamAspect: Float, sensorOrientation: Int, mirrored: Boolean, x: Float, y: Float): IntArray {
+        val ux = if (mirrored) 1 - x else x
+        // 絵は、センサーの向きを時計回りに sensorOrientation 度回して立ててある。それを戻す。
+        val (bx, by) = when (Math.floorMod(sensorOrientation, 360)) {
+            90 -> y to 1 - ux
+            180 -> 1 - ux to 1 - y
+            270 -> 1 - y to ux
+            else -> ux to y
+        }
+        val (left, top, right, bottom) = area
+        val fullW = (right - left).toFloat()
+        val fullH = (bottom - top).toFloat()
+        // センサーと絵の縦横比が違えば、真ん中を軸に、はみ出す側が切られている。
+        val w = minOf(fullW, fullH * streamAspect)
+        val h = minOf(fullH, fullW / streamAspect)
+        val half = minOf(w, h) * METERING_SIZE / 2
+        val cx = (left + (fullW - w) / 2 + bx * w).coerceIn(left + half, right - half)
+        val cy = (top + (fullH - h) / 2 + by * h).coerceIn(top + half, bottom - half)
+        return intArrayOf((cx - half).roundToInt(), (cy - half).roundToInt(), (cx + half).roundToInt(), (cy + half).roundToInt())
+    }
+
+    /** 短辺に対する、合わせる範囲の大きさ。小さすぎると、のっぺりした所で合わない。 */
+    private const val METERING_SIZE = 0.15f
+
     private fun PixelSize.pixels() = width.toLong() * height
+}
+
+/** ISO とシャッターの速さ。 */
+internal data class Exposure(val iso: Int, val shutterNs: Long) {
+    companion object {
+        /** 自動の値がまだ分からないうちに手動にされたときの、屋内でも屋外でも真っ黒にはならない値。 */
+        private val FALLBACK = Exposure(iso = 200, shutterNs = 1_000_000_000L / 100)
+
+        /**
+         * 手で決めた値から、実際に使う組を作る。どちらも決めていなければ null（自動）。
+         * [auto] は、自動だったときの最後の値。1コマより長いシャッターは、コマ数が落ちるので使わない。
+         */
+        fun manual(controls: CameraControls, range: ManualExposureRange?, auto: Exposure?, fps: Int): Exposure? {
+            if (range == null || (controls.iso == null && controls.shutterNs == null)) return null
+            val base = auto ?: FALLBACK
+            val slowest = minOf(range.shutterNs.last, 1_000_000_000L / fps).coerceAtLeast(range.shutterNs.first)
+            return Exposure(
+                iso = (controls.iso ?: base.iso).coerceIn(range.iso),
+                shutterNs = (controls.shutterNs ?: base.shutterNs).coerceIn(range.shutterNs.first, slowest),
+            )
+        }
+    }
 }

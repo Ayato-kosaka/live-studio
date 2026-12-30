@@ -7,8 +7,10 @@ import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.youtube.Privacy
+import app.livecaster.media.AudioControls
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -20,13 +22,45 @@ enum class Destination { ACCOUNT, STREAM_KEY }
 
 /** 端末内の曲。[title] は選んだときのファイル名。 */
 @Serializable
+data class BgmTrack(val uri: String, val title: String)
+
+/** 流す曲の並び。空なら流さない。 */
+@Serializable
 data class BgmChoice(
-    val uri: String,
-    val title: String,
+    val tracks: List<BgmTrack> = emptyList(),
     val volume: Float = 0.3f,
     val loop: Boolean = true,
     val duckWhileSpeaking: Boolean = true,
 )
+
+/** 音量は 1 で元のまま（F-29）。 */
+@Serializable
+data class SoundSettings(
+    val mic: Float = 1f,
+    val alert: Float = 1f,
+    val playlist: Float = 1f,
+    val feeds: Map<FeedSource, Float> = emptyMap(),
+    /** 選んだマイク。抜けているあいだは、端末のマイクで続く。null なら端末のマイク。 */
+    val microphone: String? = null,
+    val noiseReduction: Boolean = false,
+) {
+    fun applyTo(controls: AudioControls): AudioControls = controls.copy(
+        micGain = mic.coerceIn(0f, MAX_VOLUME),
+        alertVolume = alert.coerceIn(0f, MAX_VOLUME),
+        playlistVolume = playlist.coerceIn(0f, MAX_VOLUME),
+        feedVolume = feeds.mapValues { it.value.coerceIn(0f, MAX_VOLUME) },
+        microphone = microphone,
+        noiseReduction = noiseReduction,
+    )
+
+    fun feed(source: FeedSource): Float = feeds[source] ?: 1f
+
+    fun withFeed(source: FeedSource, volume: Float): SoundSettings = copy(feeds = feeds + (source to volume))
+
+    companion object {
+        const val MAX_VOLUME = 2f
+    }
+}
 
 /** 利用者が選んだこと。配信キーはここに入れない（[StreamKeyStore]）。 */
 @Serializable
@@ -39,11 +73,21 @@ data class AppSettings(
     val madeForKids: Boolean? = null,
     val orientation: Orientation = Orientation.PORTRAIT,
     val quality: QualityTarget = QualityTarget(),
+    /** 使える端末でだけ効く。始められなければ H.264 で始める（F-27）。 */
+    val hevc: Boolean = false,
+    val keyFrameIntervalSec: Int = 2,
+    /** 配信に出るのを遅らせる長さ（F-30）。0 なら遅らせない。 */
+    val delaySec: Int = 0,
     val effects: EffectSettings = EffectSettings(),
     val stabilization: Boolean = true,
     /** 通話中は、話し声が配信に入らないようにマイクを切る。 */
     val muteDuringCalls: Boolean = true,
-    val bgm: BgmChoice? = null,
+    val bgm: BgmChoice = BgmChoice(),
+    val sound: SoundSettings = SoundSettings(),
+    /** カメラを隠しているあいだに出す画像（F-28）。null なら決まった文字。 */
+    val standbyImageId: String? = null,
+    /** 映りを画面いっぱいに広げて見る。端が切れて見えるだけで、配信には全部出る。 */
+    val fillPreview: Boolean = false,
     val autoRecord: Boolean = false,
     val recordSplitMinutes: Int = 15,
     val showComments: Boolean = true,
@@ -54,10 +98,8 @@ data class AppSettings(
     val externalCamera: Boolean = false,
     /** 外部カメラの機器に打ち込む合言葉。はじめて入れたときに作る。 */
     val externalCameraKey: String = "",
-    val externalCameraVolume: Float = 1f,
     /** 画面の配信に、端末の音も入れる。 */
     val screenAudio: Boolean = true,
-    val screenVolume: Float = 1f,
 ) {
     companion object {
         /** YouTube のおすすめの範囲に合わせた、解像度・コマ数ごとの既定。 */
@@ -68,9 +110,11 @@ data class AppSettings(
             Resolution.P480 -> 2_000
         }
 
-        /** 画面で選べる解像度。 */
-        val RESOLUTIONS = listOf(Resolution.P1080, Resolution.P720, Resolution.P480)
-        val BITRATES_KBPS = listOf(2_000, 3_000, 4_000, 6_000, 9_000, 12_000)
+        /** 画面で選べる解像度。端末ができないものは、画面の側で外す。 */
+        val RESOLUTIONS = listOf(Resolution.P1440, Resolution.P1080, Resolution.P720, Resolution.P480)
+        val BITRATES_KBPS = listOf(2_000, 3_000, 4_000, 6_000, 9_000, 12_000, 18_000, 24_000)
+        val KEY_FRAME_INTERVALS_SEC = listOf(1, 2, 3)
+        val DELAYS_SEC = listOf(0, 30, 60)
         val SPLIT_MINUTES = listOf(5, 15, 30, 60)
         val DIM_MINUTES = listOf(0, 1, 3, 10)
         val COMMENT_SCALES = listOf(0.85f, 1f, 1.25f, 1.5f)

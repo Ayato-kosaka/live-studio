@@ -104,11 +104,16 @@ internal class AudioMixer {
 
         /** 外からの音。音量を掛けて足し合わせたもの。 */
         val feed = FloatArray(AudioSpec.BLOCK * 2)
+
+        /** 動画と曲の貼り付け（F-22）。 */
+        val playlist = FloatArray(AudioSpec.BLOCK * 2)
         val out = ShortArray(AudioSpec.BLOCK * 2)
     }
 
     private val micGain = SmoothGain(1f)
     private val bgmGain = SmoothGain(0f, rampMs = 200f)
+    private val alertGain = SmoothGain(1f)
+    private val playlistGain = SmoothGain(1f)
     private val speech = SpeechDetector()
     private val ducker = Ducker()
 
@@ -116,7 +121,14 @@ internal class AudioMixer {
     var micPeak = 0f
         private set
 
-    fun mix(block: Block, micTarget: Float, bgmTarget: Float, duck: Boolean) {
+    fun mix(
+        block: Block,
+        micTarget: Float,
+        bgmTarget: Float,
+        duck: Boolean,
+        alertTarget: Float = 1f,
+        playlistTarget: Float = 1f,
+    ) {
         var peak = 0f
         val mic = block.mic
         for (i in mic.indices) {
@@ -127,9 +139,12 @@ internal class AudioMixer {
         val speaking = speech.accept(mic) && duck
         for (i in mic.indices) {
             val bgm = bgmGain.next(bgmTarget) * ducker.next(speaking)
+            val alert = alertGain.next(alertTarget)
+            val playlist = playlistGain.next(playlistTarget)
             for (c in 0..1) {
                 val at = i * 2 + c
-                block.out[at] = toPcm(limit(mic[i] + block.bgm[at] * bgm + block.alert[at] + block.feed[at]))
+                val sum = mic[i] + block.bgm[at] * bgm + block.alert[at] * alert + block.feed[at] + block.playlist[at] * playlist
+                block.out[at] = toPcm(limit(sum))
             }
         }
     }

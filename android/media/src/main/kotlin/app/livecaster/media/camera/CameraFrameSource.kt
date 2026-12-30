@@ -10,6 +10,9 @@ import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
+import android.hardware.camera2.params.MeteringRectangle
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
 import android.os.Build
@@ -53,6 +56,12 @@ internal class CameraFrameSource(
     private var device: CameraDevice? = null
     private var session: CameraCaptureSession? = null
     private var size: PixelSize? = null
+
+    /** いまのカメラで合わせ終えた点。 */
+    private var focusedAt: Pair<Float, Float>? = null
+
+    /** 自動で選ばれている ISO とシャッター。手動に替えたときの、決めていない方の値に使う。 */
+    private var autoExposure: Exposure? = null
     private var opening = false
     private var closed = false
     private var wasBusy = false
@@ -220,6 +229,7 @@ internal class CameraFrameSource(
         val output = surface ?: return
         val chosen = chooseSize() ?: return onOpenFailed(EngineFailure.CAMERA, null)
         val owner = ++sessionGeneration
+        focusedAt = null
         size = chosen
         session = null
         texture?.setDefaultBufferSize(chosen.width, chosen.height)
@@ -273,7 +283,14 @@ internal class CameraFrameSource(
         val output = surface ?: return false
         val current = session ?: return false
         try {
-            current.setSingleRepeatingRequest(buildRequest(camera, output), executor, CAPTURE_IGNORED)
+            current.setSingleRepeatingRequest(buildRequest(camera, output), executor, captured)
+            val focus = focusTarget()
+            if (focus != focusedAt) {
+                // 合わせるきっかけは1コマだけに付ける。くり返しに付けると、合わせ直し続ける。
+                val trigger = if (focus != null) CameraMetadata.CONTROL_AF_TRIGGER_START else CameraMetadata.CONTROL_AF_TRIGGER_CANCEL
+                current.captureSingleRequest(buildRequest(camera, output, trigger), executor, CAPTURE_IGNORED)
+                focusedAt = focus
+            }
             return true
         } catch (e: CameraAccessException) {
             onOpenFailed(EngineFailure.CAMERA, e)
@@ -286,7 +303,27 @@ internal class CameraFrameSource(
         return false
     }
 
-    private fun buildRequest(camera: CameraDevice, output: Surface): CaptureRequest {
+    private fun focusTarget() = request.focusAt?.takeIf { spec.capabilities.hasFocusPoint }
+
+    /** [point] に合わせる範囲。倍率を指定できる端末では、座標も倍率のあとの画で数える決まり。 */
+    private fun meteringRegion(point: Pair<Float, Float>, zoom: Float): Array<MeteringRectangle>? {
+        val stream = size
+        if (stream == null || spec.sensorArea.isEmpty) return null
+        val sensorW = spec.sensorArea.width()
+        val sensorH = spec.sensorArea.height()
+        val shown = if (spec.hasZoomRatio) intArrayOf(0, 0, sensorW, sensorH) else CameraChoices.cropForZoom(sensorW, sensorH, zoom)
+        val (left, top, right, bottom) = CameraChoices.meteringArea(
+            shown,
+            stream.width.toFloat() / stream.height,
+            spec.sensorOrientation,
+            mirrored = spec.capabilities.facing == CameraFacing.FRONT,
+            point.first,
+            point.second,
+        )
+        return arrayOf(MeteringRectangle(Rect(left, top, right, bottom), MeteringRectangle.METERING_WEIGHT_MAX))
+    }
+
+    private fun buildRequest(camera: CameraDevice, output: Surface, focusTrigger: Int? = null): CaptureRequest {
         val caps = spec.capabilities
         val controls = request.controls
         return camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
@@ -294,15 +331,35 @@ internal class CameraFrameSource(
             CameraChoices.fps(spec.fpsRanges, request.fps)?.let {
                 set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(it.min, it.max))
             }
-            set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
-            if (spec.hasContinuousFocus) {
+            val zoom = controls.zoom.coerceIn(caps.minZoom, caps.maxZoom)
+            val exposure = Exposure.manual(controls, caps.manualExposure, autoExposure, request.fps)
+            if (exposure == null) {
+                set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_ON)
+            } else {
+                set(CaptureRequest.CONTROL_AE_MODE, CameraMetadata.CONTROL_AE_MODE_OFF)
+                set(CaptureRequest.SENSOR_SENSITIVITY, exposure.iso)
+                set(CaptureRequest.SENSOR_EXPOSURE_TIME, exposure.shutterNs)
+                set(CaptureRequest.SENSOR_FRAME_DURATION, 1_000_000_000L / request.fps)
+            }
+            val point = focusTarget()
+            if (point != null) {
+                // きっかけを受けて1回だけ合わせ、次のきっかけまで動かさない。
+                set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_AUTO)
+                meteringRegion(point, zoom)?.let {
+                    set(CaptureRequest.CONTROL_AF_REGIONS, it)
+                    if (spec.hasExposureRegion) set(CaptureRequest.CONTROL_AE_REGIONS, it)
+                }
+            } else if (spec.hasContinuousFocus) {
                 set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+            }
+            focusTrigger?.let { set(CaptureRequest.CONTROL_AF_TRIGGER, it) }
+            if (spec.awbModes.isNotEmpty()) {
+                set(CaptureRequest.CONTROL_AWB_MODE, spec.awbModes[controls.whiteBalance] ?: CameraMetadata.CONTROL_AWB_MODE_AUTO)
             }
             if (spec.exposureStep > 0f) {
                 val ev = controls.exposureEv.coerceIn(caps.minExposureEv, caps.maxExposureEv)
                 set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, (ev / spec.exposureStep).roundToInt())
             }
-            val zoom = controls.zoom.coerceIn(caps.minZoom, caps.maxZoom)
             if (spec.hasZoomRatio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom)
             } else if (!spec.sensorArea.isEmpty) {
@@ -316,6 +373,15 @@ internal class CameraFrameSource(
                 set(CaptureRequest.FLASH_MODE, mode)
             }
         }.build()
+    }
+
+    private val captured = object : CameraCaptureSession.CaptureCallback() {
+        override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+            if (request.get(CaptureRequest.CONTROL_AE_MODE) != CameraMetadata.CONTROL_AE_MODE_ON) return
+            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY) ?: return
+            val shutterNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME) ?: return
+            if (autoExposure?.let { it.iso == iso && it.shutterNs == shutterNs } != true) autoExposure = Exposure(iso, shutterNs)
+        }
     }
 
     private fun CaptureRequest.Builder.setStabilization(on: Boolean) {

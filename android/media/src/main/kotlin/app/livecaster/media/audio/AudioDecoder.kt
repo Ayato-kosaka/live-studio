@@ -18,12 +18,12 @@ internal object AudioDecoder {
         fun write(stereo: FloatArray, frames: Int): Boolean
     }
 
-    fun decode(context: Context, uri: Uri, output: Output) = decode(output) { setDataSource(context, uri, null) }
+    fun decode(context: Context, uri: Uri, output: Output) = decode(0, output) { setDataSource(context, uri, null) }
 
-    fun decode(file: File, output: Output) = decode(output) { setDataSource(file.path) }
+    fun decode(file: File, fromMs: Long = 0, output: Output) = decode(fromMs, output) { setDataSource(file.path) }
 
     /** @throws IOException 読めない・対応していない形。 */
-    private fun decode(output: Output, setSource: MediaExtractor.() -> Unit) {
+    private fun decode(fromMs: Long, output: Output, setSource: MediaExtractor.() -> Unit) {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -32,6 +32,7 @@ internal object AudioDecoder {
                 extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: throw IOException("音が入っていない")
             extractor.selectTrack(track)
+            if (fromMs > 0) extractor.seekTo(fromMs * 1_000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
             val format = extractor.getTrackFormat(track)
             val decoder = MediaCodec.createDecoderByType(checkNotNull(format.getString(MediaFormat.KEY_MIME)))
             codec = decoder

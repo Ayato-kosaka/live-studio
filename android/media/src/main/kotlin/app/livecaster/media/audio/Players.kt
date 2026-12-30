@@ -8,11 +8,16 @@ import java.io.IOException
 
 /** BGM を裏で復号して溜めておく。音のスレッドは [read] で受け取るだけで、ファイルを待たない。 */
 internal class BgmPlayer(
-    private val context: Context,
-    val track: Uri,
+    val tracks: List<Uri>,
     @Volatile var loop: Boolean,
+    /** 1曲を順に取り出す。 @throws IOException 読めない。 */
+    private val decode: (Uri, AudioDecoder.Output) -> Unit,
+    /** 1曲も流せなかった。 */
     private val onFailed: () -> Unit,
 ) : AutoCloseable {
+    constructor(context: Context, tracks: List<Uri>, loop: Boolean, onFailed: () -> Unit) :
+        this(tracks, loop, { uri, output -> AudioDecoder.decode(context, uri, output) }, onFailed)
+
     // 約1秒。
     private val ring = PcmRing(AudioSpec.SAMPLE_RATE)
 
@@ -24,22 +29,30 @@ internal class BgmPlayer(
     }
 
     private fun run() {
-        try {
-            var written: Boolean
-            do {
-                written = false
-                var open = true
-                AudioDecoder.decode(context, track) { stereo, frames ->
-                    written = true
-                    ring.write(stereo, frames).also { open = it }
+        do {
+            // 中身の無い曲だけを繰り返すと、空回りして電池を使い切る。1周して何も流れなければやめる。
+            if (!playAll()) {
+                if (!closed) onFailed()
+                return
+            }
+        } while (!closed && loop)
+    }
+
+    /** 1周する。1曲でも流れたら true。 */
+    private fun playAll(): Boolean {
+        var played = false
+        for (track in tracks) {
+            if (closed) return true
+            try {
+                decode(track) { stereo, frames ->
+                    played = true
+                    ring.write(stereo, frames)
                 }
-                // 中身の無い曲を繰り返すと、空回りして電池を使い切る。
-                if (!written) throw IOException("音が1つも入っていない")
-            } while (open && loop)
-        } catch (e: IOException) {
-            Log.w("BgmPlayer", "曲を流せない", e)
-            if (!closed) onFailed()
+            } catch (e: IOException) {
+                Log.w("BgmPlayer", "読めない曲を飛ばす", e)
+            }
         }
+        return played
     }
 
     fun read(into: FloatArray) {

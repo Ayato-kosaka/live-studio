@@ -83,7 +83,7 @@ class YouTubeWiringTest {
         val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtube.baseUrl)
         val parts = object : LiveParts by real {
             override val engine: LiveEngine = FakeEngine(real.clock, scope)
-            override fun newPublisher(): StreamPublisher = FakePublisher(clock)
+            override fun newPublisher(delayMs: Long): StreamPublisher = FakePublisher(clock)
         }
         val recaps = RecapStore(folder.root)
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()

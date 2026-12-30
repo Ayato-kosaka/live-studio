@@ -74,8 +74,10 @@ import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.SceneCodec
+import app.livecaster.core.scene.Stroke
 import app.livecaster.core.scene.TextStyle
 import app.livecaster.core.scene.bringForward
+import app.livecaster.core.scene.layer
 import app.livecaster.core.scene.moveLayer
 import app.livecaster.core.scene.removeLayer
 import app.livecaster.core.scene.rotateLayer
@@ -94,6 +96,7 @@ import app.livecaster.scene.style
 import app.livecaster.scene.withFrame
 import app.livecaster.scene.withPip
 import app.livecaster.scene.withStyle
+import app.livecaster.store.AssetKind
 import app.livecaster.store.AssetStore
 import app.livecaster.ui.icons.AppIcons
 import kotlin.math.cos
@@ -106,7 +109,19 @@ fun SceneEditorScreen(model: AppViewModel) {
     val scene = draft.scene ?: return
     var leaving by rememberSaveable { mutableStateOf(false) }
     val leave = { if (draft.isChanged) leaving = true else model.back() }
-    BackHandler { if (draft.selectedId != null) draft.select(null) else leave() }
+    var drawing by rememberSaveable { mutableStateOf(false) }
+    val tools = rememberDrawTools()
+    val sheet = scene.layers.firstNotNullOfOrNull { it as? Layer.Drawing }?.takeIf { drawing }
+    fun redraw(strokes: List<Stroke>) {
+        if (sheet != null) draft.change { it.updateLayer(sheet.id) { l -> (l as Layer.Drawing).copy(strokes = strokes) } }
+    }
+    BackHandler {
+        when {
+            drawing -> drawing = false
+            draft.selectedId != null -> draft.select(null)
+            else -> leave()
+        }
+    }
 
     Surface(Modifier.fillMaxSize(), color = Palette.Background, contentColor = Palette.Text) {
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -120,7 +135,16 @@ fun SceneEditorScreen(model: AppViewModel) {
             }
             BoxWithConstraints(Modifier.weight(1f)) {
                 val canvas: @Composable (Modifier) -> Unit = { modifier ->
-                    Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.Center) { EditorCanvas(draft, scene, model.graph.assets) }
+                    Box(modifier.padding(horizontal = 16.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        if (sheet == null) {
+                            EditorCanvas(draft, scene, model.graph.assets)
+                        } else {
+                            DrawingCanvas(scene, sheet, model.graph.assets, tools) { stroke ->
+                                val strokes = (draft.scene?.layer(sheet.id) as? Layer.Drawing)?.strokes.orEmpty()
+                                if (strokes.canAdd(stroke)) redraw(strokes + stroke) else model.say("これ以上は描けません。いくつか消してください")
+                            }
+                        }
+                    }
                 }
                 val controls: @Composable (Modifier) -> Unit = { modifier ->
                     Column(
@@ -132,7 +156,11 @@ fun SceneEditorScreen(model: AppViewModel) {
                             .padding(horizontal = 20.dp, vertical = 16.dp),
                     ) {
                         val selected = draft.selected
-                        if (selected == null) LayerList(model, draft, scene) else LayerControls(model, draft, selected)
+                        when {
+                            sheet != null -> DrawToolbar(tools, sheet.strokes, ::redraw, onDone = { drawing = false })
+                            selected == null -> LayerList(model, draft, scene, onDraw = { drawing = true })
+                            else -> LayerControls(model, draft, selected, onDraw = { drawing = true })
+                        }
                     }
                 }
                 if (maxWidth > maxHeight) {
@@ -151,6 +179,21 @@ fun SceneEditorScreen(model: AppViewModel) {
             onConfirm = model::back,
             onDismiss = { leaving = false },
         )
+    }
+}
+
+/** 場面の上に描く。ほかの貼り付けは、指で動かない。 */
+@Composable
+private fun DrawingCanvas(scene: Scene, sheet: Layer.Drawing, assets: AssetStore, tools: DrawTools, onDone: (Stroke) -> Unit) {
+    val portrait = scene.orientation == Orientation.PORTRAIT
+    Box(
+        Modifier
+            .then(if (portrait) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+            .aspectRatio(if (portrait) 9f / 16f else 16f / 9f, matchHeightConstraintsFirst = portrait)
+            .clip(RoundedCornerShape(10.dp)),
+    ) {
+        SceneCanvas(remember(scene, sheet) { scene.copy(layers = scene.layers - sheet) }, assets, Modifier.fillMaxSize())
+        DrawSurface(sheet.strokes, tools, onDone, Modifier.fillMaxSize())
     }
 }
 
@@ -233,7 +276,7 @@ fun layerName(layer: Layer): String = when (layer) {
         FeedSource.EXTERNAL_CAMERA -> "外部カメラ"
         FeedSource.SCREEN -> "この端末の画面"
     }
-    is Layer.Playlist -> "動画"
+    is Layer.Playlist -> "動画・曲"
     is Layer.Qr -> "QRコード"
     is Layer.Comments -> "コメント"
     is Layer.Captions -> "字幕"
@@ -253,20 +296,23 @@ fun layerIcon(layer: Layer): ImageVector = when (layer) {
         FeedSource.EXTERNAL_CAMERA -> AppIcons.Videocam
         FeedSource.SCREEN -> AppIcons.StayCurrentPortrait
     }
-    is Layer.Playlist -> AppIcons.MusicNote
-    is Layer.Qr -> AppIcons.Dashboard
-    is Layer.Comments -> AppIcons.Chat
+    is Layer.Playlist -> AppIcons.PlaylistPlay
+    is Layer.Qr -> AppIcons.QrCode2
+    is Layer.Comments -> AppIcons.Forum
     is Layer.Captions -> AppIcons.TextFields
-    is Layer.Drawing -> AppIcons.Edit
+    is Layer.Drawing -> AppIcons.Draw
 }
 
 /** 何も選んでいないとき。足すものと、重なりの順（手前が上）。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene) {
+private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene, onDraw: () -> Unit) {
     val remote by model.remote.collectAsStateWithLifecycle()
+    val assets by model.assets.collectAsStateWithLifecycle()
     var widgetUrl by rememberSaveable { mutableStateOf(false) }
     var materials by rememberSaveable { mutableStateOf(false) }
+    var qr by rememberSaveable { mutableStateOf(false) }
+    var library by rememberSaveable { mutableStateOf<Set<AssetKind>?>(null) }
     val add: (Layer) -> Unit = { if (!draft.add(it)) model.say("これ以上は置けません") }
     val addImage: (String) -> Unit = { id -> add(NewLayers.image(id, imageRatio(model.graph.assets, id), scene.orientation)) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let { model.importImage(it, addImage) } }
@@ -275,10 +321,22 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         AddButton(AppIcons.TextFields, "文字") { add(NewLayers.text("文字")) }
         AddButton(AppIcons.Image, "画像") { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-        if (remote.materials.isNotEmpty()) AddButton(AppIcons.AutoAwesome, "素材") { materials = !materials }
+        if (remote.isOn(Feature.PLAYLIST) && scene.layers.none { it is Layer.Playlist }) {
+            AddButton(AppIcons.PlaylistPlay, "動画・曲") { library = setOf(AssetKind.VIDEO, AssetKind.SOUND) }
+        }
+        if (assets.isNotEmpty()) AddButton(AppIcons.PhotoLibrary, "素材から") { library = ALL_KINDS }
+        if (remote.materials.isNotEmpty()) AddButton(AppIcons.AutoAwesome, "配布の素材") { materials = !materials }
+        AddButton(AppIcons.QrCode2, "QRコード") { qr = true }
+        AddButton(AppIcons.Draw, "お絵描き") {
+            if (scene.layers.none { it is Layer.Drawing }) add(NewLayers.drawing())
+            if (draft.scene?.layers?.any { it is Layer.Drawing } == true) onDraw()
+        }
         AddButton(AppIcons.Schedule, "時計") { add(NewLayers.clock(scene.orientation)) }
         if (model.canSignIn) {
             if (scene.layers.none { it is Layer.PinnedComment }) AddButton(AppIcons.PushPin, "固定コメント") { add(NewLayers.pinnedComment(scene.orientation)) }
+            if (remote.isOn(Feature.COMMENT_OVERLAY) && scene.layers.none { it is Layer.Comments }) {
+                AddButton(AppIcons.Forum, "流れるコメント") { add(NewLayers.comments(scene.orientation)) }
+            }
             if (scene.layers.none { it is Layer.Alert }) AddButton(AppIcons.Favorite, "投げ銭の通知") { add(NewLayers.alert(scene.orientation)) }
         }
         if (remote.isOn(Feature.WIDGET)) {
@@ -340,6 +398,22 @@ private fun LayerList(model: AppViewModel, draft: SceneDraft, scene: Scene) {
             }
         }
     }
+    if (qr) QrDialog("", onDismiss = { qr = false }) { add(NewLayers.qr(it, scene.orientation)) }
+    library?.let { kinds ->
+        AssetDialog(model, kinds, onDismiss = { library = null }) { asset ->
+            val playlist = draft.scene?.layers?.firstNotNullOfOrNull { it as? Layer.Playlist }
+            when {
+                asset.kind == AssetKind.IMAGE || asset.kind == AssetKind.MOTION -> addImage(asset.id)
+                !remote.isOn(Feature.PLAYLIST) -> model.say("いまは使えません")
+                playlist == null -> add(NewLayers.playlist(listOf(asset.id), scene.orientation))
+                playlist.assetIds.size >= SceneCodec.MAX_PLAYLIST_ITEMS -> model.say("これ以上は足せません")
+                else -> {
+                    draft.change { it.updateLayer(playlist.id) { l -> (l as Layer.Playlist).copy(assetIds = l.assetIds + asset.id) } }
+                    draft.select(playlist.id)
+                }
+            }
+        }
+    }
     if (widgetUrl) WidgetDialog(initial = "", onDismiss = { widgetUrl = false }) { add(NewLayers.widget(it, scene.orientation)) }
 }
 
@@ -354,7 +428,7 @@ private fun imageRatio(assets: AssetStore, id: String): Float {
 
 /** 選んだものの設定。 */
 @Composable
-private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) {
+private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer, onDraw: () -> Unit) {
     fun edit(group: String? = null, change: (Layer) -> Layer) = draft.change(group?.let { "$it:${layer.id}" }) { it.updateLayer(layer.id, change) }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -382,25 +456,34 @@ private fun LayerControls(model: AppViewModel, draft: SceneDraft, layer: Layer) 
         ToolButton(AppIcons.Delete, "消す", onClick = { draft.change { it.removeLayer(layer.id) } }, enabled = layer !is Layer.Camera, modifier = Modifier.weight(1f))
     }
     when (layer) {
-        is Layer.Text -> OutlinedTextField(
-            layer.text,
-            { value -> edit("text") { (it as Layer.Text).copy(text = value.take(MAX_TEXT)) } },
-            label = { Text("文字") },
-            maxLines = 4,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        is Layer.Text -> {
+            OutlinedTextField(
+                layer.text,
+                { value -> edit("text") { (it as Layer.Text).copy(text = value.take(MAX_TEXT)) } },
+                label = { Text("文字") },
+                maxLines = 4,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (model.isOn(Feature.MOTION)) MotionChoice(layer.motion) { motion -> edit { (it as Layer.Text).copy(motion = motion) } }
+        }
         is Layer.Clock -> ClockControls(layer) { change -> edit { change(it as Layer.Clock) } }
         is Layer.Widget -> WidgetControls(layer) { change -> edit { change(it as Layer.Widget) } }
         is Layer.Alert -> AlertControls(model, layer) { group, change -> edit(group) { change(it as Layer.Alert) } }
-        is Layer.PinnedComment -> SwitchRow("名前も出す", layer.showAuthor, { on -> edit { (it as Layer.PinnedComment).copy(showAuthor = on) } }, horizontalPadding = 0.dp)
+        is Layer.PinnedComment -> {
+            SwitchRow("名前も出す", layer.showAuthor, { on -> edit { (it as Layer.PinnedComment).copy(showAuthor = on) } }, horizontalPadding = 0.dp)
+            HideAfter(layer.hideAfterMs) { ms -> edit { (it as Layer.PinnedComment).copy(hideAfterMs = ms) } }
+        }
+        is Layer.Playlist -> PlaylistControls(model, layer, { group, change -> edit(group) { change(it as Layer.Playlist) } }, onFinished = draft::endGroup)
+        is Layer.Qr -> QrControls(layer) { change -> edit { change(it as Layer.Qr) } }
+        is Layer.Comments -> CommentsControls(layer, { group, change -> edit(group) { change(it as Layer.Comments) } }, onFinished = draft::endGroup)
+        is Layer.Drawing -> SecondaryButton("続きを描く", icon = AppIcons.Draw, onClick = onDraw, modifier = Modifier.fillMaxWidth())
         is Layer.CameraPip -> LabeledSlider("角の丸み", layer.cornerRadius, { value -> edit("corner") { (it as Layer.CameraPip).copy(cornerRadius = value) } }, onFinished = draft::endGroup)
         is Layer.Feed -> FeedControls(layer, onFinished = draft::endGroup) { group, change -> edit(group) { change(it as Layer.Feed) } }
-        is Layer.Camera, is Layer.Image,
-        is Layer.Playlist, is Layer.Qr, is Layer.Comments, is Layer.Captions, is Layer.Drawing -> Unit
+        is Layer.Camera, is Layer.Image, is Layer.Captions -> Unit
     }
     layer.style?.let { style -> StyleControls(style, onFinished = draft::endGroup) { group, next -> edit(group) { it.withStyle(next) } } }
-    if (layer !is Layer.Camera || layer.frame != Frame.FULL) {
+    if (layer !is Layer.Drawing && (layer !is Layer.Camera || layer.frame != Frame.FULL)) {
         val size = maxOf(layer.frame.width, layer.frame.height)
         LabeledSlider(
             "大きさ",
@@ -454,7 +537,7 @@ private fun Places(enabled: Boolean, onPlace: (Int, Int) -> Unit) {
     }
 }
 
-private val COLORS = listOf("#FFFFFFFF" to "白", "#FF111111" to "黒", "#FFFFC757" to "黄", "#FFFF6B6B" to "赤", "#FF74DDD6" to "水色", "#FFFF9CC8" to "桃")
+internal val COLORS = listOf("#FFFFFFFF" to "白", "#FF111111" to "黒", "#FFFFC757" to "黄", "#FFFF6B6B" to "赤", "#FF74DDD6" to "水色", "#FFFF9CC8" to "桃")
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -486,7 +569,7 @@ private fun Swatches(label: String, value: String?, allowNone: Boolean = false, 
 }
 
 @Composable
-private fun Swatch(label: String, on: Boolean, color: Color?, onClick: () -> Unit) {
+fun Swatch(label: String, on: Boolean, color: Color?, onClick: () -> Unit) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier

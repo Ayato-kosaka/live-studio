@@ -88,4 +88,22 @@ class GeometryTest {
         assertEquals(0f, fader.next(0f, 5_000))
         assertEquals(0.5f, fader.next(1f, 5_500))
     }
+
+    @Test
+    fun 触った1点がカメラの絵のどこかを_描くときと同じ計算で戻す() {
+        val shape = SourceShape(1_080, 1_920)
+        fun at(rotation: Int, frame: Frame, w: Int, h: Int, x: Float, y: Float, mirrored: Boolean = false) =
+            Geometry.sourcePoint(shape.copy(mirrored = mirrored), rotation, frame, w, h, x, y)
+        assertPoint(0.25f to 0.1f, at(0, Frame.FULL, 1_080, 1_920, 0.25f, 0.1f))
+        assertPoint(0.75f to 0.1f, at(0, Frame.FULL, 1_080, 1_920, 0.25f, 0.1f, mirrored = true))
+        // 反時計回りに倒した横の配信。画の左上は、端末を立てたときの右上。
+        assertPoint(1f to 0f, at(90, Frame.FULL, 1_920, 1_080, 0f, 0f))
+        assertPoint(0f to 1f, at(90, Frame.FULL, 1_920, 1_080, 1f, 1f))
+        // 縦の画の上半分に、切り抜いて出している。
+        val top = Frame(0f, 0f, 1f, 0.5f)
+        assertPoint(0.5f to 0.5f, at(0, top, 1_080, 1_920, 0.5f, 0.25f))
+        assertPoint(0f to 0.25f, at(0, top, 1_080, 1_920, 0f, 0f))
+        // 枠の外は、いちばん近い端。
+        assertPoint(0.5f to 0.75f, at(0, top, 1_080, 1_920, 0.5f, 0.9f))
+    }
 }

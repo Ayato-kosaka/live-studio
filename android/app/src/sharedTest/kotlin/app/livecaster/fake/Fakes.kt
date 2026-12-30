@@ -43,6 +43,7 @@ import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
 import app.livecaster.live.LiveParts
 import app.livecaster.live.SessionLogs
+import app.livecaster.live.StreamDelay
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.stream.PublishStats
@@ -51,7 +52,9 @@ import app.livecaster.stream.ReconnectPolicy
 import app.livecaster.stream.StreamPublisher
 import java.io.IOException
 import java.io.OutputStream
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -378,11 +381,21 @@ class FakeLiveParts(
 
     override fun personalizer(decision: RemoteDecision) = personalizer
 
-    override fun newPublisher() = FakePublisher(clock).also {
-        it.nextFailure = nextPublishFailure
-        it.neverConnect = neverConnect
-        nextPublishFailure = null
-        publisher = it
+    /** 最後に渡した送信。遅らせるときは、[publisher] を包んだほう。 */
+    var latest: StreamPublisher? = null
+        private set
+
+    /** 遅らせるほうの部品が使うスレッド。 */
+    var delayDispatcher: CoroutineDispatcher = Dispatchers.Main
+
+    override fun newPublisher(delayMs: Long): StreamPublisher {
+        val made = FakePublisher(clock).also {
+            it.nextFailure = nextPublishFailure
+            it.neverConnect = neverConnect
+            nextPublishFailure = null
+            publisher = it
+        }
+        return StreamDelay.wrap(made, clock, delayMs, delayDispatcher).also { latest = it }
     }
 
     override fun newQualityController(config: QualityConfig) = DefaultQualityController(config)

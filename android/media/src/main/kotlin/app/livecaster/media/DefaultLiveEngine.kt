@@ -6,10 +6,12 @@ import android.util.Log
 import android.view.Surface
 import app.livecaster.core.Clock
 import app.livecaster.core.control.BeautyCap
+import app.livecaster.core.control.OptionalLoad
 import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityState
 import app.livecaster.core.control.Resolution
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.control.allows
 import app.livecaster.core.encoded.AudioFormat
 import app.livecaster.core.encoded.EncodedFrame
 import app.livecaster.core.encoded.EncodedFrameSink
@@ -26,6 +28,7 @@ import app.livecaster.media.engine.VideoPipeline
 import app.livecaster.media.engine.VideoSettings
 import app.livecaster.media.engine.WidgetFactory
 import app.livecaster.media.input.DeviceInputs
+import app.livecaster.media.input.FeedAudio
 import app.livecaster.media.input.FeedInput
 import app.livecaster.media.input.MediaInputs
 import app.livecaster.media.overlay.WebWidget
@@ -38,8 +41,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -90,6 +95,8 @@ class DefaultLiveEngine internal constructor(
     override val stats: StateFlow<EngineStats> = statsFlow.asStateFlow()
     override val recording: StateFlow<RecordingState> = recordingFlow.asStateFlow()
     override val capabilities: EngineCapabilities get() = inputs.capabilities
+    override val microphones: StateFlow<List<MicDevice>> =
+        inputs.microphones.stateIn(scope, SharingStarted.WhileSubscribed(), emptyList())
 
     private val hub = SinkHub(requestKeyFrame = ::requestKeyFrame)
 
@@ -104,6 +111,7 @@ class DefaultLiveEngine internal constructor(
     )
     private var audioControls = AudioControls()
     private var micTap: MicTap? = null
+    private var playlistAudio: FeedAudio? = null
     private var previewTarget: Triple<Surface, Int, Int>? = null
     private var config: EngineConfig? = null
     private var recorder: Recorder? = null
@@ -131,7 +139,7 @@ class DefaultLiveEngine internal constructor(
                 inputs,
                 assets,
                 clock,
-                config.orientation,
+                config,
                 hub,
                 widgetFactory,
                 videoListener,
@@ -146,6 +154,8 @@ class DefaultLiveEngine internal constructor(
                 it.controls = audioControls
                 it.feeds = settings.feeds.audio()
                 it.micTap = micTap
+                it.playlist = playlistAudio
+                it.allowsNoiseReduction = settings.quality.thermalLevel.allows(OptionalLoad.NOISE_REDUCTION)
             }
         }
         val failure = pipeline.awaitReady()
@@ -249,7 +259,11 @@ class DefaultLiveEngine internal constructor(
 
     override fun setCameraControls(controls: CameraControls) = change { copy(controls = controls) }
 
-    override fun applyQuality(quality: QualityState) = change { copy(quality = quality) }
+    override fun applyQuality(quality: QualityState) = synchronized(lock) {
+        change { copy(quality = quality) }
+        audio?.allowsNoiseReduction = quality.thermalLevel.allows(OptionalLoad.NOISE_REDUCTION)
+        Unit
+    }
 
     /** 渡す順番が入れ替わらないよう、鍵の中で送る（送るだけで待たない）。 */
     private inline fun change(edit: VideoSettings.() -> VideoSettings) = synchronized(lock) {
@@ -310,6 +324,13 @@ class DefaultLiveEngine internal constructor(
         override fun onAlertSound(file: File, volume: Float) {
             audio?.playAlert(file, volume)
         }
+
+        override fun onPlaylistAudio(audio: FeedAudio?) = synchronized(lock) {
+            playlistAudio = audio
+            this@DefaultLiveEngine.audio?.playlist = audio
+        }
+
+        override fun onVideoReduced() = statsFlow.update { it.copy(reducedVideo = true) }
     }
 
     private val audioListener = object : AudioEngine.Listener {
