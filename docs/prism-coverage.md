@@ -3,7 +3,7 @@
 公開版までに対応すると決めた63機能（オーナー 2026-12-30）を、1件ずつ Android のコードでたどった結果。
 2026-12-30 の状態。機能を足したら、同じ変更でその行を直す。
 
-**ある 57・一部 6・無い 0（計63）。** iPhone は、画面とアプリ本体（`ios/App`）を書いたが、Mac が無く未コンパイル。「iPhone」の列は、作れるかどうか（実装の場所と確かめた段は `traceability.md` の iPhone の節）。
+**ある 56・一部 7・無い 0（計63）。** iPhone は、画面とアプリ本体（`ios/App`）を書いたが、Mac が無く未コンパイル。「iPhone」の列は、作れるかどうか（実装の場所と確かめた段は `traceability.md` の iPhone の節）。
 
 - **ある** — 画面から使えて、本物の処理につながっている。端末や本物の YouTube で動いたという意味ではない（確かめた段は `traceability.md`）
 - **一部** — 使えるが、PRISM にある働きの一部が無い
@@ -62,7 +62,7 @@
 | PF-015 | 配信前にリンクを共有 | ある | `ui/BroadcastSetupScreen`（予約の URL を送る） | — | 可能 | — |
 | PF-016 | 配信中のリンク共有・題の編集 | ある | `ui/Panels` | — | 可能 | — |
 | PF-017 | 直前の題の再利用 | ある | `store/AppSettings`・`ui/BroadcastSetupScreen`（題・説明・公開範囲・カテゴリ・サムネイル・遅延・DVR を引き継ぐ） | — | 可能 | — |
-| PF-018 | 続きから配信 | ある | `live/LiveController`（続きから） | — | 可能 | — |
+| PF-018 | 続きから配信 | ある | `ui/PrepareScreen`・`ui/Panels`（続きから）→ `live/LiveController` | — | 可能 | — |
 | PF-019 | 追加の遅延 | ある | `ui/SettingsScreen`（30・60秒）→ `live/StreamDelay` → stream `DelayedPublisher` | — | 可能 | — |
 | PF-020 | 広告収益化の操作 | ある | `ui/StudioPanels`（「ほか」→「広告」。いま入れる・自動の間隔。収益化しているチャンネルだけ）[YT広告] | — | 可能 | — |
 | PF-021 | ブランドアカウントの利用 | ある | `ui/Panels`（チャンネルの名前と切替）・`auth/GoogleAuthSession` | 同意の画面でブランドアカウントを選べるかは要実機 | 可能 | — |
@@ -80,7 +80,7 @@
 | PF-033 | QRコード | ある | `ui/LayerSections` → core `qr/QrCode` → media `overlay/ArtworkPainter` | — | 可能 | — |
 | PF-036 | お絵描き | ある | `ui/Drawing`（配信中と場面の編集の両方）→ media `overlay/ArtworkPainter` | — | 可能 | — |
 | PF-037 | 位置の固定 | ある | `ui/SceneEditorScreen` | — | 可能 | — |
-| PF-038 | 素材の保存と並べ替え | ある | `ui/LibraryScreen` → `store/AssetStore`。使っている素材は、確かめてから場面からも外す | — | 可能 | — |
+| PF-038 | 素材の保存と並べ替え | 一部 | `ui/LibraryScreen` → `store/AssetStore`。使っている素材は、確かめてから場面からも外す。並べ替えられるのは、流す側（`ui/LayerSections`・`ui/SoundPanel`）と場面の重なり順 | 一覧そのものは新しい順だけで、並べ替えられない（F-36 の受入条件には無い） | 可能 | — |
 | PF-039 | オープニング | ある | `ui/ScenesScreen`（場面と長さを選ぶ）→ `live/LiveController` | — | 可能 | — |
 | PF-042 | 美肌 | 一部 | media `gl/BeautyPlan`（肌） | 輪郭は作らない（仕様3章）。目・頬・唇は確認待ち | 可能（同じ範囲） | 確認待ち |
 | PF-043 | 色のフィルタ | ある | media `EffectPresets`・`gl/Compositor` | — | 可能 | — |
@@ -88,11 +88,11 @@
 | PF-049 | 前後カメラの切替 | ある | `ui/LiveScreen`・media `camera/` | — | 可能 | — |
 | PF-050 | 前後カメラの同時表示 | ある | media `engine/FrontInset`（同時に使えない端末では写真の小窓） | — | 可能（対応機種だけ [A4]） | — |
 | PF-051 | ズーム・望遠・広角 | ある | `ui/LiveScreen`（ズーム） | — | 可能 | — |
-| PF-052 | 手ぶれ補正と画角の自動調整 | ある | `ui/Panels`（入切。強さは選べない） | — | 可能 | — |
+| PF-052 | 手ぶれ補正と画角の自動調整 | ある | `ui/CameraPanel`（入切。強さは選べない） | — | 可能 | — |
 | PF-053 | フォーカスの固定 | ある | `ui/Stage`（映像を押す）→ media `camera/CameraFrameSource` | — | 可能 | — |
 | PF-054 | 手動の撮影設定 | ある | `ui/CameraPanel`（明るさ・ISO・シャッター速度・色合い。1回で自動に戻す）→ media `camera/` | — | 可能 | — |
 | PF-055 | 前面カメラの左右反転 | ある | `ui/CameraPanel`（前のカメラの左右反転）→ media `gl/` | — | 可能 | — |
-| PF-056 | ライト | ある | `ui/LiveScreen` | — | 可能 | — |
+| PF-056 | ライト | ある | `ui/CameraPanel` | — | 可能 | — |
 | PF-057 | 外部カメラの接続 | ある | stream `receive/`・media `input/feed/`・app `input/ExternalCamera`・`ui/InputScreens` | — | 可能（RTMP の受信 [A5]）。USB の外部カメラは iPad だけ [A6] | — |
 | PF-058 | マイクのオフ・カメラのオフ | ある | `ui/LiveScreen`（消音）・`ui/Panels`（カメラを隠す）・`ui/CameraPanel`（代わりの絵）→ `live/StageScene` | — | 可能 | — |
 | PF-059 | 外部マイク | ある | `ui/SoundPanel`（有線・USB・Bluetooth。抜けたら端末のマイク）→ media `audio/AudioRecordMic` | — | 可能 | — |
@@ -105,7 +105,7 @@
 | PF-071 | 配信の分析レポート | 一部 | `ui/RecapScreen`・`ui/InsightsSection`（視聴者数の移り変わり・盛り上がった時刻・投げ銭の通貨ごとの合計・高評価・時間・途切れ・画質・熱） | 文字起こしと AI の要約は F-18 と一緒に決める | 可能 | — |
 | PF-072 | 配信中の自動字幕 | ある | app `input/Captions`・`input/AndroidSpeech` [N3]・media `MicTap` | — | 可能（端末内の認識 [A13]。iOS 26 からは新しい口 [A14]） | — |
 | PF-075 | リモコン | ある | core `companion/`（つなぎ方は `companion-protocol.md`）・app `input/CompanionDesk`・`CompanionRemote`・`ui/CompanionScreens` | — | 可能 | — |
-| PF-078 | RTMPの手入力 | 一部 | `ui/PrepareScreen`（配信キー） | 任意の送り先は作らない（OW-002。YouTube 専用） | 可能（同じ範囲） | 対象外 |
+| PF-078 | RTMPの手入力 | 一部 | `ui/Panels`（配信キー）→ `store/StreamKeyStore` | 任意の送り先は作らない（OW-002。YouTube 専用） | 可能（同じ範囲） | 対象外 |
 | PF-079 | アカウントと履歴 | ある | `ui/Panels`（切替）・`ui/RecapScreen`（この端末の30件と、チャンネルの過去の配信） | アプリ独自の会員登録は作らない | 可能 | — |
 | PF-080 | 更新のお知らせ | ある | `remote/RemoteConfigRepository`（配る URL が未定） | — | 可能 | — |
 
