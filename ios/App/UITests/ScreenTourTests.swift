@@ -28,8 +28,13 @@ final class ScreenTourTests: LiveCase {
         back(app)
 
         press(app.buttons["補正"])
-        see(text(app, "美肌"))
+        see(app.buttons["ナチュラル"])
         shoot("準備-補正")
+        for (tab, item) in [("顔の形", "小顔"), ("肌", "なめらかさ"), ("メイク", "桜かさね"), ("フィルター", "夕ばえ"), ("飾り", "丸めがね"), ("色あい", "明るさ")] {
+            press(app.buttons[tab])
+            see(app.buttons[item])
+            shoot("準備-補正-\(tab)")
+        }
         press(app.buttons["閉じる"])
         press(app.buttons["ほか"])
         see(app.buttons["カメラ"])

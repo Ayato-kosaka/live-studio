@@ -1,5 +1,6 @@
 import Foundation
 import LiveCore
+import LiveMediaCore
 
 /// お知らせ1件（F-15）。`date` は `2027-01-15` の形。
 public struct Notice: Codable, Equatable, Sendable, Identifiable {
@@ -36,23 +37,11 @@ public struct EffectPreset: Codable, Equatable, Sendable {
         self.effects = effects
     }
 
-    /// Android の `EffectPresets` と同じ値。
-    public static let builtIn: [EffectPreset] = [
-        preset("ナチュラル", smoothing: 0.3, brightness: 0.1, saturation: 0.05),
-        preset("明るく", smoothing: 0.3, brightness: 0.35, contrast: -0.05),
-        preset("あたたかく", smoothing: 0.3, brightness: 0.1, warmth: 0.35),
-        preset("すっきり", smoothing: 0.3, brightness: 0.1, contrast: 0.1, warmth: -0.25),
-        preset("あざやか", contrast: 0.15, saturation: 0.35),
-        preset("夜の街", smoothing: 0.2, brightness: 0.4, contrast: 0.1, warmth: -0.1),
-        preset("モノクロ", contrast: 0.15, saturation: -1),
-    ]
-
-    private static func preset(
-        _ name: String, smoothing: Float = 0, brightness: Float = 0, contrast: Float = 0, saturation: Float = 0, warmth: Float = 0
-    ) -> EffectPreset {
-        EffectPreset(name: name, effects: .clamped(
-            smoothing: smoothing, brightness: brightness, contrast: contrast, saturation: saturation, warmth: warmth, preset: name
-        ))
+    /// 用意してある組み合わせ。両 OS で同じ値（`EffectPresets`）。
+    public static let builtIn = EffectPresets.all.map { preset in
+        var effects = preset.settings
+        effects.preset = preset.label
+        return EffectPreset(name: preset.label, effects: effects)
     }
 }
 

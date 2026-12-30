@@ -11,23 +11,22 @@ public struct DrawItem: Sendable {
     public var opacity: Float
     /// カメラ・外の映像・動画。透けておらず、色の調整が効く。false なら、透明度を掛け終えた絵。
     public var isVideo: Bool
-    public var beauty: BeautyPlan?
-    /// 描く大きさ（画素）。角丸の計算と、美肌の下ごしらえの大きさに使う。
+    /// いま映っている顔の補正。
+    public var face: FaceDrawing?
+    /// 描く大きさ（画素）。
     public var width: Float
     public var height: Float
     /// 角の丸みの半径（画素）。0 なら計算ごと外す。
     public var cornerRadius: Float
 
     public init(
-        image: any MediaImage, position: Affine, uv: Affine, opacity: Float, isVideo: Bool, beauty: BeautyPlan?, width: Float, height: Float,
-        cornerRadius: Float
+        image: any MediaImage, position: Affine, uv: Affine, opacity: Float, isVideo: Bool, width: Float, height: Float, cornerRadius: Float
     ) {
         self.image = image
         self.position = position
         self.uv = uv
         self.opacity = opacity
         self.isVideo = isVideo
-        self.beauty = beauty
         self.width = width
         self.height = height
         self.cornerRadius = cornerRadius
@@ -48,7 +47,7 @@ final class SceneComposer {
         var effects = EffectSettings()
         /// 画面の側が描いて渡した絵。
         var pictures: [String: any MediaImage] = [:]
-        var beautyCap = BeautyCap.full
+        var quality: QualityState
         /// 熱で動きを止めているあいだは false。
         var allowsMotion = true
         /// 動く画像（GIF など）を動かす。
@@ -59,6 +58,8 @@ final class SceneComposer {
         var standby: StandbyPicture?
         var feeds: [FeedSource: Source] = [:]
         var playlist: PlaylistStage.Shown = .nothing
+        /// このコマの時刻。
+        var atNs: Int64
         var nowMs: Int64
         var epochMs: Int64
     }
@@ -73,12 +74,14 @@ final class SceneComposer {
     private var alerts = AlertTimeline()
     private var pins = PinTimeline()
     private var reactions = ReactionStage()
-    private var fader = StrengthFader()
+    /// 部品が無い端末では nil。
+    private let faces: FaceDesk?
 
-    init(_ design: DesignCanvas, _ artworks: ArtworkStore, _ animations: AnimationStore) {
+    init(_ design: DesignCanvas, _ artworks: ArtworkStore, _ animations: AnimationStore, _ faces: FaceDesk?) {
         self.design = design
         self.artworks = artworks
         self.animations = animations
+        self.faces = faces
     }
 
     /// 重ねる中身が変わったとき。新しい通知なら、鳴らす音の貼り付けを返す。
@@ -90,11 +93,17 @@ final class SceneComposer {
     }
 
     func compose(_ input: Input, width: Int, height: Int) -> RenderJob {
-        let strength = fader.next(BeautyPlan.targetStrength(input.effects.smoothing, cap: input.beautyCap), nowMs: input.nowMs)
-        let beauty = BeautyPlan(strength: strength, cap: input.beautyCap)
-        // 2台のときは、顔が映っている側（前のカメラ）だけに美肌をかける。
-        let beautifiesPip = input.pipCamera?.facing == .front
+        let look = faces?.plan(input.effects, input.quality, nowMs: input.nowMs)
+        // 2台のときは、配信する人の顔が映る前のカメラ（小窓でも、主の映像でも）だけに、顔の補正をかける。
+        let correctsPip = input.pipCamera?.facing == .front
         let canvas = Canvas(width: width, height: height, design: design)
+        func video(_ camera: (facing: CameraFacing, source: Source), _ frame: Frame, _ opacity: Float, radius: Float = 0, mirrored: Bool, corrects: Bool) -> DrawItem {
+            var source = camera.source
+            source.shape.mirrored = source.shape.mirrored != mirrored
+            var item = canvas.video(source, frame, opacity, radius: radius)
+            if corrects, let look { faces?.put(look, on: &item, source.shape, camera.facing, atNs: input.atNs, canvasW: width, canvasH: height) }
+            return item
+        }
 
         var items: [DrawItem] = []
         var drawn = Set<String>()
@@ -103,7 +112,7 @@ final class SceneComposer {
             switch layer {
             case .camera(let l):
                 if let camera = input.mainCamera {
-                    items.append(canvas.video(camera.source, l.frame, l.opacity, mirrored: l.mirrored, beauty: beautifiesPip ? nil : beauty))
+                    items.append(video(camera, l.frame, l.opacity, mirrored: l.mirrored, corrects: !correctsPip))
                 } else if let standby = input.standby {
                     for part in Self.standbyParts(standby, l.frame, design) {
                         drawn.insert(part.id)
@@ -114,9 +123,7 @@ final class SceneComposer {
                 }
             case .cameraPip(let l):
                 if let camera = input.pipCamera {
-                    items.append(canvas.video(
-                        camera.source, l.frame, l.opacity, radius: l.cornerRadius, mirrored: l.mirrored, beauty: beautifiesPip ? beauty : nil
-                    ))
+                    items.append(video(camera, l.frame, l.opacity, radius: l.cornerRadius, mirrored: l.mirrored, corrects: correctsPip))
                 }
             case .feed(let l):
                 if let source = input.feeds[l.source] {
@@ -163,7 +170,7 @@ final class SceneComposer {
         }
         artworks.retain(drawn)
         animations.retain(animated)
-        return RenderJob(items: items, color: ColorAdjust(input.effects), width: width, height: height)
+        return RenderJob(items: items, color: ColorStage(input.effects), usesFaces: look != nil, width: width, height: height)
     }
 
     /// 裏に回ったときに流す画。まだ描けていなければ nil で、`store` が描き始める。
@@ -175,7 +182,7 @@ final class SceneComposer {
         }
         // 読めない画像なら、暗い地だけを出す。
         guard parts.allSatisfy({ store.isPainted($0.id, $0.artwork) }) else { return nil }
-        return RenderJob(items: items, color: nil, width: width, height: height)
+        return RenderJob(items: items, color: nil, usesFaces: false, width: width, height: height)
     }
 
     private static func standbyParts(
@@ -238,15 +245,11 @@ final class SceneComposer {
             )
         }
 
-        func video(
-            _ source: Source, _ frame: Frame, _ opacity: Float, radius: Float = 0, mirrored: Bool = false, beauty: BeautyPlan? = nil
-        ) -> DrawItem {
-            var shape = source.shape
-            shape.mirrored = shape.mirrored != mirrored
+        func video(_ source: Source, _ frame: Frame, _ opacity: Float, radius: Float = 0) -> DrawItem {
             let (w, h) = (frame.width * Float(width), frame.height * Float(height))
             return DrawItem(
-                image: source.image, position: Geometry.placement(frame, canvasW: width, canvasH: height), uv: Geometry.crop(shape, layerW: w, layerH: h),
-                opacity: opacity, isVideo: true, beauty: beauty, width: w, height: h, cornerRadius: min(w, h) / 2 * radius
+                image: source.image, position: Geometry.placement(frame, canvasW: width, canvasH: height),
+                uv: Geometry.crop(source.shape, layerW: w, layerH: h), opacity: opacity, isVideo: true, width: w, height: h, cornerRadius: min(w, h) / 2 * radius
             )
         }
 
@@ -254,7 +257,7 @@ final class SceneComposer {
             let content = fills ? .full : content(ready, frame)
             return DrawItem(
                 image: ready.image, position: Geometry.placement(frame, canvasW: width, canvasH: height, content: content, scale: scale), uv: .identity,
-                opacity: opacity, isVideo: false, beauty: nil,
+                opacity: opacity, isVideo: false,
                 width: frame.width * content.width * Float(width), height: frame.height * content.height * Float(height), cornerRadius: 0
             )
         }

@@ -188,7 +188,7 @@ Mac で組み立て、シミュレーターで次を動かした: `ApplePartsTes
 |---|---|---|---|
 | F-01 開始・終了・再接続 | LiveStream `RtmpStreamPublisher`・`PublishLink`・`SendQueue` → `Net/NetworkChannel` | `DeliveryTests`（ffmpeg が受けて ffprobe で照合・細い回線・切断）・`ReconnectTests`・`RejectionTests`（断られた理由・鍵が文に出ないこと）・`SendQueueTests`・`WireTests` | 実機待ち（TLS と本物の YouTube） |
 | F-04 カメラと消音 | `Engine/CameraPlan`・`Engine/VideoPipeline` → `CaptureCameras`・`EngineMicrophone` | `CameraPlanTests`・`VideoPipelineTests`・`EngineTests` | 実機待ち（前後同時・向き・割り込みからの戻り） |
-| F-05 美肌・色 | `Look/Effects`・`DrawUniforms` → `Shaders/Compose.metal`・`MetalRenderer` | `EffectTests`・`GeometryTests`・`ShaderTests`（シェーダーを CPU で動かす） | 実機待ち（見た目・GPU の重さ） |
+| F-05 顔の補正・メイク・フィルター | `UI/EffectsPanel`・`EffectDials` → `Engine/FaceDesk`・`FaceScout`・`Look/Face/` → `LiveFace`（顔の点）・`Shaders/Face.metal`・`Compose.metal`・`MetalFaces` | `FaceNumbersTests`（Android と同じ数値）・`FaceDeskTests`・`FaceShaderTests`（シェーダーを CPU で動かす）・`EffectDialTests`、Mac の `FaceLookTests`（本物のモデルと Metal） | 実機待ち（見た目・GPU の重さ） |
 | F-08 BGM・F-29 音 | `Audio/` → `EngineMicrophone`・`AssetMediaReader` | `MixingTests`・`PcmTests`・`NoiseTests`・`AudioProgramTests`・`SoundEngineTests` | 実機待ち（聞こえ方・マイクの切替） |
 | F-11 熱・回線の自動制御 | LiveCore の判断を `Engine/VideoPipeline`・`CameraPlan` が受ける | `VideoPipelineTests`・`CameraPlanTests` | 実機待ち（境目の温度） |
 | F-12 録画 | `Record/Mp4Writer`・`Record/Recorder` | `RecorderTests`・`SampleFormatTests`・`SinkHubTests`（ffprobe で照合。分割・空き不足・書き込みの遅れ・前回の書きかけの片づけ） | 実機待ち（長時間） |

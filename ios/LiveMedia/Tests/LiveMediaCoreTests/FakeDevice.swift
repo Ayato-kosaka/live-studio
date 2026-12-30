@@ -132,6 +132,7 @@ final class FakeRenderer: VideoRenderer {
         var mode = Mode.fine
         var jobs: [RenderJob] = []
         var stuck: [@Sendable (RenderResult) -> Void] = []
+        var sheets: [SheetJob] = []
     }
 
     let state = Mutex(State())
@@ -155,6 +156,14 @@ final class FakeRenderer: VideoRenderer {
         case .suspended: world.post { done(.suspended) }
         case .stuck: break
         }
+    }
+
+    func read(_ job: SheetJob, done: @escaping @Sendable ([UInt8]?) -> Void) {
+        let works = state.withLock { state in
+            state.sheets.append(job)
+            return state.mode == .fine
+        }
+        world.post(afterNs: 5_000_000) { done(works ? [UInt8](repeating: 128, count: FaceNetShape.meshSize * job.rows * 4) : nil) }
     }
 
     var lastJob: RenderJob? { state.withLock { $0.jobs.last } }

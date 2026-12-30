@@ -169,7 +169,7 @@ struct KidsChoice: View {
     }
 }
 
-// MARK: 場面（F-06）と補正（F-05）
+// MARK: 場面（F-06）
 
 /// 場面の切り替え。配信中も1回で替わる。
 private struct ScenePanel: View {
@@ -206,55 +206,6 @@ private struct ScenePanel: View {
                 }
             }
         }
-    }
-}
-
-/// 美肌と色。動かしているあいだも、映像にそのまま出る。
-private struct EffectsPanel: View {
-    let onClose: () -> Void
-
-    @Environment(AppModel.self) private var model
-    @State private var effects = EffectSettings()
-
-    var body: some View {
-        Panel(title: "補正", onClose: onClose) {
-            FlowLayout {
-                ChoiceChip(title: "なし", selected: effects.isNeutral) { save(EffectSettings()) }
-                ForEach(model.remote.presets, id: \.name) { preset in
-                    ChoiceChip(title: preset.name, selected: effects.preset == preset.name) { save(preset.effects) }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            slider("美肌", effects.smoothing, 0...1) { with(smoothing: $0) }
-            slider("明るさ", effects.brightness) { with(brightness: $0) }
-            slider("くっきり", effects.contrast) { with(contrast: $0) }
-            slider("鮮やかさ", effects.saturation) { with(saturation: $0) }
-            slider("色のあたたかさ", effects.warmth) { with(warmth: $0) }
-        }
-        .onAppear { effects = model.settings.effects }
-    }
-
-    private func save(_ next: EffectSettings) {
-        effects = next
-        model.setEffects(next)
-    }
-
-    private func slider(_ label: String, _ value: Float, _ range: ClosedRange<Float> = -1...1, _ change: @escaping (Float) -> EffectSettings) -> some View {
-        LabeledSlider(label: label, value: value, range: range, snapsToZero: 0.04, text: signedText) {
-            effects = change($0)
-            model.showEffects(effects)
-        } onEnd: {
-            model.setEffects(effects)
-        }
-    }
-
-    private func with(
-        smoothing: Float? = nil, brightness: Float? = nil, contrast: Float? = nil, saturation: Float? = nil, warmth: Float? = nil
-    ) -> EffectSettings {
-        .clamped(
-            smoothing: smoothing ?? effects.smoothing, brightness: brightness ?? effects.brightness, contrast: contrast ?? effects.contrast,
-            saturation: saturation ?? effects.saturation, warmth: warmth ?? effects.warmth, preset: nil
-        )
     }
 }
 

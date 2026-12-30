@@ -48,11 +48,11 @@ struct ApplePartsTests {
         return (0..<3).map { Int(at[$0]) }
     }
 
-    private func item(_ image: any MediaImage, _ shape: SourceShape, _ frame: Frame, _ width: Int, _ height: Int, radius: Float = 0, beauty: BeautyPlan? = nil) -> DrawItem {
+    private func item(_ image: any MediaImage, _ shape: SourceShape, _ frame: Frame, _ width: Int, _ height: Int, radius: Float = 0) -> DrawItem {
         let (w, h) = (frame.width * Float(width), frame.height * Float(height))
         return DrawItem(
             image: image, position: Geometry.placement(frame, canvasW: width, canvasH: height), uv: Geometry.crop(shape, layerW: w, layerH: h),
-            opacity: 1, isVideo: true, beauty: beauty, width: w, height: h, cornerRadius: min(w, h) / 2 * radius
+            opacity: 1, isVideo: true, width: w, height: h, cornerRadius: min(w, h) / 2 * radius
         )
     }
 
@@ -72,10 +72,11 @@ struct ApplePartsTests {
         let shape = SourceShape(width: 640, height: 360, rotationDeg: 90)
         let inset = Frame(x: 0.5, y: 0.5, width: 0.4, height: 0.225)
         let renderer = MetalRenderer()
-        for beauty in [nil, BeautyPlan(strength: 1, cap: .full)] {
+        // 顔の補正をかけた絵は LiveFace の FaceLookTests が見る。
+        for color in [nil, ColorStage(EffectSettings { $0.saturation = 0.2 })] {
             let image = try await render(renderer, RenderJob(items: [
-                item(back, shape, .full, width, height), item(front, shape, inset, width, height, radius: 1, beauty: beauty),
-            ], color: nil, width: width, height: height))
+                item(back, shape, .full, width, height), item(front, shape, inset, width, height, radius: 1),
+            ], color: color, usesFaces: false, width: width, height: height))
             let (top, bottom) = (try pixel(image, 90, 60), try pixel(image, 90, 580))
             #expect(top.allSatisfy { $0 > 180 } && bottom.allSatisfy { $0 < 60 }, "上 \(top) 下 \(bottom)")
             let center = try pixel(image, 252, 392)
@@ -93,7 +94,7 @@ struct ApplePartsTests {
         let shape = SourceShape(width: 640, height: 360, rotationDeg: 90)
         for _ in 0..<30 {
             let image = try await render(MetalRenderer(), RenderJob(
-                items: [item(source, shape, .full, width, height)], color: nil, width: width, height: height
+                items: [item(source, shape, .full, width, height)], color: nil, usesFaces: false, width: width, height: height
             ))
             #expect(image.width == width)
         }
@@ -105,7 +106,7 @@ struct ApplePartsTests {
         let (width, height) = (1_280, 720)
         let source = try camera(width, height) { x, _ in x < 640 ? 200 : 40 }
         let image = try await render(MetalRenderer(), RenderJob(
-            items: [item(source, SourceShape(width: width, height: height), .full, width, height)], color: nil, width: width, height: height
+            items: [item(source, SourceShape(width: width, height: height), .full, width, height)], color: nil, usesFaces: false, width: width, height: height
         ))
         let encoded = Box<EncoderOutput>()
         let encoder = try ToolboxEncoders().open(

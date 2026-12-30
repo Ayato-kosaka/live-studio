@@ -348,14 +348,12 @@ struct VideoPipelineTests {
 
     @Test func 前後を同時に映し_対応しない端末では主のカメラだけ() async throws {
         let scene = Scene(id: "s", name: "s", layers: [camera, .cameraPip(.init(id: "pip", frame: Frame(x: 0.6, y: 0.6, width: 0.3, height: 0.3), cornerRadius: 1))])
-        let rig = Rig(scene, settings: { $0.effects = try! EffectSettings(smoothing: 1) })
+        let rig = Rig(scene)
         rig.run(200)
         try await rig.start()
         rig.run(2_000)
         let job = try #require(rig.renderer.lastJob)
         #expect(job.labels == ["BACK", "FRONT"])
-        // 顔が映っている前のカメラだけに、美肌をかける。
-        #expect(job.items[0].beauty == nil && job.items[1].beauty != nil)
         #expect(near(job.items[1].cornerRadius, 0.3 * 1_080 / 2, 0.1))
 
         let single = Rig(scene, prepare: { cameras, _, _ in cameras.state.withLock { $0.together = false } })
