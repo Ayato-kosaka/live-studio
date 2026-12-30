@@ -24,7 +24,10 @@ import java.io.DataOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import javax.imageio.ImageIO
+import kotlin.math.roundToInt
 
 /** アプリと同じモデルを、PC の LiteRT（`tools/beauty/net_server.py`）で動かす。 */
 internal class PythonNets(python: String, script: String, models: String) : FaceNets {
@@ -52,6 +55,72 @@ internal class PythonNets(python: String, script: String, models: String) : Face
     override fun close() {
         out.close()
         process.waitFor()
+    }
+}
+
+/**
+ * モデルの答えを、呼ばれた順に覚えておく・その順に返す。
+ * 合成の試験が、モデルを動かす道具の無い所でも同じ顔の点で走るように使う（入れ直し方は `docs/beauty.md`）。
+ */
+internal class FaceTape private constructor(private val calls: MutableList<Pair<Char, FloatArray>>, private val real: FaceNets?) : FaceNets {
+    private var at = 0
+
+    /** 真のあいだは「顔が無い」と答える。 */
+    var empty = false
+
+    private fun next(kind: Char, size: Int, ask: (FloatArray) -> Unit): FloatArray {
+        if (real != null) return FloatArray(size).also(ask).also { calls += kind to it }
+        // 覚えたあとは落ち着いた答えだけなので、同じ種類の最後のぶんをくり返す。
+        val i = (at until calls.size).firstOrNull { calls[it].first == kind }
+        if (i != null) at = i + 1
+        return (i?.let(calls::get) ?: calls.last { it.first == kind }).second
+    }
+
+    override fun detect(rgb: ByteBuffer, boxes: FloatArray, scores: FloatArray) {
+        val all = next('d', boxes.size + scores.size) { all ->
+            checkNotNull(real).detect(rgb, boxes, scores)
+            boxes.copyInto(all)
+            scores.copyInto(all, boxes.size)
+        }
+        all.copyInto(boxes, 0, 0, boxes.size)
+        all.copyInto(scores, 0, boxes.size)
+        if (empty) scores.fill(-100f)
+    }
+
+    override fun landmarks(rgb: ByteBuffer, points: FloatArray): Float {
+        val all = next('m', points.size + 1) { all ->
+            all[points.size] = checkNotNull(real).landmarks(rgb, points)
+            points.copyInto(all)
+        }
+        all.copyInto(points, 0, 0, points.size)
+        return if (empty) 0f else all[points.size]
+    }
+
+    override fun close() = Unit
+
+    fun save(file: File) = DataOutputStream(GZIPOutputStream(file.outputStream())).use { out ->
+        out.writeInt(calls.size)
+        for ((kind, values) in calls) {
+            out.writeChar(kind.code)
+            out.writeInt(values.size)
+            // 小数第2位まで。画素の 1/100 で、合成には足りる。
+            values.forEach { out.writeInt((it * 100).roundToInt()) }
+        }
+    }
+
+    companion object {
+        fun record(real: FaceNets) = FaceTape(mutableListOf(), real)
+
+        fun open(name: String): FaceTape {
+            val stream = checkNotNull(FaceTape::class.java.getResourceAsStream("/face/$name.tape")) { name }
+            return DataInputStream(GZIPInputStream(stream).buffered()).use { input ->
+                val calls = MutableList(input.readInt()) {
+                    val kind = input.readChar()
+                    kind to FloatArray(input.readInt()) { input.readInt() / 100f }
+                }
+                FaceTape(calls, null)
+            }
+        }
     }
 }
 

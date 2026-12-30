@@ -1,13 +1,13 @@
 package app.livecaster.media.gl
 
 import app.livecaster.core.scene.EffectSettings
+import app.livecaster.core.scene.FilterChoice
 import app.livecaster.core.scene.Frame
+import app.livecaster.media.face.ColorFilters
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import kotlin.math.abs
-import kotlin.math.sqrt
-import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -47,12 +47,11 @@ class CompositorTest {
         frame: Frame = Frame.FULL,
         opacity: Float = 1f,
         radius: Float = 0f,
-        beauty: BeautyPlan? = null,
-    ) = DrawItem.Camera(texture, Geometry.FLIP_Y, shape, rotation, frame, opacity, radius, beauty)
+    ) = DrawItem.Camera(texture, Geometry.FLIP_Y, shape, rotation, frame, opacity, radius)
 
     private fun draw(w: Int, h: Int, vararg items: DrawItem, effects: EffectSettings = EffectSettings()): Picture {
         val target = gl.createTarget(w, h)
-        compositor.draw(items.toList(), ColorAdjust.of(effects), target, w, h)
+        compositor.draw(items.toList(), ColorStage(ColorAdjust.of(effects), effects.filter), target, w, h)
         return gl.read(target).also { gl.deleteTarget(target) }
     }
 
@@ -177,70 +176,26 @@ class CompositorTest {
         }
     }
 
-    /** 左右に色の違う面があり、どちらにも細かいざらつきが乗った絵。 */
-    private fun noisy(left: IntArray, right: IntArray): Int {
-        val random = Random(1)
-        return gl.textureOf(540, 960) { x, _ ->
-            val base = if (x < 270) left else right
-            val n = random.nextInt(-14, 15)
-            0xFF000000 or
-                ((base[0] + n).coerceIn(0, 255).toLong() shl 16) or
-                ((base[1] + n).coerceIn(0, 255).toLong() shl 8) or
-                (base[2] + n).coerceIn(0, 255).toLong()
-        }
-    }
-
-    private fun Picture.roughness(xs: IntRange, ys: IntRange): Double {
-        val v = xs.flatMap { x -> ys.map { y -> at(x, y)[1].toDouble() } }
-        val mean = v.average()
-        return sqrt(v.sumOf { (it - mean) * (it - mean) } / v.size)
-    }
-
-    private fun Picture.mean(xs: IntRange, ys: IntRange) =
-        IntArray(3) { c -> xs.flatMap { x -> ys.map { y -> at(x, y)[c] } }.average().toInt() }
-
     @Test
-    fun 美肌は明るい肌にも濃い肌にも効き肌でないところと色を変えない() {
-        val light = intArrayOf(230, 180, 150)
-        val dark = intArrayOf(95, 62, 48)
-        val wall = intArrayOf(90, 130, 190)
-        val shape = SourceShape(540, 960)
-        val plan = checkNotNull(BeautyPlan.of(1f, app.livecaster.core.control.BeautyCap.FULL))
-        val ys = 440 until 520
-        for ((name, skin) in listOf("明るい肌" to light, "濃い肌" to dark)) {
-            val texture = noisy(skin, wall)
-            val off = draw(540, 960, camera(texture, shape))
-            val on = draw(540, 960, camera(texture, shape, beauty = plan))
-            on.save("beauty-$name")
-            val skinArea = 60 until 200
-            val wallArea = 340 until 480
-            val skinRatio = on.roughness(skinArea, ys) / off.roughness(skinArea, ys)
-            val wallRatio = on.roughness(wallArea, ys) / off.roughness(wallArea, ys)
-            assertTrue(skinRatio < 0.65, "$name のざらつきが減らない: $skinRatio")
-            assertTrue(wallRatio > 0.9, "壁までぼけた: $wallRatio")
-            // 白くしない・色を変えない。
-            off.mean(skinArea, ys).zip(on.mean(skinArea, ys)).forEach { (a, b) -> assertTrue(abs(a - b) <= 2, "$name の色が変わった") }
+    fun フィルターは表の計算どおりの色になり弱めると元の色に近づく() {
+        for (filter in ColorFilters.all) for (color in listOf(0xFFE6B496, 0xFF5A82BE, 0xFF20A040, 0xFF808080)) {
+            val c = floatArrayOf((color shr 16 and 255) / 255f, (color shr 8 and 255) / 255f, (color and 255) / 255f)
+            val want = filter.apply(c[0], c[1], c[2])
+            val texture = gl.textureOf(16, 16) { _, _ -> color }
+            for (amount in listOf(1f, 0.5f)) {
+                val p = draw(16, 16, camera(texture, SourceShape(16, 16)), effects = EffectSettings(filter = FilterChoice(filter.id, amount)))
+                for (i in 0..2) {
+                    val expected = (c[i] + (want[i] - c[i]) * amount) * 255
+                    assertTrue(abs(p.at(8, 8)[i] - expected) <= 3, "${filter.label} $amount: ${p.at(8, 8).toList()} / $expected")
+                }
+            }
+            gl.deleteTexture(texture)
         }
     }
 
     @Test
-    fun 美肌をかけても顔と背景の境目がにじまない() {
-        val shape = SourceShape(540, 960)
-        val texture = gl.textureOf(540, 960) { x, _ -> if (x < 270) 0xFFE6B496 else 0xFF201810 }
-        val plan = checkNotNull(BeautyPlan.of(1f, app.livecaster.core.control.BeautyCap.FULL))
-        val p = draw(540, 960, camera(texture, shape, beauty = plan))
-        assertColor(0xFFE6B496, p.at(266, 480), 6)
-        assertColor(0xFF201810, p.at(273, 480), 6)
-    }
-
-    @Test
-    fun 美肌を切ると下ごしらえの描き先も消える() {
-        val shape = SourceShape(540, 960)
-        val texture = quadrants(540, 960)
-        val plan = BeautyPlan.of(0.5f, app.livecaster.core.control.BeautyCap.LIGHT)
-        draw(540, 960, camera(texture, shape, beauty = plan))
-        assertEquals(1, gl.targets)
-        draw(540, 960, camera(texture, shape))
+    fun 顔の補正もフィルターも無ければ描き先を1つも作らない() {
+        draw(108, 192, camera(quadrants()))
         assertEquals(0, gl.targets)
     }
 
