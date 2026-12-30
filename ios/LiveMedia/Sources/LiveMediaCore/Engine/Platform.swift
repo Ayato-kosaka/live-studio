@@ -83,7 +83,9 @@ public protocol CameraDriver: AnyObject, Sendable {
 
 public struct RenderJob: Sendable {
     public var items: [DrawItem]
-    public var color: ColorAdjust?
+    public var color: ColorStage?
+    /// 顔の補正を使っているか（いま顔が映っていなくても）。false なら、描く側は顔の置き場を全部返す。
+    public var usesFaces: Bool
     public var width: Int
     public var height: Int
 }
@@ -103,6 +105,8 @@ public protocol VideoRenderer: AnyObject, Sendable {
     func makeImage(_ picture: PaintedPicture) -> (any MediaImage)?
     /// 描き終わったら `done` を呼ぶ。頼んだ順に呼ぶ。どのスレッドからでもよい。
     func render(_ job: RenderJob, done: @escaping @Sendable (RenderResult) -> Void)
+    /// 顔を探す用の小さい絵を、RGBA で上の行から返す。幅は `FaceNetShape.meshSize`。読めなければ nil。`render` と同じ列から呼ぶ。
+    func read(_ job: SheetJob, done: @escaping @Sendable ([UInt8]?) -> Void)
 }
 
 /// CPU で描いた絵。青・緑・赤・透明度の順に1バイトずつで、透明度は掛け終えた値。上の行から詰めて並べる。

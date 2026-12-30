@@ -8,15 +8,19 @@ import UIKit
 
 extension DefaultLiveEngine {
     /// 本物の部品で組む。アプリに1つだけ作る。
-    public convenience init(assets: any AssetResolver, clock: any LiveClock) {
+    /// `faces` は、顔の網・モデル・飾りの絵の置き場と、そこからモデルを開く方法（使い始めるときに1度だけ呼ぶ）。nil なら顔の補正を持たない。
+    public convenience init(
+        assets: any AssetResolver, clock: any LiveClock, faces: (directory: URL, openNets: @Sendable (URL) throws -> any FaceNets)? = nil
+    ) {
         self.init(assets: assets, clock: clock, parts: EngineParts(
-            cameras: Self.cameraDriver(), renderer: MetalRenderer(), videoEncoders: ToolboxEncoders(), audioEncoders: AacEncoders(),
+            cameras: Self.cameraDriver(), renderer: MetalRenderer(faceDirectory: faces?.directory), videoEncoders: ToolboxEncoders(), audioEncoders: AacEncoders(),
             painter: CoreTextPainter(assets: assets), media: AssetMediaReader(), mic: EngineMicrophone(), speech: OnDeviceSpeech(),
             decoders: ToolboxDecoders(),
             videoQueue: DispatchWorkQueue("video", qos: .userInteractive), paintQueue: DispatchWorkQueue("paint", qos: .utility),
             feedQueue: DispatchWorkQueue("feed", qos: .userInteractive),
             limits: .init(maxFps: 60, maxResolution: .p1440),
             watchBackground: watchAppBackground, addresses: { NetworkAddresses.local() }, makeListener: { NetworkListener() },
+            faces: faces.map { FaceParts(directory: $0.directory, queue: DispatchWorkQueue("face", qos: .userInitiated), openNets: $0.openNets) },
             screen: Self.screenAccess()
         ))
     }

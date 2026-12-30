@@ -26,6 +26,8 @@ struct VideoParts {
     var queue: any WorkQueue
     /// 字と画像を絵に起こす列。
     var worker: any WorkQueue
+    /// 無ければ、顔の補正だけを出さない。
+    var faces: FaceParts?
     var epochMs: @Sendable () -> Int64
 }
 
@@ -173,7 +175,8 @@ final class VideoPipeline: @unchecked Sendable {
         artworks = ArtworkStore(painter: parts.painter, renderer: parts.renderer, queue: parts.queue, worker: parts.worker)
         standbyArtworks = ArtworkStore(painter: parts.painter, renderer: parts.renderer, queue: parts.queue, worker: parts.worker)
         composer = SceneComposer(
-            design, artworks, AnimationStore(painter: parts.painter, renderer: parts.renderer, queue: parts.queue, worker: parts.worker)
+            design, artworks, AnimationStore(painter: parts.painter, renderer: parts.renderer, queue: parts.queue, worker: parts.worker),
+            parts.faces.map { FaceDesk($0, renderer: parts.renderer, queue: parts.queue) }
         )
         playlist = PlaylistStage(assets: parts.assets, media: parts.media) { onEvent(.playlistAudio($0)) }
         parts.queue.post { self.setUp() }
@@ -578,11 +581,11 @@ final class VideoPipeline: @unchecked Sendable {
         let (width, height) = (spec.width, spec.height)
         let job = composer.compose(.init(
             scene: settings.scene, overlay: settings.overlay, effects: settings.effects, pictures: pictures.mapValues(\.image),
-            beautyCap: quality.beauty, allowsMotion: allows(.motion), animatesImages: config.animatedImages, mainCamera: shown,
+            quality: quality, allowsMotion: allows(.motion), animatesImages: config.animatedImages, mainCamera: shown,
             // 冷めて開き直した直後は、最初のコマが届くまで写真のまま。
             pipCamera: plan.pip.flatMap { facing in sources[facing].map { (facing, $0) } } ?? still,
             standby: shown == nil ? settings.standby : nil,
-            feeds: feeds.compactMapValues { $0.lost ? nil : $0.source }, playlist: playlist.shown, nowMs: nowMs, epochMs: parts.epochMs()
+            feeds: feeds.compactMapValues { $0.lost ? nil : $0.source }, playlist: playlist.shown, atNs: atNs, nowMs: nowMs, epochMs: parts.epochMs()
         ), width: width, height: height)
         inFlight += 1
         parts.renderer.render(job) { [weak self, queue = parts.queue] result in

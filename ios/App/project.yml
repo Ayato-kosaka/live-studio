@@ -8,6 +8,8 @@ options:
     iOS: "18.0"
   developmentLanguage: ja
   createIntermediateGroups: true
+  # 推論の部品（LiteRT）が手元に無ければ取り寄せる。
+  preGenCommand: ../../tools/ios-parts.sh
 
 configFiles:
   Debug: Config/App.xcconfig
@@ -27,6 +29,7 @@ packages:
   LiveCore: { path: ../LiveCore }
   LiveStream: { path: ../LiveStream }
   LiveMedia: { path: ../LiveMedia }
+  LiveFace: { path: ../LiveFace }
   LiveApp: { path: ../LiveApp }
 
 targets:
@@ -43,6 +46,10 @@ targets:
       - path: ../../legal
         type: folder
         buildPhase: resources
+      # 顔の点のモデル・塗る場所・飾りの絵。両 OS で同じファイルを1つだけ持つ。
+      - path: ../../android/media/src/main/resources/app/livecaster/media/face
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LC_BUNDLE_ID)
@@ -52,6 +59,7 @@ targets:
       - package: LiveStream
       - package: LiveMedia
         products: [LiveMedia, LiveMediaCore]
+      - package: LiveFace
       - package: LiveApp
       - target: LiveActivity
     info:
@@ -149,6 +157,7 @@ schemes:
         - LiveCasterTests
         - LiveCasterUITests
         - package: LiveMedia/LiveMediaTests
+        - package: LiveFace/LiveFaceTests
       language: ja
       region: JP
     archive:

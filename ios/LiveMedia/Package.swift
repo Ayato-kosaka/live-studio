@@ -13,6 +13,8 @@ let package = Package(
         .library(name: "LiveMediaCore", targets: ["LiveMediaCore"]),
         .library(name: "LiveMedia", targets: ["LiveMedia"]),
         .library(name: "LiveMediaBroadcast", targets: ["LiveMediaBroadcast"]),
+        // LiveFace の試験が、映像の1枚を作って読むため。
+        .library(name: "LiveMediaParts", targets: ["LiveMediaParts"]),
     ],
     dependencies: [
         .package(path: "../LiveCore"),
@@ -21,7 +23,8 @@ let package = Package(
     targets: [
         .target(name: "LiveMediaCore", dependencies: ["LiveCore", "LiveStream"]),
         .target(name: "LiveMediaParts", dependencies: ["LiveMediaCore", "LiveCore", "LiveStream"]),
-        .target(name: "LiveMedia", dependencies: ["LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream"], resources: [.process("Shaders")]),
+        .target(name: "LiveMedia", dependencies: ["LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream"], exclude: ["Shaders/Look.h"],
+                resources: [.process("Shaders")]),
         .target(name: "LiveMediaBroadcast", dependencies: ["LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream"]),
         .testTarget(name: "LiveMediaCoreTests", dependencies: [
             "LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream",
@@ -30,9 +33,14 @@ let package = Package(
         ]),
         // Apple の枠組みに触る部品を、シミュレーターで動かす試験。Linux では中身が無い。
         .testTarget(name: "LiveMediaTests", dependencies: ["LiveMedia", "LiveMediaCore", "LiveMediaParts", "LiveCore", "LiveStream"]),
-        // Compose.metal をそのまま CPU で動かして、合成の計算を試験する。
-        .target(name: "ShaderHarness", path: "Tests/ShaderHarness", exclude: ["shim"], cxxSettings: [.headerSearchPath("shim")]),
-        .testTarget(name: "ShaderTests", dependencies: ["ShaderHarness", "LiveMediaCore", "LiveCore"]),
+        // Shaders の .metal をそのまま CPU で動かして、合成と顔の補正の計算を試験する。
+        .target(
+            name: "ShaderHarness", path: "Tests/ShaderHarness", exclude: ["shim"], cxxSettings: [.headerSearchPath("shim")],
+            linkerSettings: [.linkedLibrary("z")]
+        ),
+        .testTarget(name: "ShaderTests", dependencies: [
+            "ShaderHarness", "LiveMediaCore", "LiveCore", .product(name: "LiveCoreTesting", package: "LiveCore"),
+        ]),
     ],
     swiftLanguageModes: [.v6],
     cxxLanguageStandard: .cxx17

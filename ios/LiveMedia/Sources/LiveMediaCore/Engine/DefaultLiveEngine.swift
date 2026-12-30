@@ -19,6 +19,8 @@ public struct EngineParts: Sendable {
     /// 絵を起こす列と、外からの映像を復号する列。
     public var paintQueue: any WorkQueue
     public var feedQueue: any WorkQueue
+    /// 顔の補正（F-05）。使えない版では nil。
+    public var faces: FaceParts?
     /// カメラのほかの、端末の力。
     public var limits: Limits
     /// 裏に回ったら true、戻ったら false を知らせる。いまの状態も1度知らせる。
@@ -57,7 +59,7 @@ public struct EngineParts: Sendable {
         videoQueue: any WorkQueue, paintQueue: any WorkQueue, feedQueue: any WorkQueue, limits: Limits,
         watchBackground: @escaping @Sendable (_ onChange: @escaping @Sendable (Bool) -> Void) -> Void,
         addresses: @escaping @Sendable () -> [String], makeListener: @escaping @Sendable () -> any ByteListener,
-        screen: ScreenAccess? = nil
+        faces: FaceParts? = nil, screen: ScreenAccess? = nil
     ) {
         self.cameras = cameras
         self.renderer = renderer
@@ -75,6 +77,7 @@ public struct EngineParts: Sendable {
         self.watchBackground = watchBackground
         self.addresses = addresses
         self.makeListener = makeListener
+        self.faces = faces
         self.screen = screen
     }
 }
@@ -183,7 +186,8 @@ public final class DefaultLiveEngine: LiveEngine {
                 let pipeline = VideoPipeline(
                     parts: VideoParts(
                         cameras: parts.cameras, renderer: parts.renderer, encoders: parts.videoEncoders, painter: parts.painter, media: parts.media,
-                        assets: assets, queue: parts.videoQueue, worker: parts.paintQueue, epochMs: { [clock] in clock.epochMs() }
+                        assets: assets, queue: parts.videoQueue, worker: parts.paintQueue, faces: parts.faces,
+                        epochMs: { [clock] in clock.epochMs() }
                     ),
                     config: config, settings: settings, hub: hub
                 ) { [weak self] in self?.onVideo($0) }

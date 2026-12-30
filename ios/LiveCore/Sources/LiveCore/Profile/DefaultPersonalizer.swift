@@ -187,8 +187,18 @@ public struct DefaultPersonalizer: Personalizer {
     }
 
     private static func distance(_ a: EffectSettings, _ b: EffectSettings) -> Int {
-        [\EffectSettings.smoothing, \.brightness, \.contrast, \.saturation, \.warmth]
-            .reduce(0) { $0 + abs(thousandths(a[keyPath: $1]) - thousandths(b[keyPath: $1])) }
+        zip(values(a), values(b)).reduce(0) { $0 + abs(thousandths($1.0) - thousandths($1.1)) }
+            // 選んだ種類が違えば、つまみを端から端まで動かしたのと同じだけ離れているとみなす。
+            + [a.makeup.look != b.makeup.look, a.filter?.id != b.filter?.id, a.accessory != b.accessory].count { $0 } * 1_000
+    }
+
+    private static func values(_ e: EffectSettings) -> [Float] {
+        let makeup = e.makeup
+        return [e.smoothing, e.brightness, e.contrast, e.saturation, e.warmth]
+            + FaceShape.dials.map { e.shape[keyPath: $0] } + SkinCare.dials.map { e.skin[keyPath: $0] }
+            // 選んでいないメイクの濃さは、見た目に出ない。
+            + [makeup.amount, makeup.lip, makeup.cheek, makeup.brow, makeup.shadow, makeup.liner].map { makeup.look == nil ? 0 : $0 }
+            + [e.filter?.amount ?? 0]
     }
 
     /// 端数は切り捨て（四捨五入は、負の数の .5 の向きが OS の標準ライブラリで違うため）。

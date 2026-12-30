@@ -32,6 +32,17 @@
 
 設定の画面の「developed with YouTube」のロゴは Google LLC の商標。使っている部品ではなく、YouTube API の[ブランドの決まり](https://developers.google.com/youtube/terms/branding-guidelines)に従って、公式の素材を変えずに使っている。このリポジトリのライセンスは、このロゴには及ばない。
 
+## iPhone アプリに入るもの
+
+OS の部品のほかは、次だけ。版の正本は `tools/ios-parts.sh`。
+
+| 部品 | 版 | ライセンス |
+|---|---|---|
+| LiteRT（顔の点を取る推論。google-ai-edge/LiteRT-Swift の `TensorFlowLiteC`。中に XNNPACK・pthreadpool・cpuinfo・FlatBuffers などを含む） | 2.5.0 | Apache-2.0。中に **MPL-2.0 の Eigen** を含む（例外。下の注） |
+| MediaPipe のモデル2つと標準の顔 | Android と同じファイル | Apache-2.0 |
+
+Eigen は、LiteRT の実物の記号（`eigen_support.o` など）で入っていることを確かめた。変えずに使うだけなら、アプリのソースを出す義務は無く、Eigen の入手先を利用者に示すことが条件になる（https://gitlab.com/libeigen/eigen ）。**仕様8章の Apache-2.0・MIT・BSD から外れるので、公開の前に、使うことの承認と、アプリの中の表示が要る。** Android の `libLiteRt.so` は記号が消してあり、同じものが入っているかは実物からは分からない。同じ版のソースから作られているので、同じ扱いにする。
+
 ## ビルドと試験だけに使い、アプリに入らないもの
 
 | 部品 | 版 | ライセンス |

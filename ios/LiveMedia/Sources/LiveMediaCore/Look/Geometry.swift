@@ -31,6 +31,17 @@ public struct Affine: Equatable, Sendable {
             ay: ay * first.ax + by * first.ay, by: ay * first.bx + by * first.by, cy: cy
         )
     }
+
+    /// 計算の端数を除いて同じか。
+    func isNear(_ other: Affine) -> Bool {
+        zip([ax, bx, cx, ay, by, cy], [other.ax, other.bx, other.cx, other.ay, other.by, other.cy]).allSatisfy { abs($0 - $1) < 1e-4 }
+    }
+
+    /// 逆の写し方。広さを持たない写し方には使わない。
+    public var inverse: Affine {
+        let d = ax * by - bx * ay
+        return Affine(ax: by / d, bx: -bx / d, cx: (bx * cy - by * cx) / d, ay: -ay / d, by: ax / d, cy: (ay * cx - ax * cy) / d)
+    }
 }
 
 /// 貼り付けの中の範囲。

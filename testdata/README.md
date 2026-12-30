@@ -43,6 +43,8 @@ Android（Kotlin）と iOS（Swift）が**同じファイル**を読む。片方
 | `db/purge/` | 入れておく `rows` と、消し方 `action`（`EXPIRE`・`SIGN_OUT`・`FORGET_YOUTUBE`）、残る行 | 行を入れて消し、残りを主キーの順に比べる |
 | `db/import/` | 前の版のファイル `files` と、取り込んだ行 | 2回取り込んでも同じで、ファイルが消えること |
 | `db/studio/` | 素材の `rows`・場面 `scenes` と、保存した行 | `secrets` の字が、どのファイルにも残らないこと |
+| `face/*.json` | 顔の補正の計算の、入力と答え。`looks`（用意した値）・`boxes`（枠）・`shapes`（形の場）・`faces`（点から描くまで）・`tracking`（追跡）・`colors`（フィルター）・`heat`（熱での落とし方） | 同じ計算をして、試験に書いた幅の中で同じこと |
+| `face/drawn.json` | 試験の絵に補正を掛けて描いた、決めた場所の色（0〜255） | 本物のモデルと GPU で描いて比べる |
 | `load/` | コメントの負荷の形 | 下の決まりで発生させる |
 
 ### `control-trace/` の直し方
@@ -50,6 +52,11 @@ Android（Kotlin）と iOS（Swift）が**同じファイル**を読む。片方
 `control/` は仕様で決まることを幅で確かめる。`control-trace/` は、両 OS の細かい食い違い（端数・同じ時刻の扱い）を見つけるためのもの。
 判断を意図して変えたら、Kotlin の試験が書き出す `android/core/build/control-trace/` の中身を**読んで確かめてから** `changes` に写す。
 `limits` は `THERMAL`・`NETWORK` の順、整数の割り算は切り捨て。
+
+### `face/` の直し方
+
+Android が元。計算や値を意図して変えたら、`./gradlew :media:testDebugUnitTest --tests '*FaceNumbersTest*'` が書き出す `android/media/build/face/` を**読んで確かめてから**写し、iPhone の側も同じ変更で直す。
+計算で作る絵の画素は、赤・緑・青の順に k=0〜2 として `[205,160,140][k] + (x*7 + y*13) % 23 - y/8 - ((x/9 + y/11) % 5 == 0 ? 60 : 0)`（整数の割り算は切り捨て）。
 
 ### `load/` の発生の決まり（乱数を使わない）
 

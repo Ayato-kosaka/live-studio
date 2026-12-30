@@ -23,6 +23,7 @@ ios/
   LiveStream/       Swift Package。RTMP(S) の送信と外部カメラの受信。通信（ByteChannel）だけを差し替えて Linux で試験する
   LiveMedia/        Swift Package。LiveMediaCore は撮影・合成・音・録画の判断と計算（Linux で試験）、LiveMedia は Apple の枠組みに触る薄い層
                     LiveMediaBroadcast は画面を撮る拡張の中身、LiveMediaParts は両方が使う符号化などの薄い層
+  LiveFace/         Swift Package。顔の点を取る推論（LiteRT）だけ。Apple 用の実物を取り込むので、Mac で組んで試験する
   Broadcast/        画面を撮る拡張（F-20）の入口・申告・組み立ての設定。ios/App/project.yml が読み込む
   LiveApp/          Swift Package。iPhone のアプリの、画面以外の全部（進行・設定と記録の保存・ログイン・リモコン・画面の値と言葉）。Linux で試験する
   App/              SwiftUI の画面と、OS に触る薄い部品。XcodeGen の project.yml

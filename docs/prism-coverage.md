@@ -80,7 +80,7 @@
 | PF-037 | 位置の固定 | ある | `ui/SceneEditorScreen` | — | 可能 | — |
 | PF-038 | 素材の保存と並べ替え | 一部 | `ui/LibraryScreen` → `store/AssetStore`。使っている素材は、確かめてから場面からも外す。並べ替えられるのは、流す側（`ui/LayerSections`・`ui/SoundPanel`）と場面の重なり順 | 一覧そのものは新しい順だけで、並べ替えられない（F-36 の受入条件には無い） | 可能 | — |
 | PF-039 | オープニング | ある | `ui/ScenesScreen`（場面と長さを選ぶ）→ `live/LiveController` | — | 可能 | — |
-| PF-042 | 美肌・顔の形・メイク | ある | media `face/`・`gl/FacePainter`・`ui/EffectsPanel` | 端末での熱と見た目の確認。公開の前に特許の確認（`beauty.md` 8章） | 可能（方法は `beauty.md` 7章。いまは肌だけ） | — |
+| PF-042 | 美肌・顔の形・メイク | ある | media `face/`・`gl/FacePainter`・`ui/EffectsPanel` | 端末での熱と見た目の確認。公開の前に特許の確認（`beauty.md` 8章） | ある（`beauty.md` 7章。実機は未確認） | — |
 | PF-043 | 色のフィルタ | ある | media `EffectPresets`・`gl/Compositor` | — | 可能 | — |
 | PF-046 | 感情の効果 | ある | `ui/StagePanels`（8種）→ media `overlay/Motion` | — | 可能 | — |
 | PF-049 | 前後カメラの切替 | ある | `ui/LiveScreen`・media `camera/` | — | 可能 | — |

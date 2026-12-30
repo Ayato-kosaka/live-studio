@@ -94,12 +94,22 @@ import Testing
     }
 }
 
+@Suite struct InverseTests {
+    @Test func 写し方の逆をたどると元に戻る() {
+        let tilted = Geometry.placement(Frame(x: 0.1, y: 0.2, width: 0.3, height: 0.4, rotationDeg: 25), canvasW: 1080, canvasH: 1920)
+        #expect(tilted.inverse.after(tilted).isNear(.identity) && tilted.after(tilted.inverse).isNear(.identity))
+    }
+}
+
 @Suite struct EffectTests {
     @Test func 何もしない効果は計算を持たない() throws {
         #expect(ColorAdjust(EffectSettings()) == nil)
         #expect(ColorAdjust(try EffectSettings(smoothing: 1)) == nil)
-        #expect(BeautyPlan(strength: BeautyPlan.targetStrength(0, cap: .full), cap: .full) == nil)
-        #expect(BeautyPlan(strength: BeautyPlan.targetStrength(1, cap: .off), cap: .off) == nil)
+        #expect(ColorStage(try EffectSettings(smoothing: 1)) == nil)
+        #expect(ColorStage(EffectSettings { $0.filter = FilterChoice("film", amount: 0) }) == nil)
+        // 新しい版で足したフィルターを、古い版で読んだとき。
+        #expect(ColorStage(EffectSettings { $0.filter = FilterChoice("まだ無い") }) == nil)
+        #expect(ColorStage(EffectSettings { $0.filter = FilterChoice("film") })?.adjust == nil)
     }
 
     @Test func 色の数は_Androidと同じ() throws {
@@ -120,15 +130,5 @@ import Testing
                 #expect(zip(ramp, ramp.dropFirst()).allSatisfy { $1 >= $0 - 1e-6 }, "明るさ \(b)・コントラスト \(c)")
             }
         }
-    }
-
-    @Test func 熱の上限が下がると美肌は弱く軽くなり_一瞬では変わらない() throws {
-        #expect(BeautyPlan.targetStrength(1, cap: .light) == 0.6)
-        let full = try #require(BeautyPlan(strength: 1, cap: .full))
-        let light = try #require(BeautyPlan(strength: 0.6, cap: .light))
-        #expect(light.taps < full.taps && light.downscale > full.downscale)
-        var fader = StrengthFader()
-        let got = [(1, 0), (0, 250), (0, 5_000), (1, 5_500)].map { fader.next($0, nowMs: $1) }
-        #expect(got == [1, 0.75, 0, 0.5])
     }
 }

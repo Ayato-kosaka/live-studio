@@ -1,6 +1,7 @@
 import Foundation
 import LiveApp
 import LiveCore
+import LiveFace
 import LiveMedia
 import LiveMediaCore
 import LiveStream
@@ -34,9 +35,12 @@ final class Boot {
         TestStand.apply(to: &configuration, directory: directory, vault: vault)
         #endif
 
+        // 顔の点のモデルと、塗る場所・飾りの絵。Android と同じファイル。
+        let faces = bundle.url(forResource: "face", withExtension: nil)
         let platform = AppPlatform(
             transport: URLSessionTransport(), device: DeviceWatch(), host: LiveSession(), vault: vault,
-            makeEngine: { DefaultLiveEngine(assets: $0, clock: $1) }, makePublisher: { RtmpStreamPublisher(clock: $0, channels: NetworkChannel.Factory()) },
+            makeEngine: { DefaultLiveEngine(assets: $0, clock: $1, faces: faces.map { ($0, { try LiteRtNets(directory: $0) }) }) },
+            makePublisher: { RtmpStreamPublisher(clock: $0, channels: NetworkChannel.Factory()) },
             consent: { await GoogleConsent.shared.ask($0, callbackScheme: $1) },
             companion: CompanionNetwork(
                 listener: { NetworkListener() }, channels: NetworkChannel.Factory(), ciphers: SystemCiphers(), address: LocalAddress.current

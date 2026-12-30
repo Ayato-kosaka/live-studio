@@ -7,6 +7,8 @@
 #define vertex
 #define fragment
 #define constant
+#define device
+#define thread
 
 namespace metal {
 typedef unsigned int uint;
@@ -26,6 +28,7 @@ struct float3 {
     };
     float3() = default;
     float3(float x, float y, float z) : x(x), y(y), z(z) {}
+    float3(float2 v, float z) : x(v.x), y(v.y), z(z) {}
 };
 
 struct float4 {
@@ -39,6 +42,7 @@ struct float4 {
     };
     float4() = default;
     float4(float x, float y, float z, float w) : x(x), y(y), z(z), w(w) {}
+    float4(float2 v, float z, float w) : x(v.x), y(v.y), z(z), w(w) {}
     float4(float3 v, float w) : x(v.x), y(v.y), z(v.z), w(w) {}
 };
 
@@ -59,20 +63,37 @@ inline float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
 inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline float dot(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
 inline float exp(float v) { return std::exp(v); }
+inline float pow(float a, float b) { return std::pow(a, b); }
+inline float abs(float v) { return std::fabs(v); }
+inline float2 abs(float2 a) { return {std::fabs(a.x), std::fabs(a.y)}; }
 inline float min(float a, float b) { return std::min(a, b); }
 inline float max(float a, float b) { return std::max(a, b); }
+inline float2 min(float2 a, float2 b) { return {std::min(a.x, b.x), std::min(a.y, b.y)}; }
+inline float3 min(float3 a, float3 b) { return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)}; }
 inline float2 max(float2 a, float b) { return {std::max(a.x, b), std::max(a.y, b)}; }
-inline float2 abs(float2 a) { return {std::fabs(a.x), std::fabs(a.y)}; }
 inline float length(float2 a) { return std::sqrt(dot(a, a)); }
 inline float clamp(float v, float low, float high) { return std::min(std::max(v, low), high); }
 inline float3 clamp(float3 v, float low, float high) { return {clamp(v.x, low, high), clamp(v.y, low, high), clamp(v.z, low, high)}; }
+inline float mix(float a, float b, float t) { return a + (b - a) * t; }
 inline float3 mix(float3 a, float3 b, float t) { return a + (b - a) * t; }
+inline float step(float edge, float v) { return v < edge ? 0 : 1; }
+inline float smoothstep(float from, float to, float v) {
+    float t = clamp((v - from) / (to - from), 0, 1);
+    return t * t * (3 - 2 * t);
+}
+
+/// この画素を描かない。`discard_fragment` のあとも計算は続く（Metal と同じ）。
+inline bool discarded = false;
+inline void discard_fragment() { discarded = true; }
 
 enum class filter { linear };
+enum class mip_filter { linear };
 enum class address { clamp_to_edge };
 
 struct sampler {
     constexpr sampler(filter, address) {}
+    /// 縮小版は持たない。ほぼ等倍で読む所にしか使わないので、数の差は小さい。
+    constexpr sampler(filter, mip_filter, address) {}
 };
 
 template <typename T> struct texture2d {
@@ -91,6 +112,25 @@ template <typename T> struct texture2d {
         float4 a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
         auto blend = [&](float a, float b, float c, float d) { return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy; };
         return {blend(a.x, b.x, c.x, d.x), blend(a.y, b.y, c.y, d.y), blend(a.z, b.z, c.z, d.z), blend(a.w, b.w, c.w, d.w)};
+    }
+};
+
+/// 1辺が同じ立体の表。赤がいちばん速く変わる並び。
+template <typename T> struct texture3d {
+    const float *pixels = nullptr;
+    int side = 0;
+
+    float4 sample(sampler, float3 uv) const {
+        texture2d<T> flat{pixels, side, side};
+        float z = uv.z * side - 0.5f;
+        int z0 = int(std::floor(z));
+        auto layer = [&](int i) {
+            flat.pixels = pixels + 4 * side * side * std::clamp(i, 0, side - 1);
+            return flat.sample(sampler(filter::linear, address::clamp_to_edge), uv.xy);
+        };
+        float4 a = layer(z0), b = layer(z0 + 1);
+        float t = z - z0;
+        return {mix(a.x, b.x, t), mix(a.y, b.y, t), mix(a.z, b.z, t), mix(a.w, b.w, t)};
     }
 };
 }  // namespace metal

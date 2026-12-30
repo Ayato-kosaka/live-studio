@@ -40,6 +40,9 @@ struct ContractTests {
         #expect(EffectSettings().isNeutral)
         #expect((try? EffectSettings(warmth: -0.1))?.isNeutral == false)
         #expect(throws: ContractError.self) { try EffectSettings(smoothing: 1.1) }
+        #expect(!EffectSettings { $0.filter = FilterChoice("film") }.needsFace)
+        #expect(EffectSettings { $0.shape.chin = -0.1 }.needsFace)
+        #expect(EffectSettings { $0.makeup = Makeup("rose", amount: 0) }.isNeutral)
         #expect(throws: ContractError.self) { try EncodedFrame(kind: .audio, data: Data([1]), ptsUs: 0, isKeyFrame: false) }
         func format(_ codec: VideoCodec, _ vps: Data?) throws -> VideoFormat {
             try VideoFormat(width: 2, height: 2, fps: 30, bitrateKbps: 1, sps: Data([1, 2, 3, 4]), pps: Data([1]), codec: codec, vps: vps)
@@ -47,6 +50,30 @@ struct ContractTests {
         #expect(throws: ContractError.self) { try format(.hevc, nil) }
         #expect(throws: ContractError.self) { try format(.h264, Data([1])) }
         #expect((try? format(.hevc, Data([1])))?.description == "HEVC 2x2@30 1kbps")
+    }
+
+    @Test func つまみの値は幅からはみ出さない() {
+        var e = EffectSettings()
+        e.shape.slim = -0.5
+        e.skin.tone = 9
+        e.makeup.lip = 2
+        e.smoothing = .nan
+        #expect(e.shape.slim == 0 && e.skin.tone == 1 && e.makeup.lip == 1.5 && e.smoothing == 0)
+    }
+
+    @Test func 前の版で保存した補正をそのまま読め_書き出して同じに戻る() throws {
+        func read(_ json: String) throws -> EffectSettings { try LiveCasterJSON.decode(EffectSettings.self, from: Data(json.utf8)) }
+        let old = try read(#"{"smoothing":0.3,"warmth":0.2,"preset":"あたたかく"}"#)
+        #expect(try old == EffectSettings(smoothing: 0.3, warmth: 0.2, preset: "あたたかく"))
+        var all = old
+        all.shape.slim = 0.6
+        all.makeup = Makeup("rose")
+        all.makeup.lip = 1.5
+        all.filter = FilterChoice("film")
+        all.accessory = "cat"
+        #expect(try LiveCasterJSON.decode(EffectSettings.self, from: LiveCasterJSON.encode(all)) == all)
+        #expect(try read(#"{"makeup":{"look":"dew"}}"#).makeup.amount == 0.7)
+        #expect(throws: (any Error).self) { try read(#"{"shape":{"slim":1.2}}"#) }
     }
 
     @Test func 計測の1行は_取れない値を0と書かない() throws {

@@ -12,6 +12,9 @@ on:
       - "testdata/**"
       - "tools/stand/**"
       - "tools/e2e-ios.sh"
+      - "tools/ios-parts.sh"
+      # 顔の点のモデルと塗り分けの表、試験の絵は、両 OS で同じファイルを使う。
+      - "android/media/src/*/resources/**/face/**"
       - ".github/workflows/ios.yml"
   push:
     branches: [main]
