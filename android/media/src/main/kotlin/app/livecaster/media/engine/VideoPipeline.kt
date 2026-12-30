@@ -27,19 +27,22 @@ import app.livecaster.media.camera.CameraPlan
 import app.livecaster.media.encode.SinkHub
 import app.livecaster.media.encode.VideoEncoder
 import app.livecaster.media.encode.VideoSpec
+import app.livecaster.media.face.FaceBudget
+import app.livecaster.media.face.FaceLook
+import app.livecaster.media.face.LiteRtNets
 import app.livecaster.media.gl.AndroidGl
-import app.livecaster.media.gl.BeautyPlan
 import app.livecaster.media.gl.ColorAdjust
+import app.livecaster.media.gl.ColorStage
 import app.livecaster.media.gl.Compositor
 import app.livecaster.media.gl.ContentRect
 import app.livecaster.media.gl.DrawItem
 import app.livecaster.media.gl.EglCore
+import app.livecaster.media.gl.FacePass
 import app.livecaster.media.gl.Geometry
 import app.livecaster.media.gl.GlException
 import app.livecaster.media.gl.GpuTimer
 import app.livecaster.media.gl.OutputRotation
 import app.livecaster.media.gl.RenderTarget
-import app.livecaster.media.gl.StrengthFader
 import app.livecaster.media.input.FeedInput
 import app.livecaster.media.input.FrameRequest
 import app.livecaster.media.input.MediaInputs
@@ -136,7 +139,8 @@ internal class VideoPipeline(
     private lateinit var widgets: WidgetTextures
     private val clockText = ClockText()
     private val alerts = AlertTimeline()
-    private val fader = StrengthFader()
+    private val faceBudget = FaceBudget()
+    private var scout: FaceScout? = null
     private var composed: RenderTarget? = null
 
     private var plan = CameraPlan(null, null)
@@ -333,6 +337,7 @@ internal class VideoPipeline(
             closing { widgets.close() }
             closing { overlays.close() }
             closing { gpuTimer.close() }
+            closing { scout?.close() }
             closing { compositor.close() }
         }
         composed?.let { closing { gl.deleteTarget(it) } }
@@ -576,7 +581,7 @@ internal class VideoPipeline(
         val width = target?.width ?: if (landscape) resolution.longSide else resolution.shortSide
         val height = target?.height ?: if (landscape) resolution.shortSide else resolution.longSide
         val items = buildItems()
-        val color = ColorAdjust.of(settings.effects)
+        val color = ColorStage(ColorAdjust.of(settings.effects), settings.effects.filter)
         if (screen == null) {
             // 見る人のいないコマは、符号化器の面へ直接描く。写しが要らないぶん軽い。
             checkNotNull(target).makeCurrent()
@@ -649,20 +654,20 @@ internal class VideoPipeline(
     private fun buildItems(): List<DrawItem> {
         val nowMs = clock.monotonicMs()
         val quality = settings.quality
-        val strength = fader.next(BeautyPlan.targetStrength(settings.effects.smoothing, quality.beauty), nowMs)
-        val beauty = BeautyPlan.of(strength, quality.beauty)
         val pip = plan.pip?.let { sources[it] }?.takeIf { it.hasImage }
-        // 2台のときは、顔が映っている側（前のカメラ）だけに美肌をかける。
-        val beautified = if (pip?.facing == CameraFacing.FRONT) pip else shown
+        // 2台のときは、顔が映っている側（前のカメラ）だけを補正する。
+        val corrected = if (pip?.facing == CameraFacing.FRONT) pip else shown
+        val look = faceBudget.next(settings.effects, quality, nowMs)
+        if (look == null) dropFaces()
 
         val drawnOverlays = HashSet<String>()
         val items = ArrayList<DrawItem>()
         for (layer in settings.scene.layers) {
             if (!layer.visible || layer.opacity <= 0f) continue
             when (layer) {
-                is Layer.Camera -> shown?.let { items += camera(it, layer, 0f, layer.mirrored, beauty.takeIf { _ -> beautified === it }) }
+                is Layer.Camera -> shown?.let { items += camera(it, layer, 0f, layer.mirrored, look.takeIf { _ -> corrected === it }) }
                 is Layer.CameraPip ->
-                    pip?.let { items += camera(it, layer, layer.cornerRadius, layer.mirrored, beauty.takeIf { _ -> beautified === it }) }
+                    pip?.let { items += camera(it, layer, layer.cornerRadius, layer.mirrored, look.takeIf { _ -> corrected === it }) }
                 is Layer.Feed -> feeds[layer.source]?.drawable?.let { items += feed(it, layer) }
                 is Layer.Widget -> widgets[layer]?.let { entry ->
                     entry.update(System.nanoTime(), minOf(layer.maxFps, quality.widgetFps))
@@ -677,16 +682,30 @@ internal class VideoPipeline(
         return items
     }
 
-    private fun camera(source: VideoSource, layer: Layer, radius: Float, mirrored: Boolean, beauty: BeautyPlan?) = DrawItem.Camera(
-        texture = source.texture,
-        surfaceMatrix = source.matrix,
-        source = checkNotNull(source.shape).let { it.copy(mirrored = it.mirrored != mirrored) },
-        deviceRotation = displayRotation ?: 0,
-        frame = layer.frame,
-        opacity = layer.opacity,
-        cornerRadius = radius,
-        beauty = beauty,
-    )
+    private fun camera(source: VideoSource, layer: Layer, radius: Float, mirrored: Boolean, look: FaceLook?): DrawItem.Camera {
+        fun item(face: FacePass?) = DrawItem.Camera(
+            texture = source.texture,
+            surfaceMatrix = source.matrix,
+            source = checkNotNull(source.shape).let { it.copy(mirrored = it.mirrored != mirrored) },
+            deviceRotation = displayRotation ?: 0,
+            frame = layer.frame,
+            opacity = layer.opacity,
+            cornerRadius = radius,
+            face = face,
+        )
+        val plain = item(null)
+        if (look == null) return plain
+        val finder = scout ?: FaceScout(gl, ::LiteRtNets).also { scout = it }
+        val faces = finder.look(plain, compositor.facePainter(), System.nanoTime(), look.lookupsPerSec)
+        return if (faces.isEmpty()) plain else item(FacePass(look, faces))
+    }
+
+    /** 使わないあいだは、検出のスレッドも下ごしらえの置き場も持たない。 */
+    private fun dropFaces() {
+        scout?.close() ?: return
+        scout = null
+        compositor.releaseFaces()
+    }
 
     private fun feed(source: VideoSource, layer: Layer.Feed): DrawItem {
         val shape = checkNotNull(source.shape)

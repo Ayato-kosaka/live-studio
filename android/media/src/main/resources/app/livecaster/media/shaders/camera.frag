@@ -1,4 +1,4 @@
-// カメラの1枚。要らない計算は、組み立てるときに丸ごと外す（BEAUTY・COLOR・ROUNDED）。
+// カメラの1枚。要らない計算は、組み立てるときに丸ごと外す（COLOR・LUT・ROUNDED）。
 precision mediump float;
 #if EXTERNAL
 uniform samplerExternalOES uSource;
@@ -6,14 +6,6 @@ uniform samplerExternalOES uSource;
 uniform sampler2D uSource;
 #endif
 uniform float uOpacity;
-#if BEAUTY
-uniform sampler2D uSmooth;
-uniform float uStrength;
-#endif
-#if COLOR
-uniform mat4 uColor;
-uniform float uLift;
-#endif
 #if ROUNDED
 uniform highp vec2 uSize;
 uniform highp float uRadius;
@@ -22,19 +14,10 @@ in highp vec2 vTex;
 in highp vec2 vLayer;
 out vec4 oColor;
 
+#include "color.glsl"
+
 void main() {
-    vec3 c = texture(uSource, vTex).rgb;
-#if BEAUTY
-    vec4 s = texture(uSmooth, vLayer);
-    float d = dot(c - s.rgb, vec3(0.2126, 0.7152, 0.0722)) * 6.0;
-    // 目・眉・髪のように元とぼかしが大きく違うところは、元のまま残す。
-    c = mix(c, s.rgb, uStrength * s.a * exp(-d * d));
-#endif
-#if COLOR
-    c = clamp((uColor * vec4(c, 1.0)).rgb, 0.0, 1.0);
-    // 白と黒を動かさずに中間だけを持ち上げる。白飛びを増やさない。
-    c += uLift * c * (1.0 - c);
-#endif
+    vec3 c = graded(texture(uSource, vTex).rgb);
     float a = uOpacity;
 #if ROUNDED
     highp vec2 q = abs(vLayer - 0.5) * uSize - (uSize * 0.5 - uRadius);

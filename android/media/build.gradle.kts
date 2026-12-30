@@ -31,6 +31,8 @@ android {
 dependencies {
     api(project(":core"))
     implementation(libs.kotlinx.coroutines.android)
+    // 顔の点を端末の中で取る（docs/beauty.md）。使うのは推論の部品だけで、通信する部品は入っていない。
+    implementation(libs.litert)
 
     testImplementation(testFixtures(project(":core")))
     testImplementation(libs.kotlin.test.junit)
