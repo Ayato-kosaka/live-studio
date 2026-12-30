@@ -18,6 +18,7 @@ import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
+import app.livecaster.media.input.DeviceInputs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -53,7 +54,7 @@ class DeviceCameraTest {
 
     @Test
     fun realCameraAndMic_reachTheSink() = runBlocking<Unit> {
-        val engine = DefaultLiveEngine(context, { null })
+        val engine = DefaultLiveEngine(context, { null }, DeviceInputs(context, pacedStallLimits))
         assumeTrue("カメラの無い端末", engine.capabilities.cameras.isNotEmpty())
         val counter = Counter()
         engine.addSink(counter)
@@ -62,15 +63,16 @@ class DeviceCameraTest {
         engine.prepare(EngineConfig(Orientation.PORTRAIT, quality))
         assertEquals(EngineState.Ready, engine.state.value)
         engine.start()
-        withTimeout(30_000) { while (counter.video.get() < 45 || counter.audio.get() < 60) delay(100) }
-        assertTrue("カメラから届いている", engine.stats.value.capturedFps > 0f)
+        withTimeout(30_000L * pace) { while (counter.video.get() < 45 || counter.audio.get() < 60) delay(100) }
+        // 直前の1秒の数なので、遅い機械ではたまたま 0 のことがある。
+        withTimeout(10_000L * pace) { while (engine.stats.value.capturedFps <= 0f) delay(100) }
 
         val facings = engine.capabilities.cameras.map { it.facing }
         if (facings.containsAll(CameraFacing.entries)) {
             engine.setScene(Scene("f", "f", layers = listOf(Layer.Camera("c", facing = CameraFacing.FRONT))))
             engine.setCameraControls(CameraControls(zoom = 2f, exposureEv = 1f, torch = true))
             val before = counter.video.get()
-            withTimeout(30_000) { while (counter.video.get() < before + 45) delay(100) }
+            withTimeout(30_000L * pace) { while (counter.video.get() < before + 45) delay(100) }
         }
         engine.stop()
         engine.release()

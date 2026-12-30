@@ -84,7 +84,10 @@ class EngineE2eTest {
         engine?.close()
     }
 
-    private fun create(inputs: SyntheticInputs = SyntheticInputs(context)) =
+    private fun inputs(video: Uri? = null, frontAndBackTogether: Boolean = true) =
+        SyntheticInputs(context, video, frontAndBackTogether = frontAndBackTogether, stallLimits = pacedStallLimits)
+
+    private fun create(inputs: SyntheticInputs = inputs()) =
         DefaultLiveEngine(context, { directory.resolve(it).takeIf(File::exists) }, inputs).also { engine = it }
 
     private class Collector : EncodedFrameSink {
@@ -114,19 +117,33 @@ class EngineE2eTest {
 
     private suspend fun waitFor(what: String, timeoutMs: Long = 20_000, condition: () -> Boolean) {
         try {
-            withTimeout(timeoutMs) { while (!condition()) delay(50) }
+            withTimeout(timeoutMs * pace) { while (!condition()) delay(50) }
         } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
             throw AssertionError("待っても来ない: $what", e)
         }
     }
 
-    private fun assertColor(expected: Int, actual: Int, where: String) {
-        val off = listOf(
-            abs(Color.red(expected) - Color.red(actual)),
-            abs(Color.green(expected) - Color.green(actual)),
-            abs(Color.blue(expected) - Color.blue(actual)),
-        )
-        assertTrue("$where: 欲しい ${Integer.toHexString(expected)} 実際 ${Integer.toHexString(actual)}", off.all { it < 60 })
+    /** 符号化で少しずれる。白・黒はどの色にも似ていないとみなせる幅にする。 */
+    private fun near(expected: Int, actual: Int) = listOf(
+        abs(Color.red(expected) - Color.red(actual)),
+        abs(Color.green(expected) - Color.green(actual)),
+        abs(Color.blue(expected) - Color.blue(actual)),
+    ).all { it < 60 }
+
+    private fun assertColor(expected: Int, actual: Int, where: String) =
+        assertTrue("$where: 欲しい ${Integer.toHexString(expected)} 実際 ${Integer.toHexString(actual)}", near(expected, actual))
+
+    /** 失敗したときは、そのときの絵を残す。 */
+    private suspend fun Screen.waitFor(what: String, x: Float, y: Float, color: Int, timeoutMs: Long = 20_000) = try {
+        waitFor(what, timeoutMs) { picture?.let { near(color, it.at(x, y)) } == true }
+    } catch (e: AssertionError) {
+        throw AssertionError("$what: 最後の絵は ${picture?.let { savePicture(it, "wait-$what") } ?: "無い"}（$count 枚）", e)
+    }
+
+    private fun Screen.assertColor(expected: Int, x: Float, y: Float, where: String) {
+        val now = checkNotNull(picture)
+        if (!near(expected, now.at(x, y))) savePicture(now, "color-$where")
+        assertColor(expected, now.at(x, y), where)
     }
 
     private fun frameAt(file: File, ms: Long): Bitmap = MediaMetadataRetriever().use { r ->
@@ -155,7 +172,7 @@ class EngineE2eTest {
         engine.ready()
         engine.start()
         engine.startRecording(RecordingConfig(directory, minFreeBytes = 10_000_000))
-        waitFor("5秒ぶんの映像") { (sink.of(EncodedFrame.Kind.VIDEO).lastOrNull()?.ptsUs ?: 0) > 5_000_000 }
+        waitFor("5秒ぶんの映像") { (sink.of(EncodedFrame.Kind.VIDEO).lastOrNull()?.ptsUs ?: 0) > 5_000_000L * pace }
         engine.stop()
         assertEquals(EngineState.Ready, engine.state.value)
 
@@ -167,14 +184,14 @@ class EngineE2eTest {
         assertTrue(video.first().isKeyFrame)
         assertTrue(video.zipWithNext().all { (a, b) -> b.ptsUs > a.ptsUs })
         val keys = video.filter { it.isKeyFrame }.map { it.ptsUs }
-        assertTrue("キーフレーム $keys", keys.size >= 2 && keys.zipWithNext().all { (a, b) -> b - a < 3_000_000 })
+        assertTrue("キーフレーム $keys", keys.size >= 2 && keys.zipWithNext().all { (a, b) -> b - a < 3_000_000L * pace })
         for (frame in video) {
             assertEquals(listOf<Byte>(0, 0, 0, 1), frame.data.take(4))
             assertTrue(frame.data[4].toInt() and 0x1f in setOf(1, 5, 6))
         }
         val audio = sink.of(EncodedFrame.Kind.AUDIO)
-        assertTrue(audio.zipWithNext().all { (a, b) -> b.ptsUs - a.ptsUs in 1..120_000 })
-        assertTrue("音と映像のずれ", abs(audio.last().ptsUs - video.last().ptsUs) < 500_000)
+        assertTrue(audio.zipWithNext().all { (a, b) -> b.ptsUs - a.ptsUs in 1..120_000L * pace })
+        assertTrue("音と映像のずれ", abs(audio.last().ptsUs - video.last().ptsUs) < 500_000L * pace)
 
         // 録画: 再生でき、絵の向きと重なりが正しい。
         val done = engine.recording.value as RecordingState.Finished
@@ -183,10 +200,10 @@ class EngineE2eTest {
         MediaMetadataRetriever().use { r ->
             r.setDataSource(file.path)
             val duration = checkNotNull(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)).toLong()
-            assertTrue("長さ $duration", duration in 3_000..9_000)
+            assertTrue("長さ $duration", duration in 3_000L * pace..9_000L * pace)
             assertEquals("yes", r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
         }
-        val picture = frameAt(file, 2_500)
+        val picture = frameAt(file, 2_500L * pace)
         assertColor(Color.WHITE, picture.at(0.5f, 0.05f), "上の白い帯")
         assertColor(Color.GREEN, picture.at(0.5f, 0.95f), "後ろのカメラの地")
         assertColor(Color.BLUE, picture.at(0.82f, 0.9f), "小窓は前のカメラ")
@@ -220,23 +237,23 @@ class EngineE2eTest {
 
     @Test
     fun switchingCamera_neverStopsTheStream() = runBlocking<Unit> {
-        val engine = create(SyntheticInputs(context, frontAndBackTogether = false))
+        val engine = create(inputs(frontAndBackTogether = false))
         val sink = Collector()
         engine.addSink(sink)
         engine.setScene(scene)
         engine.ready()
         engine.start()
         engine.startRecording(RecordingConfig(directory, minFreeBytes = 10_000_000))
-        waitFor("2秒") { (sink.of(EncodedFrame.Kind.VIDEO).lastOrNull()?.ptsUs ?: 0) > 2_000_000 }
+        waitFor("2秒") { (sink.of(EncodedFrame.Kind.VIDEO).lastOrNull()?.ptsUs ?: 0) > 2_000_000L * pace }
         engine.setScene(scene.copy(layers = listOf(camera.copy(facing = CameraFacing.FRONT))))
-        waitFor("5秒") { (sink.of(EncodedFrame.Kind.VIDEO).lastOrNull()?.ptsUs ?: 0) > 5_000_000 }
+        waitFor("5秒") { (sink.of(EncodedFrame.Kind.VIDEO).lastOrNull()?.ptsUs ?: 0) > 5_000_000L * pace }
         engine.stop()
 
         val gap = sink.of(EncodedFrame.Kind.VIDEO).zipWithNext { a, b -> b.ptsUs - a.ptsUs }.max()
-        assertTrue("映像の空き ${gap / 1_000} ミリ秒", gap < 1_000_000)
+        assertTrue("映像の空き ${gap / 1_000} ミリ秒", gap < 1_000_000L * pace)
         val file = (engine.recording.value as RecordingState.Finished).files.single()
         assertColor(Color.GREEN, frameAt(file, 500).at(0.5f, 0.9f), "切り替える前")
-        assertColor(Color.BLUE, frameAt(file, 4_000).at(0.5f, 0.9f), "切り替えた後")
+        assertColor(Color.BLUE, frameAt(file, 4_000L * pace).at(0.5f, 0.9f), "切り替えた後")
     }
 
     private fun Collector.longestGapUs() = of(EncodedFrame.Kind.VIDEO).zipWithNext { a, b -> b.ptsUs - a.ptsUs }.max()
@@ -342,9 +359,11 @@ class EngineE2eTest {
             }, Handler(thread.looper))
         }
 
+        /** 読んでいる途中で閉じると落ちるので、読むスレッドで閉じる。 */
         override fun close() {
-            reader.close()
+            Handler(thread.looper).post(reader::close)
             thread.quitSafely()
+            thread.join()
         }
     }
 
@@ -357,9 +376,9 @@ class EngineE2eTest {
             engine.setScene(scene)
             engine.attachPreview(screen.surface, screen.width, screen.height)
             engine.ready()
-            waitFor("プレビュー") { screen.picture?.let { Color.green(it.at(0.5f, 0.9f)) > 200 } == true }
+            screen.waitFor("プレビュー", 0.5f, 0.9f, Color.GREEN)
             // 縦の映像を正方形の画面に入れるので、両脇は黒。
-            assertColor(Color.BLACK, checkNotNull(screen.picture).at(0.05f, 0.5f), "余白")
+            screen.assertColor(Color.BLACK, 0.05f, 0.5f, "余白")
             engine.start()
             waitFor("配信") { sink.of(EncodedFrame.Kind.VIDEO).size > 30 }
             engine.detachPreview(screen.surface)
@@ -401,7 +420,7 @@ class EngineE2eTest {
         val created = DefaultLiveEngine(
             context,
             { null },
-            SyntheticInputs(context),
+            inputs(),
             BootClock,
             { ctx, widgetPage, surface ->
                 WebWidget(ctx, widgetPage, surface, intercept = {
@@ -414,10 +433,12 @@ class EngineE2eTest {
             created.setScene(scene.copy(layers = listOf(camera, widget)))
             created.attachPreview(screen.surface, screen.width, screen.height)
             created.ready()
-            waitFor("ウィジェット", 40_000) { screen.picture?.let { Color.red(it.at(0.25f, 0.75f)) > 200 } == true }
+            screen.waitFor("ウィジェット", 0.25f, 0.75f, Color.RED, 40_000)
             // 何も描いていない右半分は、下のカメラが見える。
-            assertColor(Color.GREEN, checkNotNull(screen.picture).at(0.75f, 0.75f), "透明なところ")
-            waitFor("動き") { screen.picture?.let { Color.blue(it.at(0.25f, 0.75f)) > 200 } == true }
+            screen.waitFor("透明なところ", 0.75f, 0.75f, Color.GREEN)
+            // 200画素の箱が、400画素のページのちょうど半分。端末の画面の細かさで拡大されると、はみ出してくる。
+            screen.assertColor(Color.GREEN, 0.53f, 0.75f, "箱の右どなり")
+            screen.waitFor("動き", 0.25f, 0.75f, Color.MAGENTA)
 
             created.applyQuality(quality.copy(widgetFps = 0))
             delay(1_000)
@@ -457,18 +478,18 @@ class EngineE2eTest {
 
             val feed = Layer.Feed("f", Frame(0.5f, 0.5f, 0.5f, 0.5f), source = FeedSource.EXTERNAL_CAMERA, fill = true)
             engine.setScene(scene.copy(layers = listOf(camera, feed)))
-            waitFor("外の映像") { screen.picture?.let { Color.blue(it.at(0.55f, 0.95f)) > 180 } == true }
-            assertColor(Color.GREEN, checkNotNull(screen.picture).at(0.25f, 0.95f), "カメラ")
+            screen.waitFor("外の映像", 0.55f, 0.95f, Color.BLUE)
+            screen.assertColor(Color.GREEN, 0.25f, 0.95f, "カメラ")
 
             toEngine.onProblem(EngineFailure.CAMERA)
-            waitFor("切れたら消える") { screen.picture?.let { Color.green(it.at(0.55f, 0.95f)) > 180 } == true }
+            screen.waitFor("切れたら消える", 0.55f, 0.95f, Color.GREEN)
             assertEquals(setOf(EngineFailure.FEED), engine.problems.value.active)
             assertEquals(EngineState.Ready, engine.state.value)
             toEngine.onProblem(null)
-            waitFor("つながると戻る") { screen.picture?.let { Color.blue(it.at(0.55f, 0.95f)) > 180 } == true }
+            screen.waitFor("つながると戻る", 0.55f, 0.95f, Color.BLUE)
 
             engine.setFeed(FeedSource.EXTERNAL_CAMERA, null)
-            waitFor("外したあと") { screen.picture?.let { Color.green(it.at(0.55f, 0.95f)) > 180 } == true }
+            screen.waitFor("外したあと", 0.55f, 0.95f, Color.GREEN)
         }
     }
 
@@ -487,12 +508,12 @@ class EngineE2eTest {
         assertNotNull(trackOf(source, "video/"))
 
         Screen(480, 848).use { screen ->
-            val second = create(SyntheticInputs(context, video = Uri.fromFile(source)))
+            val second = create(inputs(video = Uri.fromFile(source)))
             second.setScene(scene)
             second.attachPreview(screen.surface, screen.width, screen.height)
             second.ready()
-            waitFor("ファイルの絵") { screen.picture?.let { Color.green(it.at(0.5f, 0.9f)) > 180 } == true }
-            assertColor(Color.WHITE, checkNotNull(screen.picture).at(0.5f, 0.05f), "上の白い帯")
+            screen.waitFor("ファイルの絵", 0.5f, 0.9f, Color.GREEN)
+            screen.assertColor(Color.WHITE, 0.5f, 0.05f, "上の白い帯")
         }
     }
 

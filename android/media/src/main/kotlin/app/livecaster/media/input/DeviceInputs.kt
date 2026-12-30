@@ -17,7 +17,7 @@ import app.livecaster.media.camera.PairStore
 import java.io.File
 
 /** 端末のカメラとマイク。 */
-class DeviceInputs(context: Context) : MediaInputs {
+class DeviceInputs(context: Context, override val stallLimits: StallLimits = StallLimits()) : MediaInputs {
     private val context = context.applicationContext
     private var known: CameraCatalog? = null
 

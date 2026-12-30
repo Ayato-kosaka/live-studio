@@ -16,6 +16,7 @@ import app.livecaster.device.AndroidDeviceMonitor
 import app.livecaster.feedback.FeedbackSender
 import app.livecaster.live.DefaultLiveParts
 import app.livecaster.live.ServiceForegroundHost
+import app.livecaster.media.input.StallLimits
 import app.livecaster.media.input.SyntheticInputs
 import app.livecaster.remote.RemoteConfigRepository
 import app.livecaster.store.AndroidKeystoreKey
@@ -38,6 +39,14 @@ class StandRunner : AndroidJUnitRunner() {
 fun standUrl(): String? = InstrumentationRegistry.getArguments().getString("stand")
 
 /**
+ * 待つ長さと、止まったとみなす長さを何倍にするか。KVM の無い機械のエミュレーターは、端末の数十分の1の速さしか出ない。
+ * `-Pandroid.testInstrumentationRunnerArguments.pace=10` で渡す。実機では渡さない。
+ */
+val pace: Int get() = InstrumentationRegistry.getArguments().getString("pace")?.toInt() ?: 1
+
+private fun stallLimits() = StallLimits().let { StallLimits(it.cameraMs * pace, it.encoderMs * pace) }
+
+/**
  * E2E の相手があるときだけ、つなぐ先とログインとカメラ・マイクを差し替える。
  * GL・符号化・送信・API・コメント・前面サービス・画面は、出荷するものと同じ。相手が無い試験では、何も替えない。
  */
@@ -51,7 +60,7 @@ class StandApp : LiveCasterApp() {
         val assets = AssetStore(this, File(directory, "assets"))
         return AppGraph(
             context = this,
-            parts = DefaultLiveParts(this, auth, assets, directory, target.youtube, SyntheticInputs(this)),
+            parts = DefaultLiveParts(this, auth, assets, directory, target.youtube, SyntheticInputs(this, stallLimits = stallLimits())),
             device = AndroidDeviceMonitor(this),
             auth = auth,
             settings = DataStoreFactory.create(LightSettings, scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) { File(directory, "settings.json") },

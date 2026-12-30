@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -72,7 +73,11 @@ class LiveFlowTest {
         waitFor("決める")
         rule.onNode(hasSetTextAction()).performTextInput("朝の散歩")
         rule.onNodeWithText("子ども向けではない").performScrollTo().performClick()
-        rule.onNodeWithText("決める").performScrollTo().performClick()
+        rule.onNodeWithText("決める").performScrollTo()
+        // 選択を保存し終わるまでは押せない。板が閉じる前だと、次の「配信を始める」が板の方に当たる。
+        rule.waitUntil(TIMEOUT_MS) { rule.onAllNodes(hasText("決める") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("決める").performClick()
+        rule.waitUntil(TIMEOUT_MS) { rule.onAllNodesWithText("決める").fetchSemanticsNodes().isEmpty() }
         press("配信を始める")
         waitFor("終了")
         val broadcast = app.api!!.broadcasts.values.single()

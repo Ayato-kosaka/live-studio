@@ -30,10 +30,20 @@ interface MediaInputs {
     /** 端末の向きに合わせて絵を回すか。 */
     val followsDeviceRotation: Boolean
 
+    /** 止まったとみなすまでの長さ。出荷する値はここの既定だけで、KVM の無いエミュレーターで試験するときだけ延ばす。 */
+    val stallLimits: StallLimits get() = StallLimits()
+
     fun createVideo(facing: CameraFacing): FrameSource
 
     fun createMic(): MicSource
 }
+
+data class StallLimits(
+    /** 暗い所での長い露出や、開き直しの途中と取り違えない長さ。 */
+    val cameraMs: Long = 5_000,
+    /** 符号化器の作り直し（続けて失敗しても3秒ほど）と取り違えない長さ。 */
+    val encoderMs: Long = 8_000,
+)
 
 /** 映像の元へ頼む形。どれも途中で変わる。 */
 data class FrameRequest(

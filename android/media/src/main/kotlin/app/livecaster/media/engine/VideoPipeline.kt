@@ -196,7 +196,7 @@ internal class VideoPipeline(
     private val pacer = FramePacer(initial.quality.fps)
     private var latencyNs = 0L
     private val firstImage = CompletableDeferred<EngineFailure?>()
-    private val cameraStall = StallDetector(CAMERA_STALL_MS)
+    private val cameraStall = StallDetector(inputs.stallLimits.cameraMs)
     private val gpuReady = CompletableDeferred<EngineFailure?>()
 
     private var session: Session? = null
@@ -1111,9 +1111,6 @@ internal class VideoPipeline(
         const val PLACE_ENCODER = "video-encoder"
         const val FIRST_IMAGE_WAIT_MS = 5_000L
         const val RETIRE_WAIT_MS = 500L
-
-        /** 暗い所での長い露出や、開き直しの途中と取り違えない長さ。 */
-        const val CAMERA_STALL_MS = 5_000L
 
         /** [RETIRE_WAIT_MS] と、カメラを放す長さより長く。 */
         const val GL_WAIT_MS = 5_000L

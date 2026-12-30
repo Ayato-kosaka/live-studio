@@ -41,6 +41,7 @@ class SyntheticInputs(
     private val toneHz: Int = 440,
     /** false なら、前後を同時に使えない端末として動く（小窓は写真になる）。 */
     frontAndBackTogether: Boolean = true,
+    override val stallLimits: StallLimits = StallLimits(),
 ) : MediaInputs {
     override val pairs: PairStore = MemoryPairStore(
         PairProfile(frontAndBackTogether, rates = CameraFacing.entries.associateWith { PairRate(main = 30, pip = 15) }),
@@ -259,6 +260,9 @@ internal class ToneMic(private val hz: Int) : MicSource {
     }
 
     override fun read(buffer: ShortArray): Boolean {
+        // 本物のマイクと同じく、読むのが遅れたら古い音は捨てて、いまの音に追いつく。
+        val late = (SystemClock.elapsedRealtimeNanos() - startNs) * AudioSpec.SAMPLE_RATE / 1_000_000_000L - frames
+        if (late > KEPT_FRAMES) frames += late
         for (i in buffer.indices) {
             val phase = 2 * PI * hz * ((frames + i) % AudioSpec.SAMPLE_RATE) / AudioSpec.SAMPLE_RATE
             buffer[i] = (sin(phase) * 8_000).toInt().toShort()
@@ -274,4 +278,9 @@ internal class ToneMic(private val hz: Int) : MicSource {
     override fun lastBlockStartNs() = blockStart
 
     override fun close() = Unit
+
+    private companion object {
+        /** [AudioRecordMic] が溜めておくのと同じくらいの長さ。 */
+        const val KEPT_FRAMES = AudioSpec.SAMPLE_RATE / 5
+    }
 }

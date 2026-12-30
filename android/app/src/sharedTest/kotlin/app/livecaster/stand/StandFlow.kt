@@ -3,6 +3,7 @@ package app.livecaster.stand
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -34,7 +35,13 @@ import kotlinx.serialization.json.jsonPrimitive
  *
  * 画面の下は、JVM では映像だけが素材の再生で、端末では全部がアプリの本物。
  */
-class StandFlow(private val rule: ComposeTestRule, private val graph: AppGraph, private val stand: StandClient) {
+class StandFlow(
+    private val rule: ComposeTestRule,
+    private val graph: AppGraph,
+    private val stand: StandClient,
+    /** 待つ長さを何倍にするか。KVM の無い機械のエミュレーターで使う。 */
+    private val pace: Int = 1,
+) {
     /** [size] は、受けた映像にあるはずの大きさ（例 `480x848`）。 */
     fun run(size: String) {
         startWithANewBroadcast()
@@ -48,7 +55,10 @@ class StandFlow(private val rule: ComposeTestRule, private val graph: AppGraph, 
         waitFor("決める")
         rule.onNode(hasSetTextAction()).performTextInput(TITLE)
         rule.onNodeWithText("子ども向けではない").performScrollTo().performClick()
-        rule.onNodeWithText("決める").performScrollTo().performClick()
+        rule.onNodeWithText("決める").performScrollTo()
+        press("決める")
+        // 板の「決める」は「配信を始める」の真上に重なる。閉じる前に押すと、板の方を押してしまう。
+        waitUntil("板が閉じる") { rule.onAllNodesWithText("決める").fetchSemanticsNodes().isEmpty() }
         press("配信を始める")
         waitFor("終了")
         waitUntil("映像が届いて、配信枠が始まる") { stand.state().let { it.receiving && it.broadcasts == listOf("live") } }
@@ -89,7 +99,7 @@ class StandFlow(private val rule: ComposeTestRule, private val graph: AppGraph, 
 
     /** 受けた側で映像を調べられるだけの長さを送る。ffmpeg は、最初の数秒を読んでから書き始める。 */
     private fun sendForAWhile() {
-        val until = System.nanoTime() + 6_000_000_000
+        val until = System.nanoTime() + 6_000_000_000 * pace
         waitUntil("映像を送る") { System.nanoTime() > until }
     }
 
@@ -139,14 +149,16 @@ class StandFlow(private val rule: ComposeTestRule, private val graph: AppGraph, 
 
     private fun waitFor(text: String) = waitUntil("「$text」が出る") { shown(text) }
 
+    /** 押せるようになってから押す。直前の選択を保存し終わるまで、押せないボタンがある。 */
     private fun press(text: String) {
-        waitUntil("「$text」が出る") { rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodesWithText(text).onFirst().performClick()
+        val button = hasText(text) and isEnabled()
+        waitUntil("「$text」が押せる") { rule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(button).onFirst().performClick()
         rule.waitForIdle()
     }
 
     private fun waitUntil(what: String, condition: () -> Boolean) = try {
-        rule.waitUntil(TIMEOUT_MS, condition)
+        rule.waitUntil(TIMEOUT_MS * pace, condition)
     } catch (e: ComposeTimeoutException) {
         throw AssertionError("待っても来ない: $what（いま ${graph.controller.status.value}）", e)
     }

@@ -362,7 +362,7 @@ class DefaultLiveEngine internal constructor(
         var lastEncoded = pipeline.encoded.get()
         var droppedBase = pipeline.dropped.get()
         var running = false
-        val stall = StallDetector(ENCODER_STALL_MS)
+        val stall = StallDetector(inputs.stallLimits.encoderMs)
         while (true) {
             delay(1_000)
             val nowRunning = stateFlow.value is EngineState.Running
@@ -413,9 +413,6 @@ class DefaultLiveEngine internal constructor(
 
     private companion object {
         const val TAG = "LiveEngine"
-
-        /** 符号化器の作り直し（続けて失敗しても3秒ほど）と取り違えない長さ。 */
-        const val ENCODER_STALL_MS = 8_000L
 
         /** [prepare] で [EngineConfig.quality] に置き換わる。 */
         val INITIAL_QUALITY = QualityState(

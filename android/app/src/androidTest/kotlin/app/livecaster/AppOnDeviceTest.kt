@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.livecaster.core.youtube.Secret
+import app.livecaster.stand.pace
 import app.livecaster.store.AndroidKeystoreKey
 import app.livecaster.store.StreamKeyStore
 import java.io.File
@@ -33,10 +34,10 @@ class AppOnDeviceTest {
 
     @Before
     @After
-    fun forgetTheKey() = runBlocking { graph.keys.clear() }
+    fun forgetTheKey() = runBlocking<Unit> { graph.keys.clear() }
 
     private fun waitFor(text: String) =
-        compose.waitUntil(10_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000L * pace) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
 
     @Test
     fun savesAStreamKeyAndSurvivesRecreation() {

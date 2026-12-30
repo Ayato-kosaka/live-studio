@@ -27,6 +27,6 @@ class StandOnDeviceTest {
         val url = standUrl()
         assumeTrue("E2E の相手（stand）を渡していない", url != null)
         val graph = (compose.activity.application as LiveCasterApp).graph
-        StandFlow(compose, graph, StandClient(url!!)).run("480x848")
+        StandFlow(compose, graph, StandClient(url!!), pace).run("480x848")
     }
 }
