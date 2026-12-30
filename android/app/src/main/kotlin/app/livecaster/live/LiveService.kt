@@ -18,12 +18,14 @@ import androidx.core.app.ServiceCompat
 import app.livecaster.LiveCasterApp
 import app.livecaster.MainActivity
 import app.livecaster.R
+import app.livecaster.input.FloatingControls
 import app.livecaster.stream.PublishState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -35,6 +37,11 @@ class LiveService : Service() {
     private val controller by lazy { (application as LiveCasterApp).graph.controller }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
     private var wakeLock: PowerManager.WakeLock? = null
+    private var sharesScreen = false
+    private val floating by lazy {
+        FloatingControls(this, onMute = controller::toggleMute, onHide = { screen.hide(!screen.state.value.hidden) })
+    }
+    private val screen by lazy { (application as LiveCasterApp).graph.screenShare }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,12 +64,7 @@ class LiveService : Service() {
         createChannels(this)
         notifications.cancel(INTERRUPTED_ID)
         try {
-            ServiceCompat.startForeground(
-                this,
-                LIVE_ID,
-                live(controller.status.value.toNotice()),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-            )
+            enterForeground()
         } catch (e: RuntimeException) {
             // 許可を外された・画面が裏に回った直後（SecurityException・ForegroundServiceStartNotAllowedException）。
             Log.w(TAG, "前面サービスを始められない: ${e.javaClass.simpleName}")
@@ -71,6 +73,7 @@ class LiveService : Service() {
             return
         }
         inForeground = true
+        running = this
         if (leaveRequested) {
             stopSelf()
             return
@@ -91,12 +94,43 @@ class LiveService : Service() {
                     notifications.notify(LIVE_ID, live(it))
                 }
             }
+            scope.launch {
+                val graph = (application as LiveCasterApp).graph
+                combine(screen.state, controller.status, graph.visible) { sharing, status, visible ->
+                    FloatingControls.Shown(status.audio.micMuted, sharing.hidden).takeIf { sharing.running && !visible }
+                }.distinctUntilChanged().collect(floating::show)
+            }
+        }
+    }
+
+    private fun enterForeground() {
+        var types = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (sharesScreen) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        ServiceCompat.startForeground(this, LIVE_ID, live(controller.status.value.toNotice()), types)
+    }
+
+    /**
+     * 画面を写す種類を足す。写し終えても、配信が終わるまで外さない。裏に回っているときに種類を変え直すと、
+     * カメラとマイクの分まで OS に断られて、配信ごと止まりかねないため。
+     */
+    private fun allowScreen(): Boolean {
+        if (sharesScreen) return true
+        sharesScreen = true
+        return try {
+            enterForeground()
+            true
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "画面を写す種類を足せない: ${e.javaClass.simpleName}")
+            sharesScreen = false
+            false
         }
     }
 
     override fun onDestroy() {
         inForeground = false
+        running = null
         scope.cancel()
+        floating.show(null)
         wakeLock?.takeIf { it.isHeld }?.release()
         wakeLock = null
         super.onDestroy()
@@ -186,6 +220,11 @@ class LiveService : Service() {
         private var inForeground = false
         private var leaveRequested = false
 
+        @SuppressLint("StaticFieldLeak") // [onDestroy] で外す。
+        private var running: LiveService? = null
+
+        internal fun allowScreen(): Boolean = running?.allowScreen() == true
+
         internal fun start(context: Context) {
             leaveRequested = false
             context.startForegroundService(Intent(context, LiveService::class.java).setAction(ACTION_START))
@@ -213,4 +252,6 @@ class ServiceForegroundHost(private val context: Context) : ForegroundHost {
     }
 
     override suspend fun leave() = withContext(Dispatchers.Main.immediate) { LiveService.stop(context) }
+
+    override suspend fun allowScreen() = withContext(Dispatchers.Main.immediate) { LiveService.allowScreen() }
 }

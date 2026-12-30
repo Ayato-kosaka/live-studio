@@ -56,8 +56,10 @@ import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityLimit
 import app.livecaster.core.control.ThermalLevel
 import app.livecaster.core.remote.Feature
+import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.device.DeviceState
+import app.livecaster.input.showsFeed
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.media.CameraCapabilities
@@ -246,6 +248,9 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
     if (status.stage != Stage.LIVE) return
     val now = rememberNow(model.graph.parts.clock)
     val chat = model.chat?.state?.collectAsStateWithLifecycle()?.value
+    val scene = model.scenes.collectAsStateWithLifecycle().value.active
+    val sharing by model.graph.screenShare.state.collectAsStateWithLifecycle()
+    val external by model.graph.externalCamera.state.collectAsStateWithLifecycle()
     val notices = buildList<@Composable () -> Unit> {
         val broadcast = status.broadcast?.status
         if (broadcast == BroadcastStatus.COMPLETE || broadcast == BroadcastStatus.REVOKED) {
@@ -262,6 +267,17 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
                     icon = AppIcons.WifiOff,
                 )
             }
+        }
+        if (scene.showsFeed(FeedSource.SCREEN) && model.isOn(Feature.SCREEN_SHARE)) {
+            if (!sharing.running) {
+                val text = if (sharing.interrupted) "画面の配信が止まりました。" else "画面はまだ映っていません。"
+                add { NoticeBar(text, tone = if (sharing.interrupted) NoticeTone.WARNING else NoticeTone.INFO, icon = AppIcons.StayCurrentPortrait, action = "映す", onAction = { model.open(Screen.ScreenShare) }) }
+            } else if (EngineFailure.FEED in status.problems) {
+                add { NoticeBar("選んだアプリが見えていないので、待機の絵を出しています。", tone = NoticeTone.INFO, icon = AppIcons.StayCurrentPortrait) }
+            }
+        }
+        if (EngineFailure.FEED in status.problems && external.listening && !external.connected) {
+            add { NoticeBar("外部カメラの映像が届いていません。", icon = AppIcons.VideocamOff, action = "見る", onAction = { model.open(Screen.ExternalCamera) }) }
         }
         if (EngineFailure.CAMERA_BUSY in status.problems || EngineFailure.CAMERA in status.problems) {
             add { NoticeBar("ほかのアプリがカメラを使っています。閉じると映像が戻ります。", icon = AppIcons.VideocamOff) }

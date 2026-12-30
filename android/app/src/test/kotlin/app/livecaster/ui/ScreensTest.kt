@@ -1,5 +1,7 @@
 package app.livecaster.ui
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -12,10 +14,21 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.livecaster.TestApp
 import app.livecaster.core.Clock
+import app.livecaster.core.LiveCasterJson
+import app.livecaster.core.companion.CompanionClient
+import app.livecaster.core.companion.CompanionCommand
+import app.livecaster.core.companion.CompanionCredential
+import app.livecaster.core.companion.CompanionEnd
+import app.livecaster.core.companion.CompanionHost
+import app.livecaster.core.companion.CompanionStatus
+import app.livecaster.core.companion.CompanionTicket
+import app.livecaster.core.testdata.TestData
 import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatEvent
@@ -25,6 +38,12 @@ import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
 import app.livecaster.live.StartRequest
 import app.livecaster.core.scene.addLayer
+import app.livecaster.core.scene.FeedSource
+import app.livecaster.input.SpeechSupport
+import app.livecaster.input.showsFeed
+import app.livecaster.input.withCaptions
+import app.livecaster.media.EngineFailure
+import app.livecaster.media.EngineProblems
 import app.livecaster.scene.withScene
 import app.livecaster.showApp
 import app.livecaster.stream.PublishFailure
@@ -44,7 +63,9 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 import java.util.TimeZone
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** 小さめの端末の縦。画面写真は `-Pscreenshots` を付けたときだけ、`build/screenshots` に出る。 */
@@ -142,6 +163,8 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
         press("ほか")
         shot("06-more")
+        // 端末内の認識が無いので、項目そのものを出さない。
+        rule.onNodeWithText("字幕").assertDoesNotExist()
     }
 
     @Test
@@ -287,6 +310,169 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("44-feedback")
         model.open(Screen.Licenses)
         shot("45-licenses")
+    }
+
+    @Test
+    fun externalCamera() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        press("ほか")
+        rule.onNodeWithText("外部カメラ").performScrollTo().performClick()
+        shot("60-external-off")
+        press("外部カメラを使う")
+        scope.launch { app.change { it.copy(externalCameraKey = "K7PMX4RT") } }
+        waitFor("K7PMX4RT")
+        waitFor("rtmp://192.168.1.20")
+        shot("61-external")
+        rule.onNodeWithText("いまの場面に入れる").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertTrue(app.graph.scenes.collection.value.active.showsFeed(FeedSource.EXTERNAL_CAMERA))
+        app.network.allowed = false
+        rule.runOnUiThread { model.back() }
+        rule.waitForIdle()
+        rule.runOnUiThread { model.open(Screen.ExternalCamera) }
+        shot("62-external-permission")
+        app.network.allowed = true
+        app.controllerStart()
+        app.parts.engine.problems.value = EngineProblems(setOf(EngineFailure.FEED))
+        rule.runOnUiThread { model.home() }
+        shot("63-external-lost")
+        scope.launch { app.change { it.copy(externalCamera = false) } }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun screenShare() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        press("ほか")
+        rule.onNodeWithText("画面の配信").performScrollTo().performClick()
+        shot("64-screen-prepare")
+        press("待機の絵を用意する")
+        rule.waitForIdle()
+        app.controllerStart()
+        rule.runOnUiThread { model.open(Screen.ScreenShare) }
+        shot("65-screen-live")
+        rule.runOnUiThread { model.home() }
+        shot("66-screen-not-yet")
+        rule.runOnUiThread { model.shareScreen(Activity.RESULT_OK, Intent()) }
+        rule.waitForIdle()
+        model.open(Screen.ScreenShare)
+        shot("67-screen-running")
+        app.screen.opened!!.onStopped()
+        rule.waitForIdle()
+        rule.runOnUiThread { model.home() }
+        shot("68-screen-interrupted")
+    }
+
+    @Test
+    fun captions() {
+        val (app, model) = launchApp {
+            speech.support = SpeechSupport.DOWNLOADABLE
+            graph.keys.save(Secret("abcd-efgh-1234"))
+        }
+        press("ほか")
+        rule.waitForIdle()
+        rule.onNodeWithText("字幕").performScrollTo()
+        shot("70-captions-download")
+        press("入れる")
+        app.speech.support = SpeechSupport.READY
+        rule.mainClock.advanceTimeBy(6_000)
+        waitFor("話した言葉を")
+        rule.onNodeWithText("字幕").performScrollTo().performClick()
+        rule.waitForIdle()
+        shot("71-captions-on")
+        app.speech.sessions.last().listener.onPartial("次の角を曲がると")
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+        assertEquals("次の角を曲がると", app.parts.engine.overlay.caption)
+        rule.runOnUiThread { model.edit(model.scenes.value.activeSceneId) }
+        shot("72-captions-editor")
+        scope.launch { app.graph.scenes.update { it.withScene(it.active.withCaptions(false)) } }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun companion() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        press("ほか")
+        rule.onNodeWithText("リモコン").performScrollTo().performClick()
+        shot("80-companion-off")
+        press("別の端末から操作できるようにする")
+        waitFor("192.168.1.20")
+        waitFor("合言葉")
+        shot("81-companion-code")
+        val shown = app.graph.companion.state.value
+        val side = object : CompanionClient.Listener {
+            override fun onTicket(ticket: CompanionTicket) = Unit
+
+            override fun onStatus(status: CompanionStatus) = Unit
+
+            override fun onEnd(end: CompanionEnd) = Unit
+        }
+        CompanionClient("127.0.0.1", shown.address!!.substringAfter(':').toInt(), CompanionCredential.Code(shown.code!!.code), "手元の端末", side).use {
+            waitFor("手元の端末")
+            shot("82-companion-connected")
+        }
+        waitFor("つないでいる端末はありません")
+        press("別の端末から操作できるようにする")
+        rule.waitForIdle()
+        rule.runOnUiThread { model.home() }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun companionRemote() {
+        val (_, model) = launchApp()
+        model.open(Screen.Settings)
+        rule.onNodeWithText("リモコンとして使う").performScrollTo().performClick()
+        shot("83-remote-form")
+        val commands = CopyOnWriteArrayList<CompanionCommand>()
+        val listener = object : CompanionHost.Listener {
+            override fun onCommand(command: CompanionCommand) {
+                commands += command
+            }
+
+            override fun onRemotes(names: List<String>) = Unit
+
+            override fun onCodeGone(used: Boolean) = Unit
+        }
+        val clock = object : Clock {
+            override fun monotonicMs() = 0L
+
+            override fun epochMs() = 0L
+        }
+        CompanionHost({ true }, clock, listener, ports = listOf(0)).use { host ->
+            host.publish(LiveCasterJson.decodeFromString(CompanionStatus.serializer(), TestData.text("companion/status.json")))
+            rule.onNodeWithText("アドレス").performTextInput("127.0.0.1:${host.port}")
+            rule.onNodeWithText("合言葉").performTextInput("aaaaaaaa")
+            rule.onNodeWithText("つなぐ").performScrollTo().performClick()
+            waitFor("合言葉が違うか")
+            shot("84-remote-wrong")
+            rule.onNodeWithText("合言葉").performTextReplacement(host.newCode().code)
+            rule.onNodeWithText("つなぐ").performScrollTo().performClick()
+            waitFor("配信中")
+            shot("85-remote")
+            press("マイク")
+            rule.onNodeWithText("待機").performScrollTo().performClick()
+            rule.onNodeWithText("画像").performScrollTo().performClick()
+            rule.onNodeWithText("配信を終える").performScrollTo()
+            shot("86-remote-bottom")
+            press("配信を終える")
+            press("終える")
+            rule.waitUntil(5_000) { commands.size == 4 }
+            assertEquals(
+                listOf(CompanionCommand.MicMuted(true), CompanionCommand.SwitchScene("wait"), CompanionCommand.ShowLayer("logo", false), CompanionCommand.EndLive),
+                commands.toList(),
+            )
+            host.disconnectAll()
+            waitFor("つなぎ直しています")
+            shot("87-remote-reconnecting")
+        }
+        rule.runOnUiThread { model.home() }
+        rule.waitForIdle()
+    }
+
+    private fun waitFor(text: String) = rule.waitUntil(5_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test

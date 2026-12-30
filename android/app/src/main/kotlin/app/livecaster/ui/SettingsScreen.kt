@@ -94,6 +94,9 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
             if (model.canSignIn) SettingRow("コメントの字の大きさ", value = scaleText(settings.commentScale), onClick = { dialog = SettingDialog.COMMENT_SCALE })
 
             SectionTitle("このアプリ")
+            if (status.stage == Stage.PREPARING && model.isOn(Feature.COMPANION)) {
+                SettingRow("リモコンとして使う", icon = AppIcons.Tune, description = "別の端末の配信を、この端末で操作します", onClick = { model.open(Screen.CompanionRemote) })
+            }
             SettingRow("過去の配信", icon = AppIcons.History, onClick = { model.open(Screen.Recaps) })
             SettingRow("お知らせ", icon = AppIcons.Campaign, badge = model.hasNews(settings, remote), onClick = { model.open(Screen.Notices) })
             SettingRow("要望を送る", icon = AppIcons.Feedback, onClick = { model.open(Screen.SendFeedback) })

@@ -25,6 +25,7 @@ import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.MyChannel
 import app.livecaster.feedback.Feedback
+import app.livecaster.input.ExternalCamera
 import app.livecaster.live.Moderation
 import app.livecaster.live.Restriction
 import app.livecaster.live.Stage
@@ -79,6 +80,14 @@ sealed interface Screen {
     data class RecapDetail(val id: String) : Screen
 
     data object Licenses : Screen
+
+    data object ExternalCamera : Screen
+
+    data object ScreenShare : Screen
+
+    data object Companion : Screen
+
+    data object CompanionRemote : Screen
 }
 
 /** ログインしているチャンネルと、続きから配信できる枠。 */
@@ -207,6 +216,28 @@ class AppViewModel(val graph: AppGraph) : ViewModel() {
         save { it.copy(destination = Destination.STREAM_KEY) }
         say("配信キーを保存しました")
         return true
+    }
+
+    /** 許可の画面から戻ったとき。 */
+    fun shareScreen(resultCode: Int, data: Intent?) {
+        // 断ったのは本人なので、何も知らせない。
+        if (data == null) return
+        viewModelScope.launch {
+            val started = graph.screenShare.start(resultCode, data, withAudio = settings.value?.screenAudio == true)
+            if (started) home() else say("画面を映せませんでした")
+        }
+    }
+
+    fun useScreenScene() {
+        viewModelScope.launch {
+            graph.screenShare.useScene()
+            home()
+        }
+    }
+
+    /** 合言葉は、はじめて使うときに作る。 */
+    fun setExternalCamera(on: Boolean) = change {
+        it.copy(externalCamera = on, externalCameraKey = it.externalCameraKey.ifEmpty { ExternalCamera.newKey() })
     }
 
     fun deleteStreamKey() {

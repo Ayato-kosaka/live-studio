@@ -9,11 +9,12 @@ android/            Gradle（AGP 9.5.3・Kotlin 2.5.0・compileSdk 37.1・target
     scene/          場面・貼り付けの型と保存（JSON）
     youtube/        YouTube Data API / OAuth の口
     metrics/        1秒ごとの記録とまとめ
-    companion/      リモコンの頼みと様子の型（両 OS で同じ JSON）
+    companion/      リモコンの頼みと様子の型（両 OS で同じ JSON）・つなぎ方（`companion-protocol.md`）
+    net/            同じ回線の相手かどうか
     remote/         遠隔の設定を読み、止める機能と数を決める（取りに行くのは app）
     encoded/        符号化済みの映像・音の型（media が作り、stream と録画が受け取る）
-  stream/           純粋な Kotlin/JVM。RTMP(S) 送信・再接続・送信待ちの管理
-  media/            Android ライブラリ。カメラ・GPU 合成・符号化・音・録画
+  stream/           純粋な Kotlin/JVM。RTMP(S) 送信・再接続・送信待ちの管理、外部カメラの RTMP 受信（`receive/`）
+  media/            Android ライブラリ。カメラ・GPU 合成・符号化・音・録画。`input/feed/` は外部カメラの復号、`input/screen/` は画面の取り込み
   app/              画面（Compose）・前面サービス・組み立て
 ios/
   LiveCore/         Swift Package。core と同じ中身。Linux で試験できる
@@ -42,7 +43,7 @@ F-17・F-19〜F-36 を、Android 3人と iPhone 2人で同時に作るための�
 | 担当 | 機能 | 主に触る所 |
 |---|---|---|
 | media | F-22〜F-30・F-36 | `media/`（`input/` の新しいファイルを除く）、`ui/SceneEditorScreen`・`ui/ScenesScreen`・`scene/`・`store/AssetStore` |
-| input | F-17・F-19・F-20・F-21 | 新しい `media/input/rtmp/`・`media/input/screen/`、app の新しい `companion/`・`captions/`、`live/LiveService`・AndroidManifest |
+| input | F-17・F-19・F-20・F-21 | `stream/receive/`・`media/input/feed/`・`media/input/screen/`・core `companion/`、app の `input/`・`ui/InputScreens`・`ui/CompanionScreens`、`live/LiveService`・AndroidManifest |
 | service | F-31〜F-35、投げ銭の保持の上限（両 OS） | core `chat/`・`youtube/`、`auth/`、`live/Moderation`・`live/AlertQueue`、`ui/CommentsScreen`・`ui/RecapScreen`・`ui/PrepareScreen`、`tools/fakeyt`、`ios/LiveCore` の Chat・YouTube |
 | iPhone 映像 | F-01・04・05・08・11・12、F-17・20〜22・25・27〜30 | `ios/LiveStream`・`ios/LiveMedia` と、画面配信の拡張 `ios/Broadcast` |
 | iPhone 画面 | F-02・03・06・07・09・10・13〜16、F-19・23・24・26・31〜36 | `ios/App` の画面・進行・ログイン・保存、project.yml |

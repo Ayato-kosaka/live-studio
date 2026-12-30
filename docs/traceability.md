@@ -30,11 +30,11 @@
 | F-14 記録とまとめ・JSON | OW-006 | `live/LiveController`（1秒ごと）→ core `FileSessionLog`、`ui/RecapScreen` | core `FileSessionLogTest`、app `StandOnJvmTest`（書き出しに鍵・コメント・名前が無いこと）・`YouTubeWiringTest` | 試験済み（ファイルを渡す画面は実機で見る） |
 | F-15 要望・更新のお知らせ | OW-016・017 | `ui/SettingsScreen` → `feedback/FeedbackSender`・`remote/RemoteConfigRepository`（設定の丸印は、未読のお知らせか新しい版） | app `RemoteConfigTest`・`ScreensTest` | 実機待ち（受け取り先の URL がまだ無い。無い版は共有の画面を開く） |
 | F-16 遠隔の設定と停止 | OW-022 | `remote/RemoteConfigRepository` → core `remote/`、各画面と `live/LiveController` が `isOn` を見る | core `RemoteConfigReaderTest`、app `RemoteConfigTest`・`LiveControllerTest` | 実機待ち（配る先の URL がまだ無い） |
-| F-17 外部カメラ | OW-011 | 型 `Layer.Feed` と、つなぐ口 `LiveEngine.setFeed`（映像と音を配信に混ぜるところまで動く） | media `GeometryTest`・`AudioTest`、core `SceneCodecTest` | 未実装（担当 input） |
+| F-17 外部カメラ | OW-011 | `ui/InputScreens`・`ui/SceneEditorScreen` → `input/ExternalCamera` → stream `receive/RtmpReceiver`（合言葉・同じ回線だけ）→ media `input/feed/EncodedFeed`（復号・そろえ）→ `LiveEngine.setFeed` | stream `RtmpReceiverTest`（ffmpeg から本物の映像を送る）、media `PlayoutTest`・`GeometryTest`、core `LocalNetworkTest`、app `ExternalCameraTest`・`ScreensTest` | 実機待ち（端末の復号・Wi-Fi の揺れ・熱） |
 | F-18 AI サムネイル・ショート | OW-018 | — | — | 未実装（仕様で公開後） |
-| F-19 リモコン | PRISM の63機能 | core `companion/` | core `CompanionTest` | 未実装（担当 input） |
-| F-20 画面の配信 | PRISM の63機能 | F-17 と同じ口 | F-17 と同じ | 未実装（担当 input） |
-| F-21 自動字幕 | PRISM の63機能 | `Layer.Captions` と、`OverlayContent.caption` を描くところ | media `OverlayTest` | 未実装（担当 input） |
+| F-19 リモコン | PRISM の63機能 | 受ける側: `ui/CompanionScreens` → `input/CompanionDesk`・`CompanionControl` → core `companion/CompanionHost`。つなぐ側: `input/CompanionRemote` → core `CompanionClient`。つなぎ方は `companion-protocol.md` | core `CompanionLinkTest`・`CompanionTest`、app `CompanionTest`・`ScreensTest`（どれも本物のソケット） | 実機待ち（2台の端末・iPhone との相互）。カメラを止める・感情の効果は、受けても何もしない |
+| F-20 画面の配信 | PRISM の63機能 | `ui/InputScreens` → `input/ScreenShare`・`live/LiveService`（前面サービスの種類）→ media `input/screen/ScreenFeed` → `LiveEngine.setFeed`。操作の部品は `input/FloatingControls` | media `ScreenSizeTest`、app `ScreenShareTest`・`ScreensTest` | 実機待ち（画面と端末の音の取り込み・前面サービス・浮く部品） |
+| F-21 自動字幕 | PRISM の63機能 | `ui/InputScreens`・`ui/SceneEditorScreen` → `input/Captions`（いつ聞くか・熱・やり直し）→ `input/AndroidSpeech`（端末内の認識だけ）、音は media `LiveEngine.setMicTap` から | app `CaptionsTest`・`ScreensTest`、media `OverlayTest` | 実機待ち（認識そのもの・配信とのマイクの共用・熱） |
 | F-22 動画・再生リスト・オープニング | PRISM の63機能 | `Layer.Playlist`・`Opening` | core `SceneCodecTest` | 未実装（担当 media） |
 | F-23 お絵描き | PRISM の63機能 | `Layer.Drawing` | core `SceneCodecTest` | 未実装（担当 media） |
 | F-24 QR | PRISM の63機能 | `Layer.Qr` | core `SceneCodecTest` | 未実装（担当 media） |
@@ -51,7 +51,7 @@
 | F-35 ログインなしのコメント | PRISM の63機能 | core `PublicLiveLookup` | fakeyt `YouTubeLiveApiTest` | 未実装（担当 service） |
 | F-36 素材の一覧 | PRISM の63機能 | `store/AssetStore` | — | 未実装（担当 media） |
 
-F-17・F-19〜F-36 の「場所」は、先に置いた型と口。画面からは、まだどれも使えない。PRISM の番号ごとの状態は `prism-coverage.md`。
+「未実装」の行の「場所」は、先に置いた型と口。画面からは、まだ使えない。PRISM の番号ごとの状態は `prism-coverage.md`。
 
 ## たどって見つけ、直した切れ目
 

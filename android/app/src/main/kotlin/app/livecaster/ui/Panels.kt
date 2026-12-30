@@ -325,6 +325,8 @@ fun MorePanel(model: AppViewModel, settings: AppSettings, status: LiveStatus, on
             )
         }
         if (model.isOn(Feature.BGM)) BgmSection(model, settings)
+        CaptionsRow(model)
+        ConnectButtons(model, onClose)
         if (status.stage == Stage.LIVE && status.broadcast != null) {
             SwitchRow(
                 "映像にコメントを重ねる",

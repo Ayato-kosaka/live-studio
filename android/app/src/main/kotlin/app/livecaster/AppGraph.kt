@@ -8,16 +8,34 @@ import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import app.livecaster.auth.GoogleAuthSession
 import app.livecaster.auth.SignInSession
+import app.livecaster.core.companion.CompanionHost
+import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.remote.Feature
 import app.livecaster.core.remote.Platform
 import app.livecaster.core.remote.RemoteContext
 import app.livecaster.device.AndroidDeviceMonitor
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.feedback.FeedbackSender
+import app.livecaster.input.AndroidLocalNetworks
+import app.livecaster.input.AndroidScreenCapture
+import app.livecaster.input.AndroidSpeech
+import app.livecaster.input.Captions
+import app.livecaster.input.CompanionControl
+import app.livecaster.input.CompanionDesk
+import app.livecaster.input.CompanionRemote
+import app.livecaster.input.ExternalCamera
+import app.livecaster.input.LocalNetworks
+import app.livecaster.input.ScreenCapture
+import app.livecaster.input.ScreenShare
+import app.livecaster.input.SpeechRecognition
+import app.livecaster.input.companionStatus
 import app.livecaster.live.DefaultLiveParts
 import app.livecaster.live.ForegroundHost
 import app.livecaster.live.LiveController
 import app.livecaster.live.LiveParts
 import app.livecaster.live.ServiceForegroundHost
+import app.livecaster.live.Stage
+import app.livecaster.media.EngineFailure
 import app.livecaster.remote.RemoteConfigRepository
 import app.livecaster.scene.SceneRepository
 import app.livecaster.store.AndroidKeystoreKey
@@ -33,6 +51,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 /** アプリに1つだけ作るもの。試験では中身を差し替えて組み立てる。 */
@@ -52,7 +78,13 @@ class AppGraph(
     directory: File,
     val recordingDirectory: File,
     io: CoroutineDispatcher = Dispatchers.IO,
+    val network: LocalNetworks = AndroidLocalNetworks(context),
+    screenCapture: ScreenCapture = AndroidScreenCapture(context),
+    speech: SpeechRecognition = AndroidSpeech(context),
+    companionPorts: List<Int> = CompanionHost.DEFAULT_PORTS,
 ) {
+    /** このアプリの画面が見えているか。 */
+    val visible = MutableStateFlow(false)
     val scenes = SceneRepository(parts.sceneStore)
     val recaps = RecapStore(directory, io)
     val controller = LiveController(
@@ -68,6 +100,92 @@ class AppGraph(
         recordingDirectory = recordingDirectory,
         scope = scope,
     )
+
+    val externalCamera = ExternalCamera(
+        engine = parts.engine,
+        network = network,
+        clock = parts.clock,
+        key = combine(settings.data, controller.remote, controller.inUse) { s, config, inUse ->
+            s.externalCameraKey.takeIf { s.externalCamera && it.isNotEmpty() && inUse && config.isOn(Feature.EXTERNAL_CAMERA) }
+        },
+        scene = controller.shownScene,
+        scope = scope,
+    )
+
+    val screenShare = ScreenShare(
+        engine = parts.engine,
+        capture = screenCapture,
+        scenes = scenes,
+        allowInForeground = foreground::allowScreen,
+        live = controller.status.map { it.stage == Stage.LIVE },
+        scene = controller.shownScene,
+        scope = scope,
+    )
+
+    val captions = Captions(
+        engine = parts.engine,
+        speech = speech,
+        clock = parts.clock,
+        scene = combine(controller.shownScene, controller.inUse) { scene, inUse -> scene.takeIf { inUse } },
+        thermal = controller.status.map { it.quality?.thermalLevel ?: ThermalLevel.NORMAL }.distinctUntilChanged(),
+        micLost = controller.status.map { EngineFailure.MICROPHONE in it.problems },
+        show = controller::showCaption,
+        scope = scope,
+    )
+
+    private val control = CompanionControl(
+        controller = controller,
+        scenes = scenes,
+        unpin = { parts.chat?.unpin() },
+        changeSettings = { change -> settings.updateData { change(it) } },
+        scope = scope,
+    )
+
+    /** リモコンで操作される側（F-19）。 */
+    val companion = CompanionDesk(
+        network = network,
+        clock = parts.clock,
+        available = combine(controller.remote, controller.inUse) { config, inUse -> inUse && config.isOn(Feature.COMPANION) },
+        status = companionStatus(),
+        apply = control::apply,
+        scope = scope,
+        ports = companionPorts,
+    )
+
+    /** この端末をリモコンにする側（F-19）。 */
+    val companionRemote = CompanionRemote(network, Build.MODEL, visible, scope)
+
+    /** 変わったときと1秒ごとの様子。続けて変わっても、1秒に5回までにまとめる。 */
+    private fun companionStatus() = combine(
+        settings.data,
+        merge(
+            controller.status,
+            scenes.collection,
+            flow {
+                while (true) {
+                    emit(Unit)
+                    delay(1_000)
+                }
+            },
+        ),
+    ) { settings, _ ->
+        companionStatus(
+            status = controller.status.value,
+            scenes = scenes.collection.value,
+            camera = controller.activeCamera(),
+            settings = settings,
+            batteryPercent = device.state.value.batteryPercent,
+            commentPinned = parts.chat?.pinned?.value != null,
+            encodedFps = parts.engine.stats.value.encodedFps,
+            nowMs = parts.clock.monotonicMs(),
+        )
+    }.distinctUntilChanged().conflate().onEach { delay(200) }
+
+    /** 同じ回線の機器とつなぐ許可がもらえた。 */
+    fun onLocalNetworkAllowed() {
+        externalCamera.onPermissionChanged()
+        companion.onPermissionChanged()
+    }
 
     fun start() {
         scope.launch {

@@ -68,6 +68,7 @@ import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -80,7 +81,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -94,6 +97,9 @@ interface ForegroundHost {
     suspend fun enter(): Boolean
 
     suspend fun leave()
+
+    /** 端末の画面を写す（F-20）前に、利用者の許可のあとで呼ぶ。配信中だけ。OS に断られたら false。 */
+    suspend fun allowScreen(): Boolean
 }
 
 /**
@@ -120,12 +126,22 @@ class LiveController(
     private val current = MutableStateFlow(LiveStatus())
     val status: StateFlow<LiveStatus> = current.asStateFlow()
 
+    /** 準備の画面を開いているか、配信しているか。作り直しで一瞬やめるだけなら、使い続けているとみなす。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val inUse: Flow<Boolean> = current.map { it.isOnAir || it.engine != EngineState.Idle }.distinctUntilChanged().transformLatest {
+        if (!it) delay(LINGER_MS)
+        emit(it)
+    }.distinctUntilChanged()
+
     private val fixedRemote = MutableStateFlow(fetchedRemote.value)
 
     /** 遠隔設定。配信の途中で画質や機能が勝手に変わらないように、配信中は始めたときのまま変えない。 */
     val remote: StateFlow<RemoteConfig> = fixedRemote.asStateFlow()
 
     private val suggested = MutableStateFlow<StartSuggestion?>(null)
+
+    /** 下の init が別のスレッドで集め始めるので、それより前に作る。 */
+    private val caption = MutableStateFlow<String?>(null)
 
     /** 次の配信の初期値。画面は、利用者の設定から変えた理由だけを短く知らせる。 */
     val suggestion: StateFlow<StartSuggestion?> = suggested.asStateFlow()
@@ -145,6 +161,9 @@ class LiveController(
     val suspects: StateFlow<List<SpamSuspect>> = spam.suspects
     private val alerts = AlertQueue { scenes.collection.value.active.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
 
+    /** 配信に出している場面。端末・遠隔設定で使えないものは除いてある。 */
+    val shownScene: Flow<Scene> = combine(scenes.collection.map { it.active }, fixedRemote, ::allowed).distinctUntilChanged()
+
     init {
         scope.launch {
             combine(fetchedRemote, current.map { it.isOnAir }.distinctUntilChanged()) { config, onAir -> config.takeUnless { onAir } }
@@ -154,8 +173,12 @@ class LiveController(
         scope.launch { engine.problems.collect { p -> current.update { it.copy(problems = p.active) } } }
         scope.launch { engine.stats.collect { s -> current.update { it.copy(micPeak = s.micPeak, bgmFailed = s.bgmFailed) } } }
         scope.launch { engine.recording.collect(::onRecording) }
+        scope.launch { shownScene.collect(engine::setScene) }
         scope.launch {
-            combine(scenes.collection.map { it.active }, remote, ::allowed).distinctUntilChanged().collect(engine::setScene)
+            settings.map { mapOf(FeedSource.EXTERNAL_CAMERA to it.externalCameraVolume, FeedSource.SCREEN to it.screenVolume) }.distinctUntilChanged().collect { volumes ->
+                current.update { it.copy(audio = it.audio.copy(feedVolume = volumes)) }
+                pushAudio()
+            }
         }
         scope.launch {
             combine(settings.map { it.effects }, remote) { effects, config ->
@@ -178,11 +201,16 @@ class LiveController(
                 pushAudio()
             }
         }
-        parts.chat?.let { chat ->
-            scope.launch {
-                combine(chat.pinned, alerts.current) { pinned, alert -> OverlayContent(pinned, alert) }.collect(engine::setOverlay)
-            }
+        scope.launch {
+            combine(parts.chat?.pinned ?: flowOf(null), alerts.current, caption) { pinned, alert, words ->
+                OverlayContent(pinned, alert, caption = words)
+            }.distinctUntilChanged().collect(engine::setOverlay)
         }
+    }
+
+    /** 話した言葉の字幕（F-21）。null で消す。 */
+    fun showCaption(words: String?) {
+        caption.value = words
     }
 
     /** 迷惑ではないと分かった。もう挙げない。 */
@@ -942,6 +970,7 @@ class LiveController(
 
         /** 作り直しが効いたと見てよい長さ。 */
         const val STEADY_MS = 10_000L
+        const val LINGER_MS = 5_000L
         const val MAX_RESTART_DELAY_MS = 30_000L
         const val HEAT_EVERY_SEC = 10L
 

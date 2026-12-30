@@ -26,6 +26,9 @@ Google ログインの設定（`livecaster.googleSignIn`）を渡さずに作っ
 | `CAMERA`・`RECORD_AUDIO` | 配信の映像と音 |
 | `INTERNET`・`ACCESS_NETWORK_STATE` | 送信・YouTube の API、回線の切り替わりで早くつなぎ直す |
 | `FOREGROUND_SERVICE`・`FOREGROUND_SERVICE_CAMERA`・`FOREGROUND_SERVICE_MICROPHONE` | 画面を消しても・別のアプリを開いても配信を続ける |
+| `FOREGROUND_SERVICE_MEDIA_PROJECTION` | 画面の配信（F-20）。利用者が画面を選んだときだけ使う |
+| `SYSTEM_ALERT_WINDOW` | 画面の配信中に、ほかのアプリの上に出す操作ボタン。利用者が端末の設定で許したときだけ |
+| `ACCESS_LOCAL_NETWORK` | 外部カメラ（F-17）とリモコン（F-19）。Android 17 から、使うときに尋ねる |
 | `POST_NOTIFICATIONS` | 配信中の通知 |
 | `WAKE_LOCK` | 画面を消しているあいだも送り続ける |
 | `app.livecaster.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX が自動で足す、アプリの中だけの権限。利用者には出ない |

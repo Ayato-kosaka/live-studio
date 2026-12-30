@@ -81,7 +81,10 @@ class LaunchTest {
         val shadow = shadowOf(service)
         assertTrue(shadow.lastForegroundNotificationId != 0)
         val declared = app.packageManager.getServiceInfo(ComponentName(app, LiveService::class.java), 0).foregroundServiceType
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE, declared)
+        val cameraAndMicrophone = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        assertEquals(cameraAndMicrophone or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION, declared)
+        // 画面を写す種類は、利用者が同意してからでないと、始めるときに OS に断られる。
+        assertEquals(cameraAndMicrophone, service.foregroundServiceType)
         val channel = app.getSystemService(NotificationManager::class.java).getNotificationChannel(shadow.lastForegroundNotification.channelId)
         assertNotNull(channel)
     }

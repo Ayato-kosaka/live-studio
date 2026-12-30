@@ -61,8 +61,13 @@ fun AppRoot(model: AppViewModel) {
     LifecycleStartEffect(allowed) {
         // 端末の設定から許可して戻ったときも、ここで分かる。
         allowed = model.graph.device.hasCameraAndMicrophone()
-        if (allowed) model.controller.openPreview()
-        onStopOrDispose { model.controller.closePreview() }
+        model.graph.visible.value = true
+        // リモコンにしているあいだは、手元のカメラを開かない。
+        if (allowed && model.screen != Screen.CompanionRemote) model.controller.openPreview()
+        onStopOrDispose {
+            model.graph.visible.value = false
+            model.controller.closePreview()
+        }
     }
     LaunchedEffect(status.finishedRecapId) {
         status.finishedRecapId?.let {
@@ -89,6 +94,10 @@ fun AppRoot(model: AppViewModel) {
             Screen.Recaps -> RecapsScreen(model)
             is Screen.RecapDetail -> RecapScreen(model, screen.id)
             Screen.Licenses -> LicensesScreen(model)
+            Screen.ExternalCamera -> ExternalCameraScreen(model)
+            Screen.ScreenShare -> ScreenShareScreen(model, status)
+            Screen.Companion -> CompanionScreen(model)
+            Screen.CompanionRemote -> CompanionRemoteScreen(model)
         }
         Message(model, Modifier.align(Alignment.TopCenter))
     }

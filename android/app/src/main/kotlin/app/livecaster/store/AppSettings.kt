@@ -51,6 +51,13 @@ data class AppSettings(
     /** 操作が無いまま、この分数が過ぎたら省電力表示にする。0 なら自動では切り替えない。 */
     val dimAfterMinutes: Int = 0,
     val readNotices: Set<String> = emptySet(),
+    val externalCamera: Boolean = false,
+    /** 外部カメラの機器に打ち込む合言葉。はじめて入れたときに作る。 */
+    val externalCameraKey: String = "",
+    val externalCameraVolume: Float = 1f,
+    /** 画面の配信に、端末の音も入れる。 */
+    val screenAudio: Boolean = true,
+    val screenVolume: Float = 1f,
 ) {
     companion object {
         /** YouTube のおすすめの範囲に合わせた、解像度・コマ数ごとの既定。 */
