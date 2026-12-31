@@ -287,10 +287,14 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     /** ログインして始めるときは、ボタンのそばに YouTube の規約の確約を出す。 */
     @Test
     fun readyWithAccount() {
-        launchApp(signIn = true) { change { it.copy(title = "川沿いを歩く", madeForKids = false) } }
+        val (app, _) = launchApp(signIn = true) { change { it.copy(title = "川沿いを歩く", madeForKids = false) } }
         rule.waitForIdle()
         rule.onNodeWithText("コミュニティ ガイドライン", substring = true).assertExists()
         shot("13-ready-account")
+        app.auth!!.state.value = AuthState.SIGNED_OUT
+        press("配信先を決める")
+        rule.onNodeWithText("Google でログイン").assertExists()
+        shot("14-sign-in")
     }
 
     @Test
