@@ -194,10 +194,11 @@ private struct ListedAs: View {
     var body: some View {
         let chosen = model.settings.thumbnailAssetId
         let layout = scale > 1.5 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let picture = ThumbnailPicture(chosen: chosen)
         VStack(alignment: .leading, spacing: 8) {
             Text("視聴者の一覧には、こう出ます").textStyle(.label)
             layout {
-                PhotosPicker(selection: $photo, matching: .images) { picture(chosen) }
+                PhotosPicker(selection: $photo, matching: .images) { picture }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel(chosen == nil ? "サムネイルを選ぶ" : "サムネイルを替える")
                 VStack(alignment: .leading, spacing: 2) {
@@ -223,8 +224,12 @@ private struct ListedAs: View {
             }
         }
     }
+}
 
-    private func picture(_ chosen: String?) -> some View {
+private struct ThumbnailPicture: View {
+    let chosen: String?
+
+    var body: some View {
         Color.clear
             .overlay {
                 if let chosen {
