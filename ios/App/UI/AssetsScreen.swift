@@ -204,9 +204,7 @@ private struct ImportedMovie: Transferable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(importedContentType: .movie) { received in
             // 受け取ったファイルは、この関数を抜けると消える。
-            let copy = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathExtension(received.file.pathExtension)
+            let copy = LiveFiles.incoming(pathExtension: received.file.pathExtension)
             try FileManager.default.copyItem(at: received.file, to: copy)
             return ImportedMovie(file: copy)
         }

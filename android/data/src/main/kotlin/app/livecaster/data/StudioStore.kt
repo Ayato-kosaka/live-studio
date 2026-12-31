@@ -59,6 +59,7 @@ class StudioStore(
         if (saved != null) {
             // 前に取り込んだあと、番号に替える前に落ちていたとき。
             if (hasPlainUrl()) writeCopy(saved)
+            copy.cleanAsides()
             return@withContext saved
         }
         copy.load().also { restored ->
@@ -90,8 +91,8 @@ class StudioStore(
     override suspend fun save(collection: SceneCollection) = withContext(io) {
         SceneCodec.validate(collection)
         val urls = collection.widgets().mapNotNull { (scene, widget) -> widget.url.takeIf { it != LOCKED_URL }?.let { secretName(scene, widget) to it } }.toMap()
-        // 鍵を先に置く。番号だけが残って、中身が無くなることのないように。
-        if (!secrets.change(urls)) throw IOException("ウィジェットの URL を保管できない")
+        // 鍵を先に置く。番号だけが残って、中身が無くなることのないように。置くものが無ければ、保管が使えない端末でも場面は残す。
+        if (urls.isNotEmpty() && !secrets.change(urls)) throw IOException("ウィジェットの URL を保管できない")
         database.use { it.dao().put(collection) } ?: throw IOException("場面を保存できない")
         if (writeCopy(collection)) {
             val used = collection.widgets().mapTo(HashSet()) { (scene, widget) -> secretName(scene, widget) }

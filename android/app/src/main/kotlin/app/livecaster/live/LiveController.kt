@@ -572,9 +572,11 @@ class LiveController(
                 broadcast = broadcast,
             ),
         )
+        // 始めているあいだにログアウトした。消したものを、書き戻さない。
+        if (live.signedOut) record.forgetYouTube()
+        live.record = record
         madeBroadcastId?.let { broadcasts.used(it) }
         madeBroadcastId = null
-        live.record = record
         live.jobs.launch { record.run() }
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
@@ -844,6 +846,8 @@ class LiveController(
         // 枠の記録が、期限かログアウトで消えている。どの枠に続けるかが分からない。
         if (open.destination == Destination.ACCOUNT && open.broadcastId == null) {
             keepInterrupted(open)
+            // 配信中にログアウトしてから落ちた回は、計測に数が残っている。
+            parts.sessionLogs.forgetYouTube(open.sessionId)
             return null
         }
         return open
@@ -865,7 +869,8 @@ class LiveController(
         if (current.value.isOnAir || session != null) return
         history.tidy()
         broadcasts.forgetExpired()
-        parts.sessionLogs.forgetYouTube(parts.clock.epochMs() - HistoryStore.KEEP_YOUTUBE_MS)
+        val now = parts.clock.epochMs()
+        parts.sessionLogs.forgetYouTube(now - HistoryStore.KEEP_YOUTUBE_MS, now + HistoryStore.CLOCK_SLACK_MS)
     }
 
     /** ログアウトした。ログインして受け取ったものを、すぐ全部消す。配信中なら、この回にもう書かない。消せなければ false。 */
@@ -887,7 +892,10 @@ class LiveController(
     }
 
     /** 書いている途中の回の計測には触らない。終えたときに消す。 */
-    private suspend fun forgetLogs(live: Session?) = parts.sessionLogs.forgetYouTube(live?.log?.header?.startedAtEpochMs ?: Long.MAX_VALUE)
+    private suspend fun forgetLogs(live: Session?) {
+        val current = live?.log?.header?.startedAtEpochMs ?: Long.MAX_VALUE
+        parts.sessionLogs.forgetYouTube(current, current)
+    }
 
     private suspend fun complete(api: LiveApi, id: String): Boolean {
         repeat(COMPLETE_ATTEMPTS) { attempt ->

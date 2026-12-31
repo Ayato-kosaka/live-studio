@@ -102,12 +102,10 @@ struct DatabaseFile: Sendable {
         for ending in ["-wal", "-shm"] { try? files.removeItem(atPath: url.path + ending) }
     }
 
-    /// 退避したものを、`before` より前に退避していれば消す。nil なら必ず消す。
-    func dropSetAside(before: Date?) {
+    /// 退避したものを消す。`keeping` の時刻のものは残す。
+    func dropSetAside(keeping: Range<Date>?) {
         let files = FileManager.default
-        if let before {
-            guard let changed = try? files.attributesOfItem(atPath: setAside.path)[.modificationDate] as? Date, changed <= before else { return }
-        }
+        if let keeping, let changed = try? files.attributesOfItem(atPath: setAside.path)[.modificationDate] as? Date, keeping.contains(changed) { return }
         try? files.removeItem(at: setAside)
     }
 }

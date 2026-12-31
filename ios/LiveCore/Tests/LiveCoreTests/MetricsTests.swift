@@ -136,6 +136,29 @@ struct MetricsTests {
         #expect(try folder.names() == ["new.jsonl", "old.jsonl"])
     }
 
+    @Test func 時計が進んでいた回と_書き直す途中で落ちた残りと_頭の壊れた回も消す() async throws {
+        for (id, at) in [("ahead", Int64(9_000)), ("now", 500), ("one", 600)] {
+            let log = try directory.create(header(id, at: at))
+            var sample = metricSample(1)
+            sample.viewers = 120
+            log.append(sample)
+            _ = await log.finish()
+        }
+        for name in ["now.jsonl.tmp", "broken.jsonl"] { try Data("viewers".utf8).write(to: folder.url.appendingPathComponent(name)) }
+        await directory.forgetYouTube(startedBeforeEpochMs: 100, startedAfterEpochMs: 1_000)
+        #expect(try await directory.summary(sessionId: "ahead").peakViewers == nil)
+        #expect(try await directory.summary(sessionId: "now").peakViewers == 120)
+        #expect(try folder.names() == ["ahead.jsonl", "broken.jsonl", "now.jsonl", "one.jsonl"], "頭の壊れた回は、期限の前かもしれない")
+        await directory.forgetYouTube(sessionId: "one")
+        await directory.forgetYouTube(sessionId: "missing")
+        #expect(try await directory.summary(sessionId: "one").peakViewers == nil)
+        #expect(try await directory.summary(sessionId: "now").peakViewers == 120)
+        let old = Date(timeIntervalSince1970: 0)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: folder.url.appendingPathComponent("broken.jsonl").path)
+        await directory.forgetYouTube(startedBeforeEpochMs: 100)
+        #expect(try folder.names() == ["ahead.jsonl", "now.jsonl", "one.jsonl"])
+    }
+
     @Test func 置き場の外を指す番号は断る() {
         for id in ["../x", "a/b", "", ".", String(repeating: "a", count: 65)] {
             #expect(throws: ContractError.self, "\(id)") { try directory.create(header(id)) }

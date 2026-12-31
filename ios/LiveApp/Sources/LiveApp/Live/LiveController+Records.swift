@@ -92,36 +92,42 @@ extension LiveController {
     public func forgetExpired() async {
         if status.value.isOnAir { return }
         await history.purgeExpired()
-        await parts.sessionLogs.forgetYouTube(startedBeforeEpochMs: parts.clock.epochMs() - History.keepYouTubeMs)
+        await broadcasts.forgetExpired()
+        await parts.sessionLogs.forgetExpired(nowMs: parts.clock.epochMs())
     }
 
-    /// ログアウトした。ログインして読んだものを消す。配信中なら、この回はもう書かない。
-    public func forgetAccount() async {
-        await recordLock.withLock {
+    /// ログアウトした。ログインして読んだものを消す。配信中なら、この回はもう書かない。消せなければ false（次に開いたときに消す）。
+    @discardableResult
+    public func forgetAccount() async -> Bool {
+        let done = await recordLock.withLock {
             notes?.book.signedOut()
-            await history.purgeAccount()
+            return await history.purgeAccount()
         }
         // もう消しに行けない。
         await broadcasts.forgetYouTube()
         await forgetLogs()
+        return done
     }
 
     /// ログインなしで読んだものも消す。
-    public func forgetYouTube() async {
-        await recordLock.withLock {
+    @discardableResult
+    public func forgetYouTube() async -> Bool {
+        let done = await recordLock.withLock {
             notes?.book.forgetYouTube()
-            await history.purgeYouTube()
+            return await history.purgeYouTube()
         }
         await forgetLogs()
         // 作っただけの枠は、番号を捨てる前に消しておく。
         await broadcasts.sweep()
         await broadcasts.forgetYouTube()
+        return done
     }
 
     private func forgetLogs() async {
         update { $0.support = notes?.book.support?.totals ?? SupportTotals() }
         // 書いている途中の回の計測には触らない。
-        await parts.sessionLogs.forgetYouTube(startedBeforeEpochMs: session?.log.header.startedAtEpochMs ?? .max)
+        let current = session?.log.header.startedAtEpochMs ?? .max
+        await parts.sessionLogs.forgetYouTube(startedBeforeEpochMs: current, startedAfterEpochMs: current)
     }
 
     // MARK: 途中で落ちたあと
@@ -132,6 +138,8 @@ extension LiveController {
         // 枠の記録が期限かログアウトで消えていれば、どの枠に続けるか分からない。
         if open.destination == .account, open.broadcastId == nil {
             await keepInterrupted(open)
+            // 配信中にログアウトしてから落ちた回は、計測に数が残っている。
+            await parts.sessionLogs.forgetYouTube(open.sessionId)
             return nil
         }
         return open

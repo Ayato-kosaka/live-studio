@@ -12,7 +12,11 @@ extension AppModel {
             case .done:
                 await save { $0.destination = .account }
                 // 初めてのログインでは、状態が変わったときに読む。アカウントを替えただけでは状態が変わらない。
-                if switching { refreshAccount() }
+                if switching {
+                    await stopReadingAccount()
+                    await services.history.accountChanged()
+                    refreshAccount()
+                }
             case .cancelled: if !switching { say("ログインしていません") }
             case .failed: say("ログインできませんでした")
             }
@@ -21,27 +25,44 @@ extension AppModel {
 
     public func signOut() {
         Task {
+            await stopReadingAccount()
+            // 受け取ったものを先に消す。許可の取り消しは、通信できないと長くかかり、その途中で落ちると記録だけが残る。
+            let erased = await services.controller.forgetAccount()
             await services.signIn?.signOut()
-            // 許可を取り消したら、受け取ったものも持ち続けない。
-            await services.controller.forgetAccount()
             await save { $0.destination = .streamKey }
+            if !erased { say(Self.notErased) }
         }
+    }
+
+    /// 読みかけの返事を捨てる。ログアウトしたあと・切り替えたあとに、前のチャンネルが戻らないように。
+    private func stopReadingAccount() async {
+        let reading = accountTask
+        accountTask = nil
+        reading?.cancel()
+        await reading?.value
+        account = AccountState()
+        past = nil
     }
 
     public func refreshAccount() {
         guard let api = services.parts.liveApi else { return }
         account.loading = true
         account.problem = nil
-        Task {
+        accountTask?.cancel()
+        accountTask = Task {
             do {
                 let channel = try await api.myChannel()
+                try Task.checkCancellation()
                 await services.history.verified(channel)
                 let active = try await api.activeBroadcasts()
+                try Task.checkCancellation()
                 await services.controller.sweepUnusedBroadcasts()
                 account = AccountState(channel: channel, active: active, upcoming: account.upcoming)
                 // 予約が読めなくても、配信は始められる。
-                account.upcoming = (try? await api.upcomingBroadcasts()) ?? account.upcoming
+                let upcoming = try? await api.upcomingBroadcasts()
+                if let upcoming, !Task.isCancelled { account.upcoming = upcoming }
             } catch {
+                if Task.isCancelled { return }
                 account = AccountState(channel: account.channel, problem: Self.accountProblem(error))
             }
         }

@@ -90,6 +90,29 @@ class StudioStoreTest {
     }
 
     @Test
+    fun aPlainUrlInAnUnreadableCopyFromAnOldVersionIsRemoved() = runTest {
+        val store = open()
+        store.load()
+        store.save(scenes)
+        File(folder.root, "scenes.json.unreadable-1").writeText(SceneCodec.encode(scenes))
+        val after = reopen(store)
+        assertEquals(scenes, after.load())
+        after.close()
+        assertEquals(emptyList(), leftIn(folder.root, "TOKEN-1234"))
+    }
+
+    @Test
+    fun scenesWithoutWidgetsAreSavedEvenWhenTheVaultIsUnavailable() = runTest {
+        // 読めない置き場は、一時的に解けない保管と同じに扱う。
+        secretFile.mkdirs()
+        val store = open()
+        val plain = SceneCollection(activeSceneId = "b", scenes = listOf(Scene("b", "外")))
+        store.save(plain)
+        assertFailsWith<IOException> { store.save(scenes) }
+        assertEquals(plain, reopen(store).load())
+    }
+
+    @Test
     fun aBrokenDatabaseIsRestoredFromTheCopy() = runTest {
         val store = open()
         store.load()

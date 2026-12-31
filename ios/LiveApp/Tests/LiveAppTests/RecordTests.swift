@@ -204,8 +204,44 @@ struct RecordTests {
         let recap = try #require(app.history.recaps.value.first)
         #expect(recap.insights == nil && recap.watchUrl == nil)
         #expect(recap.summary.averageKbps == 6_100, "計測は残る")
+        #expect(app.parts.fakeLogs.forgotten.withLock { $0 } == [recap.id], "書き終えたら、計測の中の数も消す")
         let ledger = try app.time.run { [history = app.history] in await history.ledger(sessionId: "x", broadcastId: "broadcast-1") }
         #expect(ledger.list.isEmpty)
+    }
+
+    /// 計測は書いている途中には消せない。ログアウトのあとに落ちたら、次に開いたときに消す。
+    @Test func aCrashAfterSigningOutErasesTheNumbersOfThatSessionLater() throws {
+        let first = TestApp(signIn: true)
+        first.liveWithAccount()
+        first.time.advance(ms: 5_000)
+        first.tell { await $0.forgetAccount() }
+        first.time.advance(ms: 5_000)
+        let id = try #require(first.parts.fakeLogs.all.first).header.sessionId
+        let second = next(after: first)
+        #expect(try second.ask { await $0.interrupted() } == nil)
+        #expect(second.parts.fakeLogs.forgotten.withLock { $0 } == [id])
+    }
+
+    /// 空きが無くて書けなかった、終わった配信。書けるようになったら、投げ銭も含めて書く。
+    @Test func aSessionThatCouldNotBeWrittenIsWrittenLater() throws {
+        let app = TestApp(signIn: true)
+        app.liveWithAccount()
+        app.time.advance(ms: 5_000)
+        let other = try Database(app.directory.appendingPathComponent("history.db"))
+        for (name, on) in [("a", "INSERT ON support_event"), ("b", "UPDATE OF state ON live_session")] {
+            try other.execute("CREATE TRIGGER \(name) BEFORE \(on) BEGIN SELECT RAISE(ABORT, '見本'); END")
+        }
+        app.chat.receive(superChat(app, "1"))
+        app.time.advance(ms: 2_000)
+        #expect(app.status.notRecorded)
+        app.tell { await $0.end(completeBroadcast: true) }
+        #expect(app.history.recaps.value.count == 1)
+        try other.execute("DROP TRIGGER a; DROP TRIGGER b")
+        app.tell { await $0.forgetExpired() }
+        #expect(app.history.recaps.value.count == 1)
+        app.crash()
+        #expect(try rows(app, "SELECT state FROM live_session") == ["ENDED"], "落ちた配信として、続けるかを聞かない")
+        #expect(try rows(app, "SELECT support_id FROM support_event") == ["1"])
     }
 
     /// 枠の記録が消えていれば、どの枠に続けるか分からない。
@@ -242,6 +278,41 @@ struct DataDeletionTests {
         #expect(!FileManager.default.fileExists(atPath: app.directory.path))
         #expect(app.vault.isEmpty)
         #expect(app.login.state.value == .signedOut)
+    }
+
+    /// 前のチャンネルの返事を待っているあいだにログアウトした。消したあとに、書き戻さない。
+    @Test func aLateAnswerDoesNotComeBackAfterSigningOut() async throws {
+        let app = await ModelApp(signIn: true)
+        let (asked, answered) = (StateSource(false), StateSource(false))
+        app.parts.fakeApi?.state.withLock {
+            $0.whileReadingChannel = {
+                asked.send(true)
+                for await done in answered.state.values() where done { return }
+            }
+        }
+        app.login.source.send(.signedIn)
+        await app.until("読みに行かない") { asked.value }
+        app.model.signOut()
+        answered.send(true)
+        await app.until("ログアウトしない") { app.login.state.value == .signedOut && app.model.settings.destination == .streamKey }
+        #expect(app.model.account == AccountState())
+        await app.end()
+        let database = try Database(app.directory.appendingPathComponent("history.db"))
+        #expect(try database.int("SELECT COUNT(*) FROM youtube_channel") == 0)
+    }
+
+    /// 渡すために書き出した計測にも、YouTube の数が入りうる。
+    @Test func exportedRecordsGoWithTheRest() async throws {
+        let app = await ModelApp(signIn: true)
+        let log = try await app.parts.fakeLogs.create(SessionHeader(sessionId: "s1", startedAtEpochMs: 1, deviceModel: "見本", osVersion: "1", appVersion: "1"))
+        let recap = Recap(summary: await log.finish())
+        let file = try #require(await app.model.exportRecord(recap))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        await app.model.services.controller.forgetExpired()
+        #expect(FileManager.default.fileExists(atPath: file.path), "渡している途中かもしれない")
+        await app.model.services.controller.forgetAccount()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+        await app.end()
     }
 
     @Test func nothingIsDeletedWhileLive() async throws {

@@ -44,6 +44,7 @@ public final class SessionLogDirectory: Sendable {
     /// 古い回から消して、`maxSessions` 回・`maxBytes` に収める。いちばん新しい回は、大きくても残す。配信を始める前に呼ぶ。
     public func prune(maxSessions: Int = 50, maxBytes: Int64 = 500_000_000) async {
         await lane.run { [self] in
+            dropHalfWritten()
             var bytes: Int64 = 0
             for (i, entry) in entries().enumerated() {
                 bytes += entry.bytes
@@ -53,18 +54,41 @@ public final class SessionLogDirectory: Sendable {
     }
 
     /// `startedBeforeEpochMs` より前に始まった回から、YouTube から受け取った数を消す（仕様8章）。熱や回線の計測は残す。
+    /// `startedAfterEpochMs` より後に始まった回からも消す（時計が進んでいたときの回は、いつまでも古くならない）。
     /// 書いている途中の回には使わない。
-    public func forgetYouTube(startedBeforeEpochMs: Int64) async {
+    public func forgetYouTube(startedBeforeEpochMs: Int64, startedAfterEpochMs: Int64 = .max) async {
         await lane.run { [self] in
-            for entry in entries() where !entry.header.withoutYouTube && entry.header.startedAtEpochMs < startedBeforeEpochMs {
-                do {
-                    try SessionLogFile.removeYouTube(entry.file)
-                } catch {
-                    // 書き直す空きが無い。持ち続けるより、その回の記録を手放す。
-                    try? FileManager.default.removeItem(at: entry.file)
-                }
+            dropHalfWritten()
+            for entry in entries() where entry.header.startedAtEpochMs < startedBeforeEpochMs || entry.header.startedAtEpochMs > startedAfterEpochMs {
+                Self.removeYouTube(entry.header, entry.file)
+            }
+            // 頭の行が壊れていて、始まった時刻も中身も分からない回。
+            for file in files() where (try? SessionLogFile.header(file)) == nil {
+                let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                if let changed, changed.timeIntervalSince1970 * 1_000 < Double(startedBeforeEpochMs) { try? FileManager.default.removeItem(at: file) }
             }
         }
+    }
+
+    /// 1回ぶんだけ消す。
+    public func forgetYouTube(sessionId: String) async {
+        guard let source = try? file(sessionId) else { return }
+        await lane.run { if let header = try? SessionLogFile.header(source) { Self.removeYouTube(header, source) } }
+    }
+
+    private static func removeYouTube(_ header: SessionHeader, _ file: URL) {
+        if header.withoutYouTube { return }
+        do {
+            try SessionLogFile.removeYouTube(file)
+        } catch {
+            // 書き直す空きが無い。持ち続けるより、その回の記録を手放す。
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// 書き直している途中で落ちた残り。YouTube の数が入りうる。
+    private func dropHalfWritten() {
+        for file in files(".jsonl.tmp") { try? FileManager.default.removeItem(at: file) }
     }
 
     private struct Entry {
@@ -73,16 +97,18 @@ public final class SessionLogDirectory: Sendable {
         let bytes: Int64
     }
 
+    private func files(_ ending: String = SessionLogDirectory.suffix) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])) ?? [])
+            .filter { $0.lastPathComponent.hasSuffix(ending) }
+    }
+
     private func entries() -> [Entry] {
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return files
-            .filter { $0.lastPathComponent.hasSuffix(Self.suffix) }
-            .compactMap { file in
-                guard let header = try? SessionLogFile.header(file) else { return nil }
-                let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-                return Entry(header: header, file: file, bytes: Int64(size))
-            }
-            .sorted { $0.header.startedAtEpochMs > $1.header.startedAtEpochMs }
+        files().compactMap { file in
+            guard let header = try? SessionLogFile.header(file) else { return nil }
+            let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+            return Entry(header: header, file: file, bytes: Int64(size))
+        }
+        .sorted { $0.header.startedAtEpochMs > $1.header.startedAtEpochMs }
     }
 
     /// ファイル名にそのまま使うので、置き場の外を指せないようにする。

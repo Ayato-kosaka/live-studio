@@ -199,10 +199,20 @@ struct HistoryTests {
         var book = begin(history)
         #expect(history.write(book.take(nowEpochMs: start)))
         #expect(history.verified(MyChannel(id: "UC-old", title: "前"), nowMs: start))
+        #expect(history.attempt { try $0.query("SELECT channel_id FROM youtube_broadcast") { $0[0] } } == [.text("UC-old")])
         #expect(history.verified(MyChannel(id: "UC-me", title: "見本"), nowMs: start + 1))
         let rows = try #require(history.attempt { try $0.rows(historyTables) })
-        #expect(rows["youtube_broadcast"]?.first?["channel_id"] == .text("UC-old"))
-        #expect(rows["youtube_channel"]?.map { $0["is_current"] } == [.int(1), .int(0)])
+        #expect(rows["youtube_channel"]?.map { $0["channel_id"] } == [.text("UC-me")], "前のチャンネルから得たものは、別のチャンネルに替えたら持ち続けない")
+        #expect(rows["youtube_broadcast"]?.isEmpty == true)
+    }
+
+    @Test func aBroadcastWithoutAnOwnerIsNotGivenToTheNextChannel() throws {
+        let history = open()
+        var book = begin(history)
+        #expect(history.write(book.take(nowEpochMs: start)))
+        #expect(history.accountChanged())
+        #expect(history.verified(MyChannel(id: "UC-me", title: "見本"), nowMs: start))
+        #expect(history.attempt { try $0.int("SELECT COUNT(*) FROM youtube_broadcast") } == 0)
     }
 
     @Test func deletingARecapTakesItsBroadcastUnlessAnotherUsesIt() throws {
@@ -219,6 +229,97 @@ struct HistoryTests {
         #expect(history.delete("s2"))
         rows = try #require(history.attempt { try $0.rows(historyTables) })
         #expect(rows.values.flatMap { $0 }.isEmpty)
+    }
+
+    /// ログインなしで読んだ配信は、回と結んでいない。まとめを消したら、一緒に消える。
+    @Test func deletingARecapTakesThePublicChatItRead() throws {
+        let history = open()
+        var book = SessionBook(sessionStart("s1", destination: .streamKey))
+        book.open(BroadcastRecord(PublicLive(videoId: "p1", title: "公開", liveChatId: "c")), ledger: SupportLedger(sessionId: "s1", broadcastId: "p1"))
+        book.accept([superChat("a")], nowEpochMs: start)
+        #expect(history.write(book.take(nowEpochMs: start)))
+        #expect(history.delete("s1"))
+        let rows = try #require(history.attempt { try $0.rows(historyTables) })
+        #expect(rows.values.flatMap { $0 }.isEmpty)
+    }
+
+    private func block(_ history: History, _ sql: String) { #expect(history.attempt { try $0.execute(sql) } != nil) }
+
+    /// 消せなかったら、見せるのをやめて、次に消す。
+    @Test func whatCouldNotBeErasedIsHiddenAndErasedLater() throws {
+        let history = open()
+        var book = begin(history)
+        book.accept([superChat("a", by: "のこってはいけない名前")], nowEpochMs: start)
+        #expect(history.write(book.take(nowEpochMs: start)))
+        end(history)
+        block(history, "CREATE TRIGGER t BEFORE DELETE ON youtube_broadcast BEGIN SELECT RAISE(ABORT, '見本'); END")
+        #expect(!history.purgeYouTube())
+        #expect(history.recaps(nowMs: start).first?.watchUrl == nil && history.recap("s1", nowMs: start)?.insights == nil)
+        block(history, "DROP TRIGGER t")
+        history.close()
+
+        // 落ちて、開き直した。
+        let next = open()
+        next.importFiles(from: room.directory, recordings: room.directory, app: sessionStart("").header, nowMs: start)
+        next.close()
+        #expect(try !room.contains("のこってはいけない名前"))
+        #expect(!room.has("history.db.forget") && !room.has("history.db.forget-all"))
+    }
+
+    /// 前に消し残した「ログインなしで読んだ分も」を、あとからのログアウトで弱めない。
+    @Test func signingOutLaterDoesNotWeakenAnUnfinishedErase() throws {
+        let history = open()
+        var book = SessionBook(sessionStart("s1", destination: .streamKey))
+        book.open(BroadcastRecord(PublicLive(videoId: "p1", title: "公開", liveChatId: "c")), ledger: SupportLedger(sessionId: "s1", broadcastId: "p1"))
+        #expect(history.write(book.take(nowEpochMs: start)))
+        block(history, "CREATE TRIGGER t BEFORE DELETE ON youtube_broadcast BEGIN SELECT RAISE(ABORT, '見本'); END")
+        #expect(!history.purgeYouTube())
+        block(history, "DROP TRIGGER t")
+        #expect(history.purgeAccount())
+        #expect(history.attempt { try $0.int("SELECT COUNT(*) FROM youtube_broadcast") } == 0)
+    }
+
+    /// 消す印があるのに、取り込んでいない前の版のファイルから戻さない。
+    @Test func anUnfinishedEraseCoversTheOldFiles() throws {
+        var recap = Recap(summary: summary(), title: "前の版の題")
+        recap.watchUrl = "https://www.youtube.com/watch?v=AAAAAAAAAAA"
+        struct Saved: Encodable { let recaps: [Recap] }
+        try LiveCasterJSON.encode(Saved(recaps: [recap])).write(to: room.file("recaps.json"))
+        try room.write("", to: "history.db.forget")
+        let history = open(at: start)
+        history.importFiles(from: room.directory, recordings: room.directory, app: sessionStart("").header, nowMs: start)
+        #expect(history.recaps(nowMs: start).map(\.title) == [""])
+        history.close()
+        #expect(try !room.contains("前の版の題"))
+    }
+
+    /// 書けなかったまとめを、ログアウトのあとに書いても、消したものは戻らない。
+    @Test func aSessionWrittenLateHasNothingFromYouTubeAfterSigningOut() throws {
+        let history = open()
+        var book = begin(history, title: "入れた題")
+        book.accept([superChat("a")], nowEpochMs: start)
+        let recap = Recap(summary: summary(), title: "読んだ題", watchUrl: "https://example.invalid/", leftOpenBroadcastId: "b1")
+        var late = UnsavedSession(recap: recap, page: book.take(nowEpochMs: start), end: SessionEnd(
+            endedAtMs: start + 60_000, summary: summary(), recordings: [], recordingInterrupted: false, leftOpen: true
+        ))
+        let kept = late
+        late.forgetYouTube()
+        #expect(late.recap.watchUrl == nil && late.recap.leftOpenBroadcastId == nil)
+        #expect(late.save(to: history) && late.save(to: history))
+        #expect(history.recaps(nowMs: start).map(\.title) == ["入れた題"])
+        #expect(history.attempt { try $0.int("SELECT COUNT(*) FROM youtube_broadcast") } == 0)
+        #expect(kept.save(to: history))
+        #expect(history.recaps(nowMs: start).map(\.leftOpenBroadcastId) == ["b1"])
+    }
+
+    @Test func aFileSetAsideWhileTheClockWasAheadIsNotKept() throws {
+        let now = Int64(Date().timeIntervalSince1970 * 1_000)
+        for (days, stays) in [(100, false), (-2, false), (0, true)] {
+            try room.write("名前", to: "history.db.unreadable")
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: Double(days) * 86_400)], ofItemAtPath: room.file("history.db.unreadable").path)
+            #expect(open(at: now).purgeExpired(nowMs: now))
+            #expect(room.has("history.db.unreadable") == stays)
+        }
     }
 
     /// 書けないあいだに終わった・落ちたときのために、元のファイルを消さない。

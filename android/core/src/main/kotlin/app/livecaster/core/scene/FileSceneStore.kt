@@ -14,8 +14,7 @@ import java.nio.file.StandardCopyOption
 /**
  * [SceneStore] のファイル版。[file] ごとに1つだけ作る。
  *
- * 読めなかった保存は `<元の名前>.unreadable-1` から順に番号を付けて残す（ウィジェットの URL が入っているので、
- * 元と同じアプリだけの置き場から出さない）。
+ * 読めなかった保存は `<元の名前>.unreadable-1` から順に番号を付けて残す。平文のウィジェットの URL には鍵が入っているので、抜いておく。
  */
 class FileSceneStore(
     private val file: File,
@@ -31,6 +30,7 @@ class FileSceneStore(
     private var unreadable = false
 
     override suspend fun load(): SceneCollection = locked {
+        asides().forEach(::dropUrls)
         if (!file.exists()) return@locked initial
         try {
             SceneCodec.decode(file.readText(), urlToRead).also { unreadable = false }
@@ -55,6 +55,9 @@ class FileSceneStore(
         AtomicTextFile.write(file, text)
     }
 
+    /** 前の版が、ウィジェットの URL を抜かずに残した「読めない保存」から抜く。[load] を呼べば要らない。 */
+    suspend fun cleanAsides() = locked { asides().forEach(::dropUrls) }
+
     private suspend fun <T> locked(block: () -> T): T = mutex.withLock { withContext(io) { block() } }
 
     private fun setAside() {
@@ -63,11 +66,28 @@ class FileSceneStore(
                 .map { File(file.absoluteFile.parentFile, "${file.name}.unreadable-$it") }
                 .first { !it.exists() }
             Files.move(file.toPath(), aside.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            dropUrls(aside)
         }
         unreadable = false
     }
 
+    private fun asides(): List<File> = file.absoluteFile.parentFile?.listFiles { f -> f.name.startsWith("${file.name}.unreadable-") }.orEmpty().toList()
+
+    /** 鍵だけを抜いて、場面の形は残す。書き直せなければ、鍵を残すより手放す。 */
+    private fun dropUrls(aside: File) {
+        try {
+            val text = aside.readText()
+            val clean = PLAIN_URL.replace(text, "$1")
+            if (clean != text) AtomicTextFile.write(aside, clean)
+        } catch (_: IOException) {
+            aside.delete()
+        }
+    }
+
     companion object {
+        /** `"url":` の値。途中で切れていても当たる。鍵の番号（`secret:`）は残す。 */
+        private val PLAIN_URL = Regex("""("url"\s*:\s*")(?!secret:)[^"\\]*+(?:\\.[^"\\]*+)*+""")
+
         /** カメラだけの場面1つ。 */
         fun defaultScenes(name: String = "カメラ", orientation: Orientation = Orientation.PORTRAIT): SceneCollection {
             val scene = Scene(id = "main", name = name, orientation = orientation)

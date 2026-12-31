@@ -1,16 +1,18 @@
 import Foundation
 import LiveCore
 import LiveStore
+import Synchronization
 
 /// 配信の記録（`history.db`）の窓口。読み書きは1本の列で、頼んだ順に行う。
 ///
 /// 開けない・書けないときも、配信は続けられる。終わった回のまとめは、書けなくても開いているあいだは見せる。
 public final class HistoryStore: Sendable {
     private let history: History
+    private let exports: URL
     private let lane: any DiskLane
     private let clock: any LiveClock
-    /// 書けなかったまとめ。
-    private let unsaved = StateSource<[Recap]>([])
+    /// 書けなかったまとめ。新しい順。書けるようになったら書く。`lane` の中でも読む。
+    private let unsaved = Mutex<[UnsavedSession]>([])
     private let source = StateSource<[Recap]>([])
 
     /// 新しい順。移り変わり（`insights`）は、`loadInsights` を呼んだ回と、いま終わった回にだけ入る。
@@ -23,6 +25,7 @@ public final class HistoryStore: Sendable {
     public init(directory: URL, recordings: URL, app: AppInfo, clock: any LiveClock, lane: any DiskLane = QueueLane("history")) {
         self.lane = lane
         self.clock = clock
+        exports = LiveFiles(directory).exports
         let now = clock.epochMs()
         history = History(directory: directory, nowMs: now)
         history.importFiles(from: directory, recordings: recordings, app: SessionHeader(
@@ -32,7 +35,18 @@ public final class HistoryStore: Sendable {
     }
 
     private func run<Result: Sendable>(_ work: @escaping @Sendable (History, _ nowMs: Int64) -> Result) async -> Result {
-        await lane.run { [history, clock] in work(history, clock.epochMs()) }
+        await lane.run { [self] in
+            saveLeftovers()
+            return work(history, clock.epochMs())
+        }
+    }
+
+    /// 前に書けなかったまとめを、先に書く。消す仕事は、`unsaved` から除いてから列に並ぶので、消したものは戻らない。
+    private func saveLeftovers() {
+        for session in unsaved.withLock({ $0 }) {
+            guard session.save(to: history) else { return }
+            unsaved.withLock { $0.removeAll { $0.recap.id == session.recap.id } }
+        }
     }
 
     /// `change` のあとの一覧に替える。
@@ -46,7 +60,7 @@ public final class HistoryStore: Sendable {
             if recap.youTubeExpiresAtMs != nil, recap.insights == nil { recap.insights = read[recap.id] ?? nil }
             return recap
         }
-        source.send(unsaved.value + kept)
+        source.send(unsaved.withLock { $0.map(\.recap) } + kept)
         return result
     }
 
@@ -62,10 +76,10 @@ public final class HistoryStore: Sendable {
 
     // MARK: 終わったあと
 
-    /// 配信を閉じる。`recap` は、書けなかったときに見せる形。
-    func finish(_ recap: Recap, _ end: SessionEnd) async {
-        let id = recap.id
-        if await run({ history, _ in history.finish(id, end) }) == false { unsaved.send([recap] + unsaved.value.filter { $0.id != id }) }
+    /// 配信を閉じる。書けなければ、書けるようになるまで持つ。
+    func finish(_ session: UnsavedSession) async {
+        let id = session.recap.id
+        if await run({ history, _ in session.save(to: history) }) == false { unsaved.withLock { $0.insert(session, at: 0) } }
         await loadInsights(id)
     }
 
@@ -89,34 +103,60 @@ public final class HistoryStore: Sendable {
         }
     }
 
-    func completed(_ broadcastId: String) async { await changing { history, _ in history.completed(broadcastId) } }
+    func completed(_ broadcastId: String) async {
+        changeUnsaved { $0.completed(broadcastId) }
+        await changing { history, _ in history.completed(broadcastId) }
+    }
 
     func remove(_ id: String) async {
-        unsaved.send(unsaved.value.filter { $0.id != id })
+        unsaved.withLock { $0.removeAll { $0.recap.id == id } }
         await changing { history, _ in history.delete(id) }
     }
 
     // MARK: アカウントと消去
 
-    func verified(_ channel: MyChannel) async { await run { _ = $0.verified(channel, nowMs: $1) } }
+    /// 前と違うチャンネルなら、前のチャンネルから得たものは消えている。
+    func verified(_ channel: MyChannel) async { await changing { $0.verified(channel, nowMs: $1) } }
+
+    /// 別のアカウント・チャンネルを選んだ。
+    func accountChanged() async { await changing { history, _ in history.accountChanged() } }
 
     /// 期限の来たものを消す。配信中には呼ばない。
     func purgeExpired() async {
         let now = clock.epochMs()
-        unsaved.send(unsaved.value.map { $0.shown(atEpochMs: now) })
-        await changing { $0.purgeExpired(nowMs: $1) }
+        changeUnsaved { if $0.recap.shown(atEpochMs: now) != $0.recap { $0.forgetYouTube() } }
+        await changing { history, now in
+            history.finishForgetting()
+            return history.purgeExpired(nowMs: now)
+        }
+        await dropExports(olderThanSec: 24 * 60 * 60)
     }
 
-    /// ログアウトした。ログインして読んだものを消す。
-    func purgeAccount() async {
-        unsaved.send(unsaved.value.map(\.withoutYouTube))
-        await changing { history, _ in history.purgeAccount() }
+    /// 渡すために書き出した計測。渡している途中かもしれないので、期限の片づけでは、少し前のものだけを消す。
+    private func dropExports(olderThanSec: Double) async {
+        await lane.run { [exports] in
+            let made = try? FileManager.default.attributesOfItem(atPath: exports.path)[.modificationDate] as? Date
+            // 時計が戻って先の時刻になっているものも消す。
+            if let made, abs(made.timeIntervalSinceNow) >= olderThanSec { try? FileManager.default.removeItem(at: exports) }
+        }
+    }
+
+    /// ログアウトした。ログインして読んだものを消す。消せなければ false で、見せるのをやめ、次に消す。
+    func purgeAccount() async -> Bool {
+        changeUnsaved { $0.forgetYouTube() }
+        await dropExports(olderThanSec: 0)
+        return await changing { history, _ in history.purgeAccount() }
     }
 
     /// ログインなしで読んだものも消す。
-    func purgeYouTube() async {
-        unsaved.send(unsaved.value.map(\.withoutYouTube))
-        await changing { history, _ in history.purgeYouTube() }
+    func purgeYouTube() async -> Bool {
+        changeUnsaved { $0.forgetYouTube() }
+        await dropExports(olderThanSec: 0)
+        return await changing { history, _ in history.purgeYouTube() }
+    }
+
+    private func changeUnsaved(_ change: (inout UnsavedSession) -> Void) {
+        unsaved.withLock { all in for index in all.indices { change(&all[index]) } }
     }
 
     func close() async { await run { history, _ in history.close() } }

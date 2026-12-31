@@ -41,6 +41,17 @@ class FileSceneStoreTest {
         }
     }
 
+    /** 読めない保存を残すのは場面のため。ウィジェットの URL には鍵が入っている。 */
+    @Test
+    fun 残した読めない保存から_URLの鍵を抜く() = runTest {
+        val old = File(folder.root, "scenes.json.unreadable-1").apply { writeText("""{"name":"前","url":"https://x.invalid/?k=OLD-KEY"}""") }
+        val long = "あ".repeat(20_000)
+        file.writeText("""{"name":"雑談","layers":[{"url":"secret:a/w"},{"url" : "https://x.invalid/\"$long?k=KEY-1"},{"url":"https://x.invalid/?k=KEY-2""")
+        FileSceneStore(file).load()
+        assertEquals("""{"name":"前","url":""}""", old.readText())
+        assertEquals("""{"name":"雑談","layers":[{"url":"secret:a/w"},{"url" : ""},{"url":"""", File(folder.root, "scenes.json.unreadable-2").readText())
+    }
+
     @Test
     fun 決まりを破った場面は書かず_前の保存が残る() = runTest {
         val store = FileSceneStore(file)

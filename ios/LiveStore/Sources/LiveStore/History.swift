@@ -9,9 +9,10 @@ public final class History: Sendable {
     public static let keepYouTubeMs: Int64 = 28 * 24 * 60 * 60_000
     /// 分ごとの計測と、出来事。
     static let keepMinutesMs: Int64 = 365 * 24 * 60 * 60_000
-    private static let clockSlackMs: Int64 = 24 * 60 * 60_000
+    /// これより先の時刻が付いたものは、時計が進んでいたあいだに保存したもの。戻すといつまでも古くならないので、期限が来たものと同じに扱う。
+    public static let clockSlackMs: Int64 = 24 * 60 * 60_000
     /// 退避した読めないファイルには、送った人の名前が入っている。期限を1件ずつ見られないので、早く捨てる。
-    private static let keepSetAsideSec = 24.0 * 60 * 60
+    private static let keepSetAsideMs: Int64 = 24 * 60 * 60_000
 
     public let condition: StoreCondition
     private let file: DatabaseFile
@@ -235,11 +236,16 @@ public final class History: Sendable {
     }
 
     /// 終わった配信の全部。新しい順。移り変わり（`insights`）は大きいので入れない。
-    public func recaps(nowMs: Int64) -> [Recap] { recaps(nowMs: nowMs, "s.state != 'LIVE'", []) }
+    public func recaps(nowMs: Int64) -> [Recap] {
+        let all = recaps(nowMs: nowMs, "s.state != 'LIVE'", [])
+        // 消せなかったものは、残っていても見せない。
+        return leftToForget == nil ? all : all.map(\.withoutYouTube)
+    }
 
     /// 1回ぶん。移り変わりも読む。
     public func recap(_ id: String, nowMs: Int64) -> Recap? {
         guard var recap = recaps(nowMs: nowMs, "s.session_id = ?", [.text(id)]).first else { return nil }
+        if leftToForget != nil { return recap.withoutYouTube }
         recap.insights = insights(id, startedAtMs: recap.summary.header.startedAtEpochMs, nowMs: nowMs)
         return recap
     }
@@ -304,13 +310,13 @@ public final class History: Sendable {
 
     public func delete(_ id: String) -> Bool {
         done { db in
-            let broadcastId = try db.query("SELECT broadcast_id FROM live_session WHERE session_id = ?", [.text(id)]) { $0[0] }.first ?? .null
             try db.run("DELETE FROM recording_file WHERE session_id = ?", [.text(id)])
             try db.run("DELETE FROM live_session WHERE session_id = ?", [.text(id)])
-            try db.run(
-                "DELETE FROM youtube_broadcast WHERE broadcast_id = ? AND NOT EXISTS (SELECT 1 FROM live_session WHERE broadcast_id = ?)",
-                [broadcastId, broadcastId]
-            )
+            // その回だけが使っていた枠。ログインなしで読んだ配信は、回と結んでいない。
+            try db.run("""
+                DELETE FROM youtube_broadcast WHERE broadcast_id NOT IN (SELECT broadcast_id FROM live_session WHERE broadcast_id IS NOT NULL)
+                  AND broadcast_id NOT IN (SELECT broadcast_id FROM youtube_minute) AND broadcast_id NOT IN (SELECT broadcast_id FROM support_event)
+                """)
         }
     }
 
@@ -321,11 +327,11 @@ public final class History: Sendable {
 
     // MARK: アカウントと消去
 
-    /// API でいま読めたチャンネル。許可が生きていることを確かめた印にもなる。
+    /// API でいま読めたチャンネル。許可が生きていることを確かめた印にもなる。前と違えば、前のチャンネルから得たものを消す。
     @discardableResult
     public func verified(_ channel: MyChannel, nowMs: Int64) -> Bool {
-        done { db in
-            try db.run("UPDATE youtube_channel SET is_current = 0 WHERE channel_id != ?", [.text(channel.id)])
+        purge { db in
+            let others = try db.run("DELETE FROM youtube_channel WHERE channel_id != ?", [.text(channel.id)])
             try db.insert("youtube_channel", [
                 "channel_id": .text(channel.id), "title": .text(channel.title), "verified_at_ms": .int(nowMs),
             ], or: "IGNORE")
@@ -334,13 +340,21 @@ public final class History: Sendable {
             ], where: "channel_id = ?", [.text(channel.id)])
             // 始めたときに、まだチャンネルを読めていなかった枠。
             try db.run("UPDATE youtube_broadcast SET channel_id = ? WHERE channel_id IS NULL AND access = 'ACCOUNT'", [.text(channel.id)])
+            return others
         }
+    }
+
+    /// アカウントを選び直した。だれのものか分からないままの枠を、次のチャンネルのものにしない。
+    @discardableResult
+    public func accountChanged() -> Bool {
+        purge { try $0.run("DELETE FROM youtube_broadcast WHERE channel_id IS NULL AND access = 'ACCOUNT'") }
     }
 
     /// 期限の来たものを消す。配信中には呼ばない。
     @discardableResult
     public func purgeExpired(nowMs: Int64) -> Bool {
-        file.dropSetAside(before: Date(timeIntervalSince1970: Double(nowMs) / 1_000 - Self.keepSetAsideSec))
+        func date(_ ms: Int64) -> Date { Date(timeIntervalSince1970: Double(ms) / 1_000) }
+        file.dropSetAside(keeping: date(nowMs - Self.keepSetAsideMs)..<date(nowMs + Self.clockSlackMs))
         return purge { db in
             let old = nowMs - Self.keepYouTubeMs
             // 時計が進んでいるあいだに保存したものは、期限も先になっている。
@@ -355,16 +369,39 @@ public final class History: Sendable {
 
     /// ログアウト・許可の取り消し。ログインして読んだもの全部。
     @discardableResult
-    public func purgeAccount() -> Bool {
-        file.dropSetAside(before: nil)
-        return purge { try $0.run("DELETE FROM youtube_channel") + $0.run("DELETE FROM youtube_broadcast WHERE access = 'ACCOUNT'") }
-    }
+    public func purgeAccount() -> Bool { forget(all: false) }
 
     /// 「YouTube のデータを消す」。ログインなしで読んだものも。
     @discardableResult
-    public func purgeYouTube() -> Bool {
-        file.dropSetAside(before: nil)
-        return purge { try $0.run("DELETE FROM youtube_channel") + $0.run("DELETE FROM youtube_broadcast") }
+    public func purgeYouTube() -> Bool { forget(all: true) }
+
+    /// 消すと決めた印。消し終える前に落ちても、空きが無くて消せなくても、次に必ず消す。
+    private var forgetMark: URL { file.url.appendingPathExtension("forget") }
+    private var forgetAllMark: URL { file.url.appendingPathExtension("forget-all") }
+
+    /// 消し残しているもの。true なら、ログインなしで読んだ分も。無ければ nil。
+    private var leftToForget: Bool? {
+        func has(_ mark: URL) -> Bool { FileManager.default.fileExists(atPath: mark.path) }
+        return has(forgetAllMark) ? true : has(forgetMark) ? false : nil
+    }
+
+    /// 前に消し終えていなければ、消す。配信中には呼ばない。
+    public func finishForgetting() { if let all = leftToForget { _ = forget(all: all) } }
+
+    private func forget(all: Bool) -> Bool {
+        let all = all || leftToForget == true
+        let files = FileManager.default
+        // 中身が無いので、空きが無くても残せる。
+        _ = files.createFile(atPath: (all ? forgetAllMark : forgetMark).path, contents: nil)
+        file.dropSetAside(keeping: nil)
+        guard done({ db in
+            try db.run("DELETE FROM youtube_channel")
+            try db.run("DELETE FROM youtube_broadcast\(all ? "" : " WHERE access = 'ACCOUNT'")")
+        }) else { return false }
+        // 前に、行を消したあと、控えを空にする前に落ちていることがある。
+        database.checkpoint()
+        for mark in [forgetMark, forgetAllMark] { try? files.removeItem(at: mark) }
+        return true
     }
 
     private func purge(_ work: (Database) throws -> Int) -> Bool {

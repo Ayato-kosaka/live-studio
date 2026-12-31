@@ -10,6 +10,8 @@ import app.livecaster.core.testdata.MetricsCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -186,6 +188,49 @@ class FileSessionLogTest {
         assertEquals(1_000, file.lastModified())
         assertEquals(null, directory().summary("new").peakViewers)
         assertEquals(listOf("new.jsonl", "old.jsonl"), folder.root.list().orEmpty().sorted())
+    }
+
+    private suspend fun left(id: String, startedAt: Long) {
+        directory().create(header.copy(sessionId = id, startedAtEpochMs = startedAt), scope).run {
+            for (n in 1..200) append(sample(n).copy(viewers = 120, chatReceived = 7))
+            finish()
+        }
+    }
+
+    @Test
+    fun 時計が進んでいた回と_書き直す途中で落ちた残りと_頭の壊れた回も消す() = runBlocking {
+        left("ahead", 9_000)
+        left("now", 500)
+        val rest = folder.newFile("now.jsonl.tmp").apply { writeText("viewers") }
+        val broken = folder.newFile("broken.jsonl").apply { writeText("viewers") }
+        directory().forgetYouTube(startedBeforeEpochMs = 100, startedAfterEpochMs = 1_000)
+        assertEquals(null, directory().summary("ahead").peakViewers)
+        assertEquals(120L, directory().summary("now").peakViewers)
+        assertFalse(rest.exists())
+        assertTrue(broken.exists(), "期限の前かもしれない")
+        broken.setLastModified(10)
+        directory().forgetYouTube(startedBeforeEpochMs = 100)
+        assertFalse(broken.exists())
+    }
+
+    @Test
+    fun 回を選んで消せる() = runBlocking {
+        left("a", 1)
+        left("b", 2)
+        directory().forgetYouTube("a")
+        directory().forgetYouTube("missing")
+        assertEquals(listOf(null, 120L), listOf("a", "b").map { directory().summary(it).peakViewers })
+    }
+
+    /** 期限の片づけとログアウトは重なる。片方が書き直しているものを、もう片方が消してはいけない。 */
+    @Test
+    fun 同時に消しても_計測の記録は失われない() = runBlocking {
+        val shared = directory()
+        repeat(20) { round ->
+            for (n in 1..5) left("s-$round-$n", n.toLong())
+            coroutineScope { repeat(4) { launch(Dispatchers.IO) { shared.forgetYouTube(Long.MAX_VALUE) } } }
+            for (n in 1..5) assertEquals(200L, shared.summary("s-$round-$n").sampleCount)
+        }
     }
 
     @Test

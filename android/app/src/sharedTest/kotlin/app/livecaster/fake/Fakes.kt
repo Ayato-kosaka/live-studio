@@ -225,8 +225,15 @@ class FakeSessionLogs : SessionLogs {
     var forgottenBeforeEpochMs: Long? = null
         private set
 
-    override suspend fun forgetYouTube(startedBeforeEpochMs: Long) {
+    /** 数を消すように、番号で頼まれた回。 */
+    val forgotten = mutableListOf<String>()
+
+    override suspend fun forgetYouTube(startedBeforeEpochMs: Long, startedAfterEpochMs: Long) {
         forgottenBeforeEpochMs = startedBeforeEpochMs
+    }
+
+    override suspend fun forgetYouTube(sessionId: String) {
+        forgotten += sessionId
     }
 }
 

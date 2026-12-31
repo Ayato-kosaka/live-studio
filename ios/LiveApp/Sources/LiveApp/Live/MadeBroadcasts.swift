@@ -25,10 +25,17 @@ public final class MadeBroadcasts: Sendable {
     private let inHand = Mutex<Set<String>>([])
 
     /// `executor` は、試験で時刻と実行の順を決めるため。アプリでは nil。
-    public init(directory: URL, lane: any DiskLane = QueueLane(), parts: any LiveParts, executor: (any TaskExecutor)? = nil) {
-        live = parts.liveApi
-        studio = parts.studio
-        clock = parts.clock
+    public convenience init(directory: URL, lane: any DiskLane = QueueLane(), parts: any LiveParts, executor: (any TaskExecutor)? = nil) {
+        self.init(directory: directory, lane: lane, live: parts.liveApi, studio: parts.studio, clock: parts.clock, executor: executor)
+    }
+
+    init(
+        directory: URL, lane: any DiskLane = QueueLane(), live: (any LiveApi)?, studio: (any StudioApi)?, clock: any LiveClock,
+        executor: (any TaskExecutor)? = nil
+    ) {
+        self.live = live
+        self.studio = studio
+        self.clock = clock
         spawn = Spawner(executor: executor)
         self.lane = lane
         file = JSONFile(url: directory.appendingPathComponent("made-broadcasts.json"))
@@ -83,11 +90,18 @@ public final class MadeBroadcasts: Sendable {
 
     /// 前に消せなかった枠を消す。チャンネルを読めたときに呼ぶ。配信中の枠は、続きから続けられるように残す。
     func sweep() async {
+        await forgetExpired()
         let busy = inHand.withLock { $0 }
         for made in await lane.run({ [file] in file.read()?.made ?? [] }) where !busy.contains(made.id) {
-            // YouTube API の決まりで、受け取ったものを許可の確かめ直しなしに持っていてよい長さ。
-            if clock.epochMs() - made.atEpochMs > History.keepYouTubeMs { await forget(made.id) } else { await remove(made.id, endingLive: false) }
+            await remove(made.id, endingLive: false)
         }
+    }
+
+    /// ずっと消しに行けなかった枠の番号も、期限が来たら持ち続けない。
+    func forgetExpired() async {
+        let now = clock.epochMs()
+        // 先の時刻のものは、時計が進んでいたあいだに控えたもの。
+        await change { $0.removeAll { !(-History.clockSlackMs..<History.keepYouTubeMs).contains(now - $0.atEpochMs) } }
     }
 
     /// ログアウトした。もう消しに行けないので、番号も持ち続けない。

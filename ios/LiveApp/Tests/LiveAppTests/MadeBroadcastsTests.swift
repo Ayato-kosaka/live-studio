@@ -1,5 +1,6 @@
 import Foundation
 import LiveCore
+import LiveStore
 import LiveStream
 import Testing
 @testable import LiveApp
@@ -137,6 +138,34 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: file))
         app.tell { await $0.forgetAccount() }
         #expect(!FileManager.default.fileExists(atPath: file))
+    }
+
+    /// 消しに行けなくても（ログインが切れた・通信できない）、番号は28日で忘れる。画面を開かない裏の処理でも同じ。
+    @Test func theNumbersExpireEvenWhenTheyCannotBeRemoved() throws {
+        let app = TestApp(signIn: true)
+        app.parts.fakeStudio?.state.withLock { $0.refused = ["delete"] }
+        cancelHalfway(app)
+        let id = try #require(left(app).first)
+        let file = app.directory.appendingPathComponent("made-broadcasts.json")
+        func kept() -> Bool { (try? String(contentsOf: file, encoding: .utf8))?.contains(id) == true }
+        app.time.advance(ms: History.keepYouTubeMs - 60_000)
+        app.tell { await $0.forgetExpired() }
+        #expect(kept())
+        app.time.advance(ms: 60_000)
+        app.tell { await $0.forgetExpired() }
+        #expect(!kept())
+    }
+
+    @Test func numbersFromAClockThatWasAheadAreForgotten() async throws {
+        let place = FileManager.default.temporaryDirectory.appendingPathComponent("liveapp-\(UUID().uuidString)")
+        let now = SystemLiveClock().epochMs()
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let file = place.appendingPathComponent("made-broadcasts.json")
+        try Data(#"{"made":[{"id":"ahead","atEpochMs":\#(now + 100 * 86_400_000)},{"id":"kept","atEpochMs":\#(now)}]}"#.utf8).write(to: file)
+        await LocalStorage.forgetExpired(LiveFiles(place), app: AppInfo(version: "1", build: 1, deviceModel: "見本", osVersion: "1"))
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(!text.contains("ahead") && text.contains("kept"))
+        try FileManager.default.removeItem(at: place)
     }
 
     /// 1日の上限は遠隔の設定で変わる。配信中は変えない。

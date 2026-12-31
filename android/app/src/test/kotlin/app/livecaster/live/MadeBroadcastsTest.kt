@@ -224,4 +224,19 @@ class MadeBroadcastsTest {
         app.controller.forgetExpired()
         assertTrue(!kept())
     }
+
+    @Test
+    fun 時計が進んでいたあいだに控えた番号も忘れる() = runTest {
+        val app = app()
+        app.parts.studio!!.refused["delete"] = LiveApiError.TRANSIENT
+        app.parts.neverConnect = true
+        app.controller.start(new)
+        runCurrent()
+        app.controller.cancelStart()
+        runCurrent()
+        val id = app.left.single()
+        clock.nowMs -= 100 * 86_400_000L
+        app.controller.forgetExpired()
+        assertTrue(app.directory.walk().filter { it.name == "made-broadcasts.json" }.none { id in it.readText() })
+    }
 }

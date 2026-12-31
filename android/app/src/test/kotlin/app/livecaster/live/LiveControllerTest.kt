@@ -717,6 +717,40 @@ class LiveControllerTest {
         assertFalse(second.graph.history.hasAccountData())
     }
 
+    @Test
+    fun signingOutWhileStartingLeavesNothingFromYouTube() = runTest {
+        val app = app(signIn = true)
+        app.parts.neverConnect = true
+        app.controller.openPreview()
+        app.controller.start(StartRequest.NewBroadcast("朝の散歩", Privacy.PUBLIC, madeForKids = false))
+        runCurrent()
+        assertEquals(Stage.STARTING, app.status.stage)
+        app.controller.forgetAccount()
+        app.parts.publisher!!.connected()
+        runCurrent()
+        assertEquals(Stage.LIVE, app.status.stage)
+        advanceTimeBy(5_000)
+        assertFalse(app.graph.history.hasAccountData())
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertNull(app.graph.history.recaps.value.single().watchUrl)
+    }
+
+    /** 計測の記録は、書いている途中は消せない。ログアウトのあとに落ちたら、次に開いたときに消す。 */
+    @Test
+    fun aCrashAfterSigningOutErasesTheNumbersOfThatSessionLater() = runTest {
+        val first = app(signIn = true)
+        liveWithAccount(first)
+        first.controller.forgetAccount()
+        advanceTimeBy(2_000)
+        val id = first.parts.sessionLogs.logs.keys.single()
+        val second = TestApp(backgroundScope, StandardTestDispatcher(testScheduler), signIn = true, clock = first.clock, directory = first.leftBehind())
+        second.graph.start()
+        runCurrent()
+        assertNull(second.controller.interrupted())
+        assertEquals(listOf(id), second.parts.sessionLogs.forgotten)
+    }
+
     /** 前の版は、外部カメラの合言葉を設定のファイルに平文で書いていた。 */
     @Test
     fun theOldCameraKeyIsMovedIntoTheSecrets() = runTest {

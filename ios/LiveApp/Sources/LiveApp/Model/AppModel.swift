@@ -42,11 +42,14 @@ public struct AccountState: Equatable, Sendable {
 @Observable
 public final class AppModel {
     static let notSaved = "保存できませんでした"
+    static let notErased = "一部を消せませんでした。空き容量を増やして、開き直してください。"
 
     @ObservationIgnored public let services: AppServices
     @ObservationIgnored public let moderation: Moderation?
     /// 書いている途中の設定の数。
     @ObservationIgnored private var saving = 0
+    /// 途中のチャンネルの読み取り。
+    @ObservationIgnored var accountTask: Task<Void, Never>?
     @ObservationIgnored private var mirrors: [Task<Void, Never>] = []
     @ObservationIgnored private let orders: AsyncStream<@Sendable (LiveController) async -> Void>.Continuation
 
@@ -501,8 +504,12 @@ public final class AppModel {
 
     /// 計測の記録を、渡せるファイルにする。できなければ知らせて nil。
     public func exportRecord(_ recap: Recap) async -> URL? {
-        let file = RecordExport.file(recap)
+        let directory = services.storage.files.exports
+        let file = directory.appendingPathComponent("live-\(recap.summary.header.startedAtEpochMs).json")
         do {
+            // 前に渡したものは、もう要らない。
+            try? FileManager.default.removeItem(at: directory)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try await services.parts.sessionLogs.export(recap.id, to: file)
             return file
         } catch {

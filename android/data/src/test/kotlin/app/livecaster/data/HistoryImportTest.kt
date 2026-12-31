@@ -90,6 +90,18 @@ class HistoryImportTest {
     }
 
     @Test
+    fun signingOutBeforeTheOldFileWasCarriedOverErasesItToo() = runTest {
+        write(old)
+        // 消している途中で落ちた。前の版のファイルは、まだ取り込んでいない。
+        File(folder.root, "history.db.forget").createNewFile()
+        val store = open()
+        store.tidy()
+        assertEquals("", store.recaps.value.single().title)
+        store.close()
+        assertEquals(emptyList(), leftIn(folder.root, "前の版の題", "AAAAAAAAAAA"))
+    }
+
+    @Test
     fun aCrashInTheMiddleDoesNotLoseOrDoubleAnything() = runTest {
         write(old)
         val first = open()

@@ -71,5 +71,8 @@ interface SessionLogs {
     suspend fun delete(sessionId: String)
 
     /** [startedBeforeEpochMs] より前に始まった回から、YouTube から受け取った数を消す。書いている途中の回には使わない。 */
-    suspend fun forgetYouTube(startedBeforeEpochMs: Long)
+    suspend fun forgetYouTube(startedBeforeEpochMs: Long, startedAfterEpochMs: Long = Long.MAX_VALUE)
+
+    /** 1回ぶんだけ消す。 */
+    suspend fun forgetYouTube(sessionId: String)
 }

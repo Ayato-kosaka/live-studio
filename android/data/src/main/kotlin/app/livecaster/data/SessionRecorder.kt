@@ -236,10 +236,9 @@ class SessionRecorder internal constructor(
             isFinished = true
             writes.toList().also { writes.clear() }
         }
-        val leftOpen = recap.leftOpenBroadcastId
         val now = epochMs()
-        store.finish(recap) { dao ->
-            dao.write(batch)
+        store.finish(recap) { dao, withYouTube ->
+            dao.write(if (withYouTube) batch else batch.filterNot { it.isYouTube })
             val row = dao.session(id) ?: return@finish
             dao.putRecordings(dao.recordingsOf(id).filter { it.state == RecordingState.WRITING.name }.map { it.copy(state = RecordingState.BROKEN.name) })
             dao.put(
@@ -250,7 +249,7 @@ class SessionRecorder internal constructor(
                     recordingInterrupted = if (recap.recordingInterrupted) 1 else 0,
                 ),
             )
-            if (leftOpen != null) dao.setNeedsComplete(leftOpen, 1)
+            if (withYouTube) recap.leftOpenBroadcastId?.let { dao.setNeedsComplete(it, 1) }
         }
     }
 

@@ -1,6 +1,7 @@
 import Foundation
 import LiveCore
 import LiveMediaCore
+import LiveStore
 import LiveStream
 
 /// 配信に要る部品の束。画面と `LiveController` は、ここにある口だけを見る。
@@ -49,8 +50,18 @@ public protocol SessionLogs: Sendable {
 
     func delete(_ sessionId: String) async
 
-    /// `startedBeforeEpochMs` より前に始まった回から、YouTube から受け取った数を消す。書いている途中の回には使わない。
-    func forgetYouTube(startedBeforeEpochMs: Int64) async
+    /// `startedBeforeEpochMs` より前か、`startedAfterEpochMs` より後に始まった回から、YouTube から受け取った数を消す。書いている途中の回には使わない。
+    func forgetYouTube(startedBeforeEpochMs: Int64, startedAfterEpochMs: Int64) async
+
+    /// 1回ぶんだけ消す。
+    func forgetYouTube(_ sessionId: String) async
+}
+
+extension SessionLogs {
+    /// 期限の来た回と、時計が進んでいたときの回から消す。
+    func forgetExpired(nowMs: Int64) async {
+        await forgetYouTube(startedBeforeEpochMs: nowMs - History.keepYouTubeMs, startedAfterEpochMs: nowMs + History.clockSlackMs)
+    }
 }
 
 public struct StoredSessionLogs: SessionLogs {
@@ -71,7 +82,11 @@ public struct StoredSessionLogs: SessionLogs {
 
     public func delete(_ sessionId: String) async { try? await directory.delete(sessionId: sessionId) }
 
-    public func forgetYouTube(startedBeforeEpochMs: Int64) async { await directory.forgetYouTube(startedBeforeEpochMs: startedBeforeEpochMs) }
+    public func forgetYouTube(startedBeforeEpochMs: Int64, startedAfterEpochMs: Int64) async {
+        await directory.forgetYouTube(startedBeforeEpochMs: startedBeforeEpochMs, startedAfterEpochMs: startedAfterEpochMs)
+    }
+
+    public func forgetYouTube(_ sessionId: String) async { await directory.forgetYouTube(sessionId: sessionId) }
 }
 
 /// 配信のあいだ、OS にアプリを止めさせないための備え（音の用意・画面を消さない・ロック画面の表示）。

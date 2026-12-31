@@ -405,6 +405,77 @@ class HistoryStoreTest {
         assertEquals(500L to 1, after.recaps.value.first().insights.yen())
     }
 
+    /** 別の接続が書いたままにして、書けない状態を作る。 */
+    private inline fun whileNothingCanBeWritten(block: () -> Unit) {
+        SQLiteDatabase.openDatabase(File(directory, "history.db").path, null, SQLiteDatabase.OPEN_READWRITE).use { other ->
+            other.beginTransaction()
+            block()
+            other.endTransaction()
+        }
+    }
+
+    @Test
+    fun aRecapWrittenLateDoesNotBringBackWhatSigningOutErased() = runTest {
+        val store = open()
+        store.finished("s0", T0 - 1, "broadcast00")
+        val record = store.begin(start())
+        record.chat(listOf(superChat(1)))
+        // 空きが少なく、足せないが、消すことはできる。
+        val other = SQLiteDatabase.openDatabase(File(directory, "history.db").path, null, SQLiteDatabase.OPEN_READWRITE)
+        other.execSQL("CREATE TRIGGER full BEFORE INSERT ON support_event BEGIN SELECT RAISE(ABORT, '見本'); END")
+        record.finish(recap(leftOpen = "broadcast01"))
+        assertTrue(store.forgetAccount())
+        other.execSQL("DROP TRIGGER full")
+        other.close()
+        store.tidy()
+        assertEquals(0, count("youtube_broadcast") + count("support_event"))
+        val after = reopen(store)
+        assertEquals(listOf("s1", "s0"), after.recaps.value.map { it.id }, "端末で測った分は残る")
+        assertEquals(listOf("", ""), after.recaps.value.map { it.title })
+        after.close()
+        assertEquals(emptyList(), leftIn(directory, "朝の散歩", "送った人1", "ひとこと1"))
+    }
+
+    @Test
+    fun whatCouldNotBeErasedIsHiddenAndErasedLater() = runTest {
+        val store = open()
+        store.begin(start(broadcast = null)).run {
+            watch(PublicLive("publicVideo", "公開の題", "chat"))
+            chat(listOf(text(5)))
+            finish(recap())
+        }
+        assertEquals("公開の題", store.recaps.value.single().title)
+        whileNothingCanBeWritten {
+            assertFalse(store.forgetYouTube())
+            assertEquals("", store.recaps.value.single().title)
+        }
+        // 開き直しても、印が残っていれば消す。あとからのログアウトで「ログインなしで読んだ分も」を弱めない。
+        assertTrue(store.forgetAccount())
+        assertEquals(0, count("youtube_broadcast"))
+        assertEquals(emptyList(), directory.list().orEmpty().filter { "forget" in it })
+    }
+
+    @Test
+    fun aFileLeftBeforeItsTablesWereMadeCanStillBeUsed() = runTest {
+        directory.mkdirs()
+        // OS は、表を作る前に版を書く。そこで落ちた残り。
+        SQLiteDatabase.openOrCreateDatabase(File(directory, "history.db"), null).use { it.version = 1 }
+        val store = open()
+        store.finished()
+        assertEquals(emptySet(), store.problems.value)
+        assertEquals("朝の散歩", reopen(store).recaps.value.single().title)
+    }
+
+    @Test
+    fun aBrokenFileSetAsideWhileTheClockWasAheadIsNotKept() = runTest {
+        directory.mkdirs()
+        now = System.currentTimeMillis()
+        val aside = File(directory, "history.db.broken-1").apply { writeText("名前") }
+        aside.setLastModified(now + 100 * DAY)
+        open().tidy()
+        assertFalse(aside.exists())
+    }
+
     private fun count(table: String): Int =
         SQLiteDatabase.openDatabase(File(directory, "history.db").path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("SELECT count(*) FROM $table", null).use { if (it.moveToFirst()) it.getInt(0) else -1 }

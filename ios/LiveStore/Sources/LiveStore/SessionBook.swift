@@ -13,7 +13,7 @@ public struct SessionBook: Sendable {
     /// 読んでいる枠の投げ銭。YouTube を読んでいなければ nil。
     public private(set) var support: SupportLedger?
     private var broadcast: BroadcastRecord?
-    private var isSignedOut = false
+    public private(set) var isSignedOut = false
     private var titleInput: String?
     private var marks: [(seq: Int, mark: SessionMark)] = []
     private var nextSeq = 0
@@ -120,4 +120,43 @@ public struct SessionPage: Sendable {
     let marks: [(seq: Int, mark: SessionMark)]
     let reactions: [YouTubeMinute]
     let support: [SupportRow]
+
+    /// 端末で測ったものと、利用者が入れたものだけ。
+    var withoutYouTube: SessionPage {
+        SessionPage(
+            start: start, isFirst: isFirst, nowEpochMs: nowEpochMs, titleInput: titleInput, broadcast: nil, broadcastId: nil, minutes: minutes,
+            marks: marks, reactions: [], support: []
+        )
+    }
+}
+
+/// 書けなかった、終わった配信。書けるようになるまで持つ。
+public struct UnsavedSession: Sendable {
+    public private(set) var recap: Recap
+    private var page: SessionPage?
+    private let end: SessionEnd
+
+    /// `page` は、まだ書いていない分。
+    public init(recap: Recap, page: SessionPage?, end: SessionEnd) {
+        self.recap = recap
+        self.page = page
+        self.end = end
+    }
+
+    /// 書けたら true。何度行っても、同じ行になる。
+    public func save(to history: History) -> Bool {
+        if let page, !history.write(page) { return false }
+        return history.finish(recap.id, end)
+    }
+
+    /// あとで書くときにも、YouTube から受け取ったものを戻さない。
+    public mutating func forgetYouTube() {
+        recap = recap.withoutYouTube
+        page = page?.withoutYouTube
+    }
+
+    /// YouTube の側で終えられた。
+    public mutating func completed(_ broadcastId: String) {
+        if recap.leftOpenBroadcastId == broadcastId { recap.leftOpenBroadcastId = nil }
+    }
 }

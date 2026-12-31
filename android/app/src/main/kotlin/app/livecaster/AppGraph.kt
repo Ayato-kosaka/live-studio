@@ -282,7 +282,8 @@ open class LiveCasterApp : Application() {
         data.history.tidy()
         val scope = CoroutineScope(currentCoroutineContext())
         MadeBroadcasts(noBackupFilesDir, live = null, studio = null, scope, System::currentTimeMillis).forgetExpired()
-        SessionLogDirectory(File(noBackupFilesDir, "sessions")).forgetYouTube(System.currentTimeMillis() - HistoryStore.KEEP_YOUTUBE_MS)
+        val now = System.currentTimeMillis()
+        SessionLogDirectory(File(noBackupFilesDir, "sessions")).forgetYouTube(now - HistoryStore.KEEP_YOUTUBE_MS, now + HistoryStore.CLOCK_SLACK_MS)
     }
 
     protected open fun createGraph(): AppGraph {

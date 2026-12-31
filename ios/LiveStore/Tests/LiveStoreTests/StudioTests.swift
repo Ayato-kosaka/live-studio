@@ -87,6 +87,14 @@ struct StudioTests {
         #expect(studio.scenes() == scenes())
     }
 
+    /// 一時的に読めないだけのときに「まだ無い」と答えると、カメラだけの場面から始まり、次の保存で両方を失う。
+    @Test func scenesThatCannotBeReadComeFromTheCopy() throws {
+        let studio = open()
+        #expect(studio.save(scenes(), nowMs: start))
+        #expect(studio.attempt { try $0.execute("ALTER TABLE studio_state RENAME TO gone") } != nil)
+        #expect(studio.scenes() == scenes())
+    }
+
     /// 秘密の保管に書けなければ、平文で残すより、保存しない。
     @Test func withoutTheVaultNothingIsSaved() throws {
         let studio = open()

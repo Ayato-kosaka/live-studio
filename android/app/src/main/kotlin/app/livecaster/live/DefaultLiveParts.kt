@@ -134,7 +134,9 @@ private class StoredSessionLogs(private val directory: SessionLogDirectory, priv
 
     override suspend fun delete(sessionId: String) = directory.delete(sessionId)
 
-    override suspend fun forgetYouTube(startedBeforeEpochMs: Long) = directory.forgetYouTube(startedBeforeEpochMs)
+    override suspend fun forgetYouTube(startedBeforeEpochMs: Long, startedAfterEpochMs: Long) = directory.forgetYouTube(startedBeforeEpochMs, startedAfterEpochMs)
+
+    override suspend fun forgetYouTube(sessionId: String) = directory.forgetYouTube(sessionId)
 }
 
 private object DeviceClock : Clock {

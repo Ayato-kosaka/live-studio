@@ -646,17 +646,25 @@ public actor LiveController {
         if completeBroadcast, let api = live.api, let id = broadcast?.id, await !complete(api, id) { leftOpen = id }
         let summary = await live.log.finish()
         let files = notes?.recordings ?? []
-        notes?.book.minutes.finish()
-        await saveRecords()
-        let recap = Recap(
-            summary: summary, title: broadcast?.title ?? live.title, watchUrl: broadcast?.watchUrl, recordings: files.map(\.lastPathComponent),
-            recordingInterrupted: notes?.recordingInterrupted ?? false, leftOpenBroadcastId: leftOpen,
-            insights: notes?.insights.snapshot().nonEmpty
-        )
-        await history.finish(recap, SessionEnd(
-            endedAtMs: parts.clock.epochMs(), summary: summary, recordings: files.map(RecordingRecord.init),
-            recordingInterrupted: recap.recordingInterrupted, leftOpen: leftOpen != nil
-        ))
+        // ログアウトの消去と順に行う。重なると、消したあとに書き戻す。
+        let signedOut = await recordLock.withLock {
+            let signedOut = live.api != nil && notes?.book.isSignedOut == true
+            notes?.book.minutes.finish()
+            let recap = Recap(
+                summary: summary, title: broadcast?.title ?? live.title, watchUrl: broadcast?.watchUrl, recordings: files.map(\.lastPathComponent),
+                recordingInterrupted: notes?.recordingInterrupted ?? false, leftOpenBroadcastId: leftOpen,
+                insights: notes?.insights.snapshot().nonEmpty
+            )
+            var ended = UnsavedSession(recap: recap, page: notes?.book.take(nowEpochMs: parts.clock.epochMs()), end: SessionEnd(
+                endedAtMs: parts.clock.epochMs(), summary: summary, recordings: files.map(RecordingRecord.init),
+                recordingInterrupted: recap.recordingInterrupted, leftOpen: leftOpen != nil
+            ))
+            if signedOut { ended.forgetYouTube() }
+            await history.finish(ended)
+            return signedOut
+        }
+        // 書いている途中には消せなかった、この回の計測の中の数。
+        if signedOut { await parts.sessionLogs.forgetYouTube(live.id) }
         if remote.value.isOn(.personalization) { await learn() }
         spam.clear()
         openingJob?.cancel()
@@ -683,7 +691,7 @@ public actor LiveController {
             $0.setupProblems = []
             $0.ads = nil
             $0.delayMs = 0
-            $0.finishedRecapId = recap.id
+            $0.finishedRecapId = live.id
             $0.apiProblem = false
         }
         parts.engine.setCameraControls(status.value.camera)

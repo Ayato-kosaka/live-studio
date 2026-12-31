@@ -93,7 +93,7 @@ class MadeBroadcasts(
 
     /** ずっと消しに行けなかった枠の番号も、期限が来たら持ち続けない。 */
     suspend fun forgetExpired() {
-        val old = file.read()?.made.orEmpty().filter { epochMs() - it.atEpochMs >= HistoryStore.KEEP_YOUTUBE_MS }
+        val old = file.read()?.made.orEmpty().filter { epochMs() - it.atEpochMs !in -HistoryStore.CLOCK_SLACK_MS until HistoryStore.KEEP_YOUTUBE_MS }
         old.forEach { forget(it.id) }
     }
 

@@ -9,14 +9,14 @@ extension AppModel {
     public func deleteYouTubeData() {
         guard canDeleteData else { return }
         Task {
-            await services.controller.forgetYouTube()
-            say("YouTube から受け取った記録を消しました")
+            say(await services.controller.forgetYouTube() ? "YouTube から受け取った記録を消しました" : Self.notErased)
         }
     }
 
     /// この端末に置いたもの全部を消し、ログアウトする。終わったら、部品を組み直すこと。消せないときは false。
     public func deleteEverything() async -> Bool {
         guard canDeleteData else { return false }
+        accountTask?.cancel()
         await services.signIn?.signOut()
         close()
         await services.controller.shutDown()

@@ -25,6 +25,8 @@ extension History {
             } ?? true
             files.done(files.openFile, saved: saved, nowMs: nowMs)
         }
+        // 取り込んだあとに行う。先に行うと、消したものが前の版のファイルから戻る。
+        finishForgetting()
     }
 
     private static func check(_ ids: [String], _ db: Database) throws {

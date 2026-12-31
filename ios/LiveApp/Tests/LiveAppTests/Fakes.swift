@@ -105,7 +105,12 @@ final class FakeSessionLogs: SessionLogs {
     /// 数を消すように頼まれた、いちばん新しい時刻。
     let forgottenBefore = Mutex<Int64?>(nil)
 
-    func forgetYouTube(startedBeforeEpochMs: Int64) async { forgottenBefore.withLock { $0 = startedBeforeEpochMs } }
+    func forgetYouTube(startedBeforeEpochMs: Int64, startedAfterEpochMs: Int64) async { forgottenBefore.withLock { $0 = startedBeforeEpochMs } }
+
+    /// 数を消すように、番号で頼まれた回。
+    let forgotten = Mutex<[String]>([])
+
+    func forgetYouTube(_ sessionId: String) async { forgotten.withLock { $0.append(sessionId) } }
 }
 
 final class FakeLiveApi: LiveApi {
@@ -121,6 +126,8 @@ final class FakeLiveApi: LiveApi {
         var beforeCreate: @Sendable () throws -> Void = {}
         /// 枠ができてから、返事が届くまでに起きること。
         var whileCreating: @Sendable () async -> Void = {}
+        /// チャンネルを頼んでから、返事が届くまでに起きること。
+        var whileReadingChannel: @Sendable () async -> Void = {}
         var viewers: Int64?
     }
 
@@ -147,6 +154,7 @@ final class FakeLiveApi: LiveApi {
 
     func myChannel() async throws -> MyChannel {
         try failIfAsked()
+        await state.withLock { $0.whileReadingChannel }()
         return MyChannel(id: "UC-test", title: "テストのチャンネル")
     }
 

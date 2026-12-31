@@ -82,7 +82,8 @@ public final class Studio: Sendable {
     /// 保存した場面。まだ無ければ nil。
     public func scenes() -> SceneCollection? {
         guard condition.isOpen else { return sceneBackup.read() }
-        guard let saved = attempt({ try Self.scenes($0) }) else { return nil }
+        // 読めなかっただけのときに「まだ無い」と答えると、次の保存で、場面と控えの両方がカメラだけの場面に替わる。
+        guard let saved = attempt({ try Self.scenes($0) }) else { return sceneBackup.read() }
         guard let saved else { return nil }
         let opened = urls.opened(saved)
         if (try? SceneCodec.validate(opened)) != nil { return opened }

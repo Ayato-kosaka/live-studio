@@ -84,14 +84,16 @@ private fun brokenMark(file: File) = File(file.path + ".broken")
 
 internal fun Throwable.isCorruption(): Boolean = generateSequence(this) { it.cause }.any { it is SQLiteDatabaseCorruptException }
 
-/** 中身を見ずに、作った版だけを読む。無ければ 0。 */
+/** 中身を見ずに、作った版だけを読む。無い・表を作る前に落ちた残りなら 0。 */
 private fun versionOf(file: File): Int {
     if (!file.exists() || file.length() == 0L) return 0
     // 既定の後始末は、壊れたファイルを黙って消す。
     return SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE) { }.use { db ->
         // 版を読むだけでは、後ろの壊れに気づかない。表の一覧まで読む。
-        db.rawQuery("SELECT count(*) FROM sqlite_master", null).use { it.moveToFirst() }
-        db.version
+        val tables = db.rawQuery("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name <> 'android_metadata'", null)
+            .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+        // OS は、表の無いファイルにも先に版 1 を書く。そこで落ちた残りを版 1 と読むと、二度と開けない。
+        if (tables == 0 && db.version == 1) 0 else db.version
     }
 }
 

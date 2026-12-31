@@ -85,14 +85,22 @@ class HistoryStore(
 ) {
     private val file = File(directory, "history.db")
 
-    /** 消すと決めた印。消し終える前に落ちても、次に開いたときに必ず消す。 */
+    /** 消すと決めた印。消し終える前に落ちても、次に開いたときに必ず消す。空きが無くても残せるように、中身を持たない。 */
     private val forgetting = File(directory, "history.db.forget")
+    private val forgettingAll = File(directory, "history.db.forget-all")
     private val database = LocalDatabase(file, io, { openHistory(context, it, io) }) { opened ->
-        if (forgetting.exists()) {
-            val all = forgetting.readText() == FORGET_ALL
-            if (transaction(opened) { it.dao().forget(all) } != null) forgetting.delete()
-        }
+        // 先に取り込む。あとにすると、消したものが前の版のファイルから戻る。
         HistoryImport(directory, recordings, io, epochMs).run { block -> transaction(opened) { block(it.dao()) } }
+        val all = mustForget()
+        if (all != null && transaction(opened) { it.dao().forget(all) } != null) forgotten()
+    }
+
+    /** 消し残しているもの。true なら、ログインなしで読んだ分も。無ければ null。 */
+    private fun mustForget(): Boolean? = if (forgettingAll.exists()) true else if (forgetting.exists()) false else null
+
+    private fun forgotten() {
+        forgetting.delete()
+        forgettingAll.delete()
     }
 
     private val items = MutableStateFlow<List<Recap>>(emptyList())
@@ -105,45 +113,54 @@ class HistoryStore(
     /** 書けなかったまとめ。アプリを閉じるまでは見られて、書けるようになったら書く。 */
     private val unsaved = ConcurrentHashMap<String, Unsaved>()
 
-    private class Unsaved(val recap: Recap, val write: suspend (HistoryDao) -> Unit)
+    /** [write] に false を渡すと、YouTube から得たものを除いて書く。 */
+    private class Unsaved(val recap: Recap, val write: suspend (HistoryDao, withYouTube: Boolean) -> Unit, val withYouTube: Boolean = true)
 
     // ---- 起動と片づけ
 
     /** 期限の過ぎたものを消してから、一覧を出す。初めてなら、前の版のファイルも取り込む。配信中は呼ばない。 */
     suspend fun tidy() {
+        // 空きが無くて消せなかった分。
+        withContext(io) { mustForget() }?.let { forget(it) }
         val now = epochMs()
         use { dao ->
             // 端末の時計が先に進んでいたときに保存した枠は、いつまでも期限が来ない。
-            dao.deleteExpired(now, future = now + DAY_MS)
-            dao.deleteUnverifiedChannels(now - KEEP_YOUTUBE_MS, future = now + DAY_MS)
+            dao.deleteExpired(now, future = now + CLOCK_SLACK_MS)
+            dao.deleteUnverifiedChannels(now - KEEP_YOUTUBE_MS, future = now + CLOCK_SLACK_MS)
             dao.deleteMinutesBefore(now - KEEP_MEASURED_MS)
             dao.deleteEventsBefore(now - KEEP_MEASURED_MS)
         }
-        withContext(io) { asides().filter { it.lastModified() <= now - KEEP_ASIDE_MS }.forEach(File::delete) }
+        // 時計が進んでいるあいだに退けたものは、戻すと、いつまでも古くならない。
+        withContext(io) { asides().filter { it.lastModified() !in now - KEEP_ASIDE_MS + 1..now + CLOCK_SLACK_MS }.forEach(File::delete) }
         database.emptyLog()
         publish()
     }
 
     /** ログアウトした・許可を取り消した。このアカウントで得たものを、すぐ全部消す。消せなければ false。 */
-    suspend fun forgetAccount(): Boolean = forget(all = false)
+    suspend fun forgetAccount(): Boolean = forget(asked = false)
 
     /** YouTube から得たものを、ログインなしで読んだ分も含めて全部消す。 */
-    suspend fun forgetYouTube(): Boolean = forget(all = true)
+    suspend fun forgetYouTube(): Boolean = forget(asked = true)
 
-    private suspend fun forget(all: Boolean): Boolean {
+    private suspend fun forget(asked: Boolean): Boolean {
+        // 前に消し残した「ログインなしで読んだ分も」を、あとからのログアウトで弱めない。
+        val all = asked || withContext(io) { mustForget() } == true
         withContext(io) {
             try {
                 directory.mkdirs()
-                forgetting.writeText(if (all) FORGET_ALL else "")
+                (if (all) forgettingAll else forgetting).createNewFile()
             } catch (_: IOException) {
-                // 空きが無い。印を残せないだけで、消すのは試す。
+                // 印を残せないだけで、消すのは試す。
             }
+            // 壊れて退避したものにも、名前と本文が残っている。
+            asides().forEach(File::delete)
         }
-        // 枠が消えるので、書けずに残っている分は、もう書けない。
-        unsaved.keys.toList().forEach { id -> unsaved.computeIfPresent(id) { _, old -> Unsaved(old.recap.withoutYouTube(), old.write) } }
+        // まだ書けていない分も、あとで書くときに戻さない。
+        unsaved.keys.toList().forEach { id -> unsaved.computeIfPresent(id) { _, old -> Unsaved(old.recap.withoutYouTube(), old.write, withYouTube = false) } }
         val done = use { dao -> dao.forget(all) } != null
-        withContext(io) { if (done) forgetting.delete() }
+        // 印は最後に外す。控えを空にする前に落ちても、次に開いたときに空にする。
         database.emptyLog()
+        if (done) withContext(io) { forgotten() }
         publish()
         return done
     }
@@ -151,8 +168,6 @@ class HistoryStore(
     private suspend fun HistoryDao.forget(all: Boolean) {
         deleteChannels()
         if (all) deleteBroadcasts() else deleteAccountBroadcasts()
-        // 壊れて退避したものにも、名前と本文が残っている。
-        asides().forEach(File::delete)
     }
 
     /** ログインしているチャンネルを確かめた。前と違えば、前のチャンネルから得たものを消す。 */
@@ -245,7 +260,7 @@ class HistoryStore(
 
     /** 終えるときに閉じられなかった枠を、閉じた。 */
     suspend fun completed(broadcastId: String) {
-        unsaved.keys.toList().forEach { id -> unsaved.computeIfPresent(id) { _, old -> Unsaved(old.recap.copy(leftOpenBroadcastId = null), old.write) } }
+        unsaved.keys.toList().forEach { id -> unsaved.computeIfPresent(id) { _, old -> Unsaved(old.recap.copy(leftOpenBroadcastId = null), old.write, old.withYouTube) } }
         use { it.setNeedsComplete(broadcastId, 0) }
         publish()
     }
@@ -271,15 +286,15 @@ class HistoryStore(
     // ---- ここから下は、書く係の中だけ
 
     /** 終わった回を書く。書けなければ一覧にだけ残し、次に書けるときに書く。 */
-    internal suspend fun finish(recap: Recap, write: suspend (HistoryDao) -> Unit) {
-        if (use(write) == null) unsaved[recap.id] = Unsaved(recap, write)
+    internal suspend fun finish(recap: Recap, write: suspend (HistoryDao, withYouTube: Boolean) -> Unit) {
+        if (use { write(it, true) } == null) unsaved[recap.id] = Unsaved(recap, write)
         publish()
     }
 
     /** 前に書けなかったまとめを先に書いてから、1つの取引で読み書きする。できなければ null で、何も変わっていない。 */
     internal suspend fun <R : Any> use(block: suspend (HistoryDao) -> R): R? {
         for (waiting in unsaved.values.toList()) {
-            database.use { waiting.write(it.dao()) } ?: break
+            database.use { waiting.write(it.dao(), waiting.withYouTube) } ?: break
             unsaved.remove(waiting.recap.id, waiting)
         }
         return database.use { block(it.dao()) }
@@ -290,12 +305,14 @@ class HistoryStore(
         directory.listFiles().orEmpty().filter { it.name.startsWith("${file.name}.broken-") || it.name in HistoryImport.UNREADABLE }
 
     private suspend fun publish() {
+        // 消せなかったものは、残っていても見せない。
+        val isHidden = withContext(io) { mustForget() } != null
         val saved = use { dao ->
             val broadcasts = dao.broadcasts().filter { it.isCurrent() }.associateBy { it.broadcastId }
             val files = dao.recordings().groupBy { it.sessionId }
             dao.finished().map { row -> dao.recap(row, broadcasts, files[row.sessionId].orEmpty()) }
         } ?: items.value.filterNot { unsaved.containsKey(it.id) }
-        items.value = (saved + unsaved.values.map { it.recap }).sortedByDescending { it.summary.header.startedAtEpochMs }
+        items.value = (saved.map { if (isHidden) it.withoutYouTube() else it } + unsaved.values.map { it.recap }).sortedByDescending { it.summary.header.startedAtEpochMs }
     }
 
     private suspend fun HistoryDao.recap(row: SessionRow, broadcasts: Map<String, BroadcastRow>, files: List<RecordingRow>): Recap {
@@ -318,11 +335,13 @@ class HistoryStore(
     }
 
     companion object {
-        private const val FORGET_ALL = "all"
         private const val DAY_MS = 24 * 60 * 60_000L
 
         /** YouTube API の決まり（30日）より短く持つ。裏の処理が1日遅れても、超えないように。 */
         const val KEEP_YOUTUBE_MS = 28 * DAY_MS
+
+        /** これより先の時刻が付いたものは、時計が進んでいたあいだに保存したもの。戻すといつまでも古くならないので、期限が来たものと同じに扱う。 */
+        const val CLOCK_SLACK_MS = DAY_MS
 
         /** 1分ごとの計測と出来事。まとめの数字は残る。 */
         const val KEEP_MEASURED_MS = 365 * DAY_MS
