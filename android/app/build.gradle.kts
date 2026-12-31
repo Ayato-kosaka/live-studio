@@ -27,8 +27,8 @@ android {
         applicationId = "app.livecaster"
         minSdk = 29
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         testInstrumentationRunner = "app.livecaster.stand.StandRunner"
 
         // Google Cloud にこのアプリ（パッケージ名と署名）の OAuth クライアントを登録した版だけ true にする。

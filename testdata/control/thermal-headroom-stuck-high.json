@@ -1,0 +1,10 @@
+{
+  "name": "端末が冷えているのに予測だけが高い機種では、予測を使わない。始めた直後に補正が切れない。あとで電池やOSの段が熱いと言えば、それには従う",
+  "steps": [
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "headroom": 0.95, "batteryC": 25.0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "headroom": 1.4, "batteryC": 25.0}, "repeat": {"times": 60, "everyMs": 10000}, "expect": {"thermalLevel": "NORMAL", "beauty": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 610000, "status": "NONE", "headroom": 0.95, "batteryC": 37.0}, "repeat": {"times": 30, "everyMs": 10000}, "expect": {"thermalLevel": "NORMAL", "beauty": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 910000, "status": "NONE", "headroom": 0.95, "batteryC": 39.0}, "expect": {"thermalLevel": "WARM"}},
+    {"input": {"type": "thermal", "atMs": 920000, "status": "SEVERE", "headroom": 0.95, "batteryC": 39.0}, "expect": {"thermalLevel": "HOT", "beauty": "OFF"}}
+  ]
+}

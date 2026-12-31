@@ -82,6 +82,8 @@ YouTube Live 専用のスマートフォン配信アプリ。Android（Kotlin）
 - 無くても配信が続くもの（`OptionalLoad`）は、画質より先に止める: HOT で動き（F-25）と字幕ともう1台のカメラ（最後のコマの写真にする）、CRITICAL で動画の再生と雑音の抑制。止めているあいだも、置いた場所と設定は残す
 - 回復は、安定が60秒続いてから1段ずつ。行ったり来たりを防ぐ（閾値に差をつける）
 - 入力: Android は PowerManager の thermal status・headroom・電池の温度、iOS は thermalState・カメラの systemPressure
+- headroom の境目は公式の目安に合わせ、0.85 で WARM、1.0 で HOT。それより上の値に決まった意味は無いので、headroom だけでは CRITICAL にしない。電池が35℃未満で OS の段も NONE なのに 0.85 以上を返す機種では、その配信のあいだ headroom を使わない
+- 熱の知らせは、映像か顔の補正を実際に落としたときだけ、落とした中身を書いて出す
 - CRITICAL でも配信は切らない
 
 ## 5. 使う人に合わせた調整

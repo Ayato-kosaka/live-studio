@@ -151,12 +151,13 @@ struct ControlTests {
             || a.widgetFps > b.widgetFps || a.beauty > b.beauty || a.preview > b.preview
     }
 
+    /// 熱の予測は、使うかどうかがそれまでの入力で変わるので、ここでは見ない（`thermal-headroom-*.json` で確かめる）。
     private static func roughLevel(_ i: ThermalInput, _ t: ThermalThresholds) -> ThermalLevel {
         let status = max(i.status ?? .none, i.cameraStatus ?? .none)
-        let (battery, headroom) = (i.batteryC ?? 0, i.headroom ?? 0)
-        if status >= .critical || battery >= t.criticalBatteryC || headroom >= t.criticalHeadroom { return .critical }
-        if status >= .severe || battery >= t.hotBatteryC || headroom >= t.hotHeadroom { return .hot }
-        if status >= .light || battery >= t.warmBatteryC || headroom >= t.warmHeadroom { return .warm }
+        let battery = i.batteryC ?? 0
+        if status >= .critical || battery >= t.criticalBatteryC { return .critical }
+        if status >= .severe || battery >= t.hotBatteryC { return .hot }
+        if status >= .light || battery >= t.warmBatteryC { return .warm }
         return .normal
     }
 

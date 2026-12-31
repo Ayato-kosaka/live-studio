@@ -96,10 +96,10 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
     public let hotBatteryC: Float
     public let criticalBatteryC: Float
     public let hysteresisC: Float
-    /// OS の熱の予測値。1.0 が SEVERE の境目。
+    /// OS の熱の予測値。公式の目安に合わせる（0.85 が LIGHT、1.0 が SEVERE）。
+    /// 1.0 を超えた先はどの段に当たるか決まっていないので、予測だけでは critical にしない。
     public let warmHeadroom: Float
     public let hotHeadroom: Float
-    public let criticalHeadroom: Float
     public let hysteresisHeadroom: Float
 
     public init() {
@@ -107,9 +107,8 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
         hotBatteryC = 42
         criticalBatteryC = 45
         hysteresisC = 1.5
-        warmHeadroom = 0.75
-        hotHeadroom = 0.9
-        criticalHeadroom = 1.0
+        warmHeadroom = 0.85
+        hotHeadroom = 1.0
         hysteresisHeadroom = 0.1
     }
 
@@ -118,13 +117,12 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
         hotBatteryC: Float = 42,
         criticalBatteryC: Float = 45,
         hysteresisC: Float = 1.5,
-        warmHeadroom: Float = 0.75,
-        hotHeadroom: Float = 0.9,
-        criticalHeadroom: Float = 1.0,
+        warmHeadroom: Float = 0.85,
+        hotHeadroom: Float = 1.0,
         hysteresisHeadroom: Float = 0.1
     ) throws {
         try require(warmBatteryC < hotBatteryC && hotBatteryC < criticalBatteryC, "電池の温度の境目は、段の順に大きくする")
-        try require(warmHeadroom < hotHeadroom && hotHeadroom < criticalHeadroom, "予測の境目は、段の順に大きくする")
+        try require(warmHeadroom < hotHeadroom, "予測の境目は、段の順に大きくする")
         try require(hysteresisC > 0 && hysteresisHeadroom > 0, "戻す側の差は0より大きくする")
         self.warmBatteryC = warmBatteryC
         self.hotBatteryC = hotBatteryC
@@ -132,7 +130,6 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
         self.hysteresisC = hysteresisC
         self.warmHeadroom = warmHeadroom
         self.hotHeadroom = hotHeadroom
-        self.criticalHeadroom = criticalHeadroom
         self.hysteresisHeadroom = hysteresisHeadroom
     }
 
@@ -148,7 +145,6 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
         hysteresisC = base.hysteresisC
         warmHeadroom = base.warmHeadroom
         hotHeadroom = base.hotHeadroom
-        criticalHeadroom = base.criticalHeadroom
         hysteresisHeadroom = base.hysteresisHeadroom
     }
 
@@ -162,7 +158,6 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
             hysteresisC: c.value(.hysteresisC, or: base.hysteresisC),
             warmHeadroom: c.value(.warmHeadroom, or: base.warmHeadroom),
             hotHeadroom: c.value(.hotHeadroom, or: base.hotHeadroom),
-            criticalHeadroom: c.value(.criticalHeadroom, or: base.criticalHeadroom),
             hysteresisHeadroom: c.value(.hysteresisHeadroom, or: base.hysteresisHeadroom)
         )
     }

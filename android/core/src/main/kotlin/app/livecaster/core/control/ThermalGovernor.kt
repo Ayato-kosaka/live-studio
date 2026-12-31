@@ -41,6 +41,8 @@ internal enum class ThermalStep(
  * - 戻してすぐ（[RELAPSE_WINDOW_MS] のうちに）また熱くなったら、次に戻すまでの待ちを倍にする。最大8倍。
  *   戻しては落とすのをくり返すと、解像度が変わるたびに視聴者の画が乱れるため
  * - 値が1つも取れなくなったら、いまの段を保つ。冷えたとは言えないので、戻しも上げもしない
+ * - 端末が冷えているのに熱の予測だけが高ければ、その予測は使い物にならない機種とみなし、配信が終わるまで使わない。
+ *   Android 16 の模擬端末は、電池 25℃・OS の段 NONE のまま高い予測を返しつづけ、始めた直後に顔の補正まで切れた
  */
 internal class ThermalGovernor(private val config: QualityConfig) {
     var step = ThermalStep.NORMAL
@@ -50,6 +52,9 @@ internal class ThermalGovernor(private val config: QualityConfig) {
     private val camera = Reading<ThermalStatus>()
     private val headroom = Reading<Float>()
     private val batteryC = Reading<Float>()
+
+    /** 熱の予測が、この端末では当てにならないと分かった。 */
+    private var headroomDistrusted = false
 
     /** いまの段を下がってよい状態が、いつから続いているか。 */
     private var coolSince: Long? = null
@@ -63,6 +68,7 @@ internal class ThermalGovernor(private val config: QualityConfig) {
         camera.update(input.cameraStatus, input.atMs)
         headroom.update(input.headroom?.takeIf { it.isFinite() && it >= 0f }, input.atMs)
         batteryC.update(input.batteryC?.takeIf { it in PLAUSIBLE_BATTERY_C }, input.atMs)
+        if (isCool() && (headroom.value ?: 0f) >= config.thermal.warmHeadroom) headroomDistrusted = true
         advance(input.atMs)
     }
 
@@ -106,6 +112,12 @@ internal class ThermalGovernor(private val config: QualityConfig) {
         }
     }
 
+    /** 予測のほかの値が、そろって冷えていると言っているか。電池の温度が取れないときは、確かめようがないので false。 */
+    private fun isCool(): Boolean {
+        val battery = batteryC.value ?: return false
+        return battery < COOL_BATTERY_C && listOf(status, camera).all { (it.value ?: ThermalStatus.NONE) == ThermalStatus.NONE }
+    }
+
     /** [sustained] は、この熱さが続いたら同じ段の中でもう一段落とすべきか。 */
     private class Demand(val level: ThermalLevel, val sustained: Boolean)
 
@@ -120,8 +132,8 @@ internal class ThermalGovernor(private val config: QualityConfig) {
             batteryC.value?.let {
                 fromNumber(it, t.warmBatteryC - c, t.hotBatteryC - c, t.criticalBatteryC - c)
             },
-            headroom.value?.let {
-                fromNumber(it, t.warmHeadroom - h, t.hotHeadroom - h, t.criticalHeadroom - h)
+            headroom.value?.takeUnless { headroomDistrusted }?.let {
+                fromNumber(it, t.warmHeadroom - h, t.hotHeadroom - h, critical = Float.POSITIVE_INFINITY)
             },
         )
         val worst = all.maxOfOrNull { it.level } ?: return null
@@ -169,6 +181,9 @@ internal class ThermalGovernor(private val config: QualityConfig) {
 
         /** 測り直しても値が返らないとき、最後の値を信じる長さ。 */
         const val STALE_AFTER_MS = 60_000L
+
+        /** 電池がこれより冷たければ、本体が OS の境目まで熱いことはまず無い。 */
+        const val COOL_BATTERY_C = 35f
 
         /** この外はセンサーの誤りとみなし、値が無いものとして扱う。 */
         val PLAUSIBLE_BATTERY_C = -30f..90f

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.Clock
 import app.livecaster.core.chat.ChatConnection
+import app.livecaster.core.control.BeautyCap
 import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityLimit
 import app.livecaster.core.control.ThermalLevel
@@ -355,8 +356,10 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         }
         val quality = status.quality
         if (quality != null && status.publish is PublishState.Live) {
-            if (QualityLimit.THERMAL in quality.limits) {
-                add { NoticeBar("本体が熱いので、${quality.resolution.shortSide}p・${quality.fps}コマに下げています。", icon = AppIcons.Thermostat) }
+            if (quality.thermalLevel >= ThermalLevel.HOT) {
+                add { NoticeBar("本体が熱いので、${quality.resolution.shortSide}p・${quality.fps}コマに下げ、顔の補正を止めています。", icon = AppIcons.Thermostat) }
+            } else if (quality.beauty < BeautyCap.FULL) {
+                add { NoticeBar("本体が温まってきたので、顔の補正を軽くしています。", icon = AppIcons.Thermostat) }
             } else if (QualityLimit.NETWORK in quality.limits) {
                 add { NoticeBar("回線が細いので、画質を下げています。", icon = AppIcons.SignalCellularAlt) }
             }

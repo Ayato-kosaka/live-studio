@@ -1,9 +1,11 @@
 {
-  "name": "予測が先に悪くなったら、電池がまだ冷たくても落とし始める",
+  "name": "予測が先に悪くなったら、電池がまだ熱くなくても落とし始める。予測だけではCRITICALにしない",
   "steps": [
-    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "headroom": 0.7, "batteryC": 34.0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
-    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "headroom": 0.8, "batteryC": 34.5}, "expect": {"thermalLevel": "WARM"}},
-    {"input": {"type": "thermal", "atMs": 20000, "status": "NONE", "headroom": 0.92, "batteryC": 35.0}, "expect": {"thermalLevel": "HOT"}},
-    {"input": {"type": "thermal", "atMs": 30000, "status": "MODERATE", "headroom": 1.05, "batteryC": 35.5}, "expect": {"thermalLevel": "CRITICAL", "resolution": "P480", "fps": 15}}
+    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "headroom": 0.7, "batteryC": 35.0}, "expect": {"thermalLevel": "NORMAL", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 15, "beauty": "FULL", "preview": "FULL", "limits": []}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "headroom": 0.84, "batteryC": 35.5}, "expect": {"thermalLevel": "NORMAL"}},
+    {"input": {"type": "thermal", "atMs": 20000, "status": "NONE", "headroom": 0.88, "batteryC": 35.5}, "expect": {"thermalLevel": "WARM", "beauty": "FULL"}},
+    {"input": {"type": "thermal", "atMs": 30000, "status": "NONE", "headroom": 0.99, "batteryC": 36.0}, "expect": {"thermalLevel": "WARM"}},
+    {"input": {"type": "thermal", "atMs": 40000, "status": "NONE", "headroom": 1.02, "batteryC": 36.0}, "expect": {"thermalLevel": "HOT", "resolution": "P1080", "fps": 24}},
+    {"input": {"type": "thermal", "atMs": 50000, "status": "MODERATE", "headroom": 1.6, "batteryC": 36.5}, "expect": {"thermalLevel": "HOT"}}
   ]
 }

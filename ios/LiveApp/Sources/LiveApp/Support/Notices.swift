@@ -130,8 +130,10 @@ public func liveNotices(
         ))
     }
     if let quality = status.quality, status.publish.isLive {
-        if quality.limits.contains(.thermal) {
-            notices.append(ScreenNotice(text: "本体が熱いので、\(quality.resolution.shortSide)p・\(quality.fps)コマに下げています。", icon: "thermometer.high"))
+        if quality.thermalLevel >= .hot {
+            notices.append(ScreenNotice(text: "本体が熱いので、\(quality.resolution.shortSide)p・\(quality.fps)コマに下げ、顔の補正を止めています。", icon: "thermometer.high"))
+        } else if quality.beauty < .full {
+            notices.append(ScreenNotice(text: "本体が温まってきたので、顔の補正を軽くしています。", icon: "thermometer.medium"))
         } else if quality.limits.contains(.network) {
             notices.append(ScreenNotice(text: "回線が細いので、画質を下げています。", icon: "cellularbars"))
         }

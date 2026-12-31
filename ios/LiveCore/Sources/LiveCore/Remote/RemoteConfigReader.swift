@@ -102,7 +102,7 @@ public enum RemoteConfigReader {
             return Float(number)
         }
 
-        // 3つの境目は組で意味を持つので、並びが崩れたら組ごと捨てる。
+        // 境目は組で意味を持つので、並びが崩れたら組ごと捨てる。
         let warmC = number("warmBatteryC", batteryC, base.warmBatteryC)
         let hotC = number("hotBatteryC", batteryC, base.hotBatteryC)
         let criticalC = number("criticalBatteryC", batteryC, base.criticalBatteryC)
@@ -110,8 +110,7 @@ public enum RemoteConfigReader {
         if !batteryOk { ignored.append("thermal.batteryC") }
         let warmH = number("warmHeadroom", headroom, base.warmHeadroom)
         let hotH = number("hotHeadroom", headroom, base.hotHeadroom)
-        let criticalH = number("criticalHeadroom", headroom, base.criticalHeadroom)
-        let headroomOk = warmH < hotH && hotH < criticalH
+        let headroomOk = warmH < hotH
         if !headroomOk { ignored.append("thermal.headroom") }
         return (try? ThermalThresholds(
             warmBatteryC: batteryOk ? warmC : base.warmBatteryC,
@@ -120,7 +119,6 @@ public enum RemoteConfigReader {
             hysteresisC: number("hysteresisC", hysteresisC, base.hysteresisC),
             warmHeadroom: headroomOk ? warmH : base.warmHeadroom,
             hotHeadroom: headroomOk ? hotH : base.hotHeadroom,
-            criticalHeadroom: headroomOk ? criticalH : base.criticalHeadroom,
             hysteresisHeadroom: number("hysteresisHeadroom", hysteresisHeadroom, base.hysteresisHeadroom)
         )) ?? base
     }
