@@ -20,10 +20,14 @@ final class LiveFlowTests: LiveCase {
         XCTAssertTrue(name.waitForExistence(timeout: patience))
         name.tap()
         name.typeText(title + "\n")
-        press(app.buttons["子ども向けではない"])
+        pressRow(app, "子ども向けではない")
         shoot("流れ-配信先")
-        press(app.buttons["決める"])
+        pressRow(app, "決める")
+        // 触れただけでは始まらない。
         press(app.buttons["配信を始める"])
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(app.buttons["終了"].exists)
+        pullToStart(app)
         see(app.buttons["終了"])
         try until("映像が届いて、配信枠が始まる") { try stand.state().receiving && stand.state().statuses == ["live"] }
 

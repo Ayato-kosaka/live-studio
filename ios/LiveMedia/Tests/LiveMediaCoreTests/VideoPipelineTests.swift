@@ -454,6 +454,27 @@ struct VideoPipelineTests {
         rig.world.advance()
     }
 
+    /// 見比べているあいだも、視聴者には直した絵だけが届く。
+    @Test func 直す前の絵は手元だけに出す() async throws {
+        let rig = Rig(Scene(id: "s", name: "s", layers: [camera]), settings: { $0.effects = EffectSettings { $0.brightness = 0.5 } })
+        let screen = FakePreview()
+        rig.pipeline.attach(screen)
+        try await rig.start()
+        rig.set { $0.original = 0.25 }
+        rig.run(500)
+        let half = try #require(screen.last.withLock { $0 })
+        #expect(half.isComparison && half.color == nil && half.items.count == 2)
+        let rest = try #require(half.items.last)
+        #expect(rest.image.width == half.width && rest.position.map(0, 0) == (-0.5, 1) && rest.uv.map(0, 0) == (0.25, 0) && rest.uv.map(1, 1) == (1, 1))
+        #expect(rig.sink.frames.count > 10 && rig.sink.frames.allSatisfy { !label($0).contains("canvas") }, "見比べる絵が配信に出た")
+        rig.set { $0.original = 1 }
+        rig.run(500)
+        #expect(screen.last.withLock { $0?.items.count } == 1)
+        rig.set { $0.original = 0 }
+        rig.run(200)
+        #expect(screen.last.withLock { $0?.isComparison } == false)
+    }
+
     @Test func 外の映像は場面に出ているあいだだけ開き_切れたら消す() async throws {
         let feed = FakeFeed()
         let layer = Layer.feed(.init(id: "f", frame: Frame(x: 0, y: 0, width: 1, height: 0.5), source: .externalCamera))

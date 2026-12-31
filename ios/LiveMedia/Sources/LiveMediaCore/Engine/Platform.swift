@@ -88,6 +88,32 @@ public struct RenderJob: Sendable {
     public var usesFaces: Bool
     public var width: Int
     public var height: Int
+    /// 手元で見比べるためだけの1枚か。配信に使っている色の表を、このために捨てない。
+    public var isComparison = false
+
+    public init(items: [DrawItem], color: ColorStage?, usesFaces: Bool, width: Int, height: Int) {
+        self.items = items
+        self.color = color
+        self.usesFaces = usesFaces
+        self.width = width
+        self.height = height
+    }
+
+    /// 左から `share` の幅だけ、顔と色を直す前にしたもの。残りには、描き終えた `corrected` をそのまま貼る。
+    func original(_ share: Float, besides corrected: any MediaImage) -> RenderJob {
+        var job = self
+        job.isComparison = true
+        job.color = nil
+        for i in job.items.indices { job.items[i].face = nil }
+        guard share < 1 else { return job }
+        let rest = 1 - share
+        job.items.append(DrawItem(
+            image: corrected, position: Affine(ax: 2 * rest, bx: 0, cx: 2 * share - 1, ay: 0, by: -2, cy: 1),
+            uv: Affine(ax: rest, bx: 0, cx: share, ay: 0, by: 1, cy: 0), opacity: 1, isVideo: true,
+            width: Float(width) * rest, height: Float(height), cornerRadius: 0
+        ))
+        return job
+    }
 }
 
 public enum RenderResult: Sendable {

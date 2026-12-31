@@ -20,10 +20,12 @@ struct YouTubeLogo: View {
 /// YouTube へ送るボタンのそばに必ず出す注意（YouTube API の利用規約 9.1。文は変えられない）。押すと、その規約を開く。
 struct UploadNotice: View {
     let button: String
+    /// そのボタンを、どう使うか。
+    var act = "を押すと"
 
     var body: some View {
         Link(destination: OfficialPages.youtubeMobileTerms) {
-            Text("「\(button)」を押すと、配信する内容が YouTube の利用規約（コミュニティ ガイドラインを含む。m.youtube.com/terms）に従っていると確約したことになります。ほかの人の著作権やプライバシーを侵害しないでください。")
+            Text("「\(button)」\(act)、配信する内容が YouTube の利用規約（コミュニティ ガイドラインを含む。m.youtube.com/terms）に従っていると確約したことになります。ほかの人の著作権やプライバシーを侵害しないでください。")
                 .textStyle(.small)
                 .foregroundStyle(Paint.text2)
                 .multilineTextAlignment(.leading)
@@ -44,9 +46,9 @@ struct GoogleSignInButton: View {
                 Image("GoogleG").resizable().frame(width: 20, height: 20).accessibilityHidden(true)
                 Text("Google でログイン").textStyle(.row).foregroundStyle(Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255))
             }
-            .frame(maxWidth: .infinity, minHeight: 54)
-            .background(.white, in: .button)
-            .overlay { RoundedRectangle.button.strokeBorder(Color(red: 116 / 255, green: 119 / 255, blue: 117 / 255)) }
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(.white, in: .rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color(red: 116 / 255, green: 119 / 255, blue: 117 / 255)) }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

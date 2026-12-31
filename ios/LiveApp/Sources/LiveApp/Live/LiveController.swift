@@ -793,6 +793,9 @@ public actor LiveController {
         parts.engine.setEffects(effects)
     }
 
+    /// 手元の映りだけ、左から `share` の幅を、直す前の絵にする。視聴者に届く絵は変わらない。
+    public func showOriginal(_ share: Float) { parts.engine.showOriginal(share) }
+
     /// 小窓を指で動かしている途中。保存しない。nil なら、場面のとおりに戻す。
     public func showPip(_ frame: Frame?) {
         trialPip = frame

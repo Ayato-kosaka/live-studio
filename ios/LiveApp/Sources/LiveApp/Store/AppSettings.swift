@@ -85,6 +85,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var fillPreview = false
     /// 左手で持つ。下のボタンと、盤面を閉じる札を左へ寄せる。
     public var leftHanded = false
+    /// 映像を2回触って、カメラの前後を切り替える。片手では、左上のボタンに届きにくいため。
+    public var doubleTapFlips = false
     public var panelLight = PanelLight.auto
     public var autoRecord = false
     public var recordSplitMinutes = 15
@@ -126,6 +128,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         standbyImageId = try c.decodeIfPresent(String.self, forKey: .standbyImageId)
         fillPreview = try c.value(.fillPreview, or: false)
         leftHanded = try c.value(.leftHanded, or: false)
+        doubleTapFlips = try c.value(.doubleTapFlips, or: false)
         panelLight = try c.value(.panelLight, or: .auto)
         autoRecord = try c.value(.autoRecord, or: false)
         recordSplitMinutes = max(try c.value(.recordSplitMinutes, or: 15), 1)

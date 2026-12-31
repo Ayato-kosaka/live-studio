@@ -89,6 +89,7 @@ public final class DefaultLiveEngine: LiveEngine {
         var scene = Scene(id: "", name: "")
         var overlay = OverlayContent()
         var effects = EffectSettings()
+        var original: Float = 0
         var camera = CameraControls()
         var audio = AudioControls()
         var standby = StandbyPicture.standard
@@ -181,8 +182,8 @@ public final class DefaultLiveEngine: LiveEngine {
                 state.quality = config.quality
                 state.board.clear()
                 let settings = VideoSettings(
-                    scene: state.scene, overlay: Self.overlay(state), effects: state.effects, controls: state.camera, quality: config.quality,
-                    standby: state.standby, pictures: state.pictures, feeds: feeds
+                    scene: state.scene, overlay: Self.overlay(state), effects: state.effects, original: state.original, controls: state.camera,
+                    quality: config.quality, standby: state.standby, pictures: state.pictures, feeds: feeds
                 )
                 let pipeline = VideoPipeline(
                     parts: VideoParts(
@@ -224,6 +225,8 @@ public final class DefaultLiveEngine: LiveEngine {
     public func release() async {
         await turn.run { [self] in
             await tearDown()
+            // 見比べている途中で閉じても、次に開いたときに直す前の顔を出さない。
+            store.withLock { $0.original = 0 }
             stateSource.send(.idle)
         }
     }
@@ -393,6 +396,11 @@ public final class DefaultLiveEngine: LiveEngine {
     public func setStandby(_ picture: StandbyPicture) { change({ $0.standby = picture }, { $0.standby = picture }) }
 
     public func setEffects(_ effects: EffectSettings) { change({ $0.effects = effects }, { $0.effects = effects }) }
+
+    public func showOriginal(_ share: Float) {
+        let share = min(max(share, 0), 1)
+        change({ $0.original = share }, { $0.original = share })
+    }
 
     public func setCameraControls(_ controls: CameraControls) { change({ $0.camera = controls }, { $0.controls = controls }) }
 

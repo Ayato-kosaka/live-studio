@@ -106,7 +106,7 @@ struct SwitchRow: View {
 }
 
 /// 端末の形の溝を、四角が上下に動く。色だけでなく、四角の位置でも分かるようにする。
-private struct SwitchMark: View {
+struct SwitchMark: View {
     let on: Bool
 
     @Environment(\.isEnabled) private var isEnabled

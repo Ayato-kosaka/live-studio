@@ -20,6 +20,7 @@ struct PanelContent: View {
         case .effects: EffectsPanel(onClose: close)
         case .more: MorePanel(panel: $panel, startDrawing: startDrawing)
         case .camera: CameraPanel(onClose: close)
+        case .zoom: ZoomPanel(onClose: close)
         case .sound: SoundPanel(onClose: close)
         case .reactions: ReactionPanel(onClose: close)
         case .ads: AdsPanel(onClose: close)
@@ -37,6 +38,7 @@ enum PanelKind: String, Identifiable {
     case effects
     case more
     case camera
+    case zoom
     case sound
     case reactions
     case ads

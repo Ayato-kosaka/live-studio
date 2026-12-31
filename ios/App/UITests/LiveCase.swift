@@ -14,13 +14,14 @@ class LiveCase: XCTestCase {
     }
 
     /// 擬似 YouTube にログインした状態で起こす。
-    func launch(signedInTo stand: StandClient) throws -> XCUIApplication {
-        try launch(["LC_STAND_YOUTUBE": stand.state().youtube, "LC_STAND_TOKEN": stand.state().accessToken])
+    func launch(signedInTo stand: StandClient, arguments: [String] = []) throws -> XCUIApplication {
+        try launch(["LC_STAND_YOUTUBE": stand.state().youtube, "LC_STAND_TOKEN": stand.state().accessToken], arguments: arguments)
     }
 
-    func launch(_ environment: [String: String]) throws -> XCUIApplication {
+    func launch(_ environment: [String: String], arguments: [String] = []) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment = environment
+        app.launchArguments = arguments
         app.launch()
         // 規約への同意。置き場を引き継いだときは出ない。
         let agree = app.buttons["同意して始める"]
@@ -83,6 +84,22 @@ class LiveCase: XCTestCase {
     func drag(_ element: XCUIElement, by travel: CGVector, hold: TimeInterval) {
         let from = element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         from.press(forDuration: hold, thenDragTo: from.withOffset(travel), withVelocity: .slow, thenHoldForDuration: 0.1)
+    }
+
+    /// 引いて始める。押しただけでは始まらない。
+    func pullToStart(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let lever = app.buttons["配信を始める"].firstMatch
+        see(lever, file: file, line: line)
+        lever.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: lever.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)), withVelocity: .default, thenHoldForDuration: 0.1)
+    }
+
+    /// `name` で始まる行を、見えるところまで送って押す。行は、右の値も一緒に読み上げる。
+    func pressRow(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        see(row, file: file, line: line)
+        for _ in 0..<6 where !row.isHittable { app.swipeUp(velocity: .slow) }
+        press(row, file: file, line: line)
     }
 
     /// 前の画面に戻る。

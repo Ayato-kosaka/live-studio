@@ -12,6 +12,7 @@ final class FakeEngine: LiveEngine {
         var scene: Scene?
         var overlay = OverlayContent()
         var effects = EffectSettings()
+        var original: Float = 0
         var camera = CameraControls()
         var audio = AudioControls()
         var quality: QualityState?
@@ -106,6 +107,7 @@ final class FakeEngine: LiveEngine {
     func setPicture(_ picture: LayerPicture?, forLayer id: String) { told.withLock { $0.pictures[id] = picture } }
     func setStandby(_ picture: StandbyPicture) { told.withLock { $0.standby = picture } }
     func setEffects(_ effects: EffectSettings) { told.withLock { $0.effects = effects } }
+    func showOriginal(_ share: Float) { told.withLock { $0.original = share } }
     func setCameraControls(_ controls: CameraControls) { told.withLock { $0.camera = controls } }
     func setAudioControls(_ controls: AudioControls) { told.withLock { $0.audio = controls } }
     func setCaptions(_ on: Bool) { told.withLock { $0.captions = on } }

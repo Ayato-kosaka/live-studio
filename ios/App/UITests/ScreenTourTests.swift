@@ -13,12 +13,13 @@ final class ScreenTourTests: LiveCase {
         press(app.buttons["start"])
         see(app.textFields["title"])
         shoot("準備-配信先")
-        press(app.buttons["くわしい設定"])
+        shoot("準備-配信先の下")
+        pressRow(app, "説明・カテゴリ・遅れ")
         see(app.navigationBars["配信の設定"])
         shoot("画面-配信の設定")
         back(app)
         press(app.buttons["start"])
-        press(app.buttons["予約"])
+        pressRow(app, "日時を決めて予約する")
         see(app.navigationBars["予約した配信"])
         shoot("画面-予約した配信")
         press(app.buttons["予約を作る"])
@@ -27,21 +28,19 @@ final class ScreenTourTests: LiveCase {
         press(app.buttons["閉じる"])
         back(app)
 
-        press(app.buttons["補正"])
-        see(app.buttons["ナチュラル"])
-        shoot("準備-補正")
-        for (tab, item) in [("顔の形", "小顔"), ("肌", "なめらかさ"), ("メイク", "桜かさね"), ("フィルター", "夕ばえ"), ("飾り", "丸めがね"), ("色あい", "明るさ")] {
-            press(app.buttons[tab])
-            see(app.buttons[item])
-            shoot("準備-補正-\(tab)")
-        }
+        lookAtTheFace(app)
+        press(app.buttons["2倍にする"])
+        try until("倍率が替わる") { app.buttons["倍率"].value as? String == "2倍" }
+        press(app.buttons["倍率"])
+        see(app.buttons["前のカメラを初めの値に戻す"].exists ? app.buttons["前のカメラを初めの値に戻す"] : app.buttons["後ろのカメラを初めの値に戻す"])
+        shoot("準備-倍率")
         press(app.buttons["閉じる"])
+        adjustTheCamera(app)
         press(app.buttons["ほか"])
         see(app.buttons["カメラ"])
         shoot("準備-ほか")
         press(app.buttons["カメラ"])
         see(text(app, "手ぶれ補正"))
-        shoot("準備-カメラ")
         press(app.buttons["閉じる"])
         press(app.buttons["ほか"])
         press(app.buttons["音"])
@@ -55,7 +54,7 @@ final class ScreenTourTests: LiveCase {
             back(app)
         }
 
-        press(app.buttons["設定"])
+        press(app.buttons["アプリの設定"])
         see(app.navigationBars["設定"])
         shoot("画面-設定")
         for (row, title) in [
@@ -73,6 +72,76 @@ final class ScreenTourTests: LiveCase {
             see(app.navigationBars["設定"])
         }
         shoot("画面-設定の下")
+    }
+
+    /// 顔と色。列・目盛り・組・見比べ。
+    private func lookAtTheFace(_ app: XCUIApplication) {
+        press(app.buttons["顔と色"])
+        press(app.buttons["ナチュラル"])
+        shoot("準備-顔と色")
+        for (group, item) in [
+            ("顔全体", "小顔"), ("輪郭", "えら"), ("目", "目の大きさ"), ("鼻", "小鼻"), ("口", "口角"), ("肌", "なめらか"),
+            ("メイク", "桜かさね"), ("飾り", "丸めがね"), ("色", "夕ばえ"),
+        ] {
+            press(app.buttons[group])
+            see(app.buttons[item])
+            shoot("準備-顔と色-\(group)")
+        }
+        press(app.buttons["メイク"])
+        press(app.buttons["桜かさね"])
+        // 目盛りを引くと、値が変わり、初めの値へ戻すボタンが出る。
+        let dial = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value == %@", "桜かさね", "60")).firstMatch
+        see(dial)
+        drag(dial, by: CGVector(dx: -90, dy: 0), hold: 0.05)
+        see(app.buttons["桜かさねを60に戻す"])
+        shoot("準備-顔と色-目盛り")
+        press(app.buttons["桜かさねを60に戻す"])
+        XCTAssertTrue(app.buttons["桜かさねを60に戻す"].waitForNonExistence(timeout: patience))
+        press(app.buttons["メイクを使わない"])
+
+        // 半分ずつの境は、映像の上で引ける。
+        flip(app.switches["元の顔と半分ずつ"])
+        let edge = app.descendants(matching: .any)["元の顔と直した顔の境"].firstMatch
+        see(edge)
+        XCTAssertEqual(edge.value as? String, "左から50%が元の顔")
+        shoot("準備-顔と色-半分ずつ")
+        let grip = edge.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        grip.press(forDuration: 0.05, thenDragTo: grip.withOffset(CGVector(dx: -100, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertNotEqual(edge.value as? String, "左から50%が元の顔")
+        flip(app.switches["元の顔と半分ずつ"])
+        XCTAssertTrue(edge.waitForNonExistence(timeout: patience))
+        press(app.buttons["閉じる"])
+    }
+
+    /// カメラの設定の板と、その中の頁。
+    private func adjustTheCamera(_ app: XCUIApplication) {
+        press(app.buttons["カメラの設定"])
+        see(text(app, "手ぶれ補正"))
+        shoot("準備-カメラ")
+        // 入切は、板から出ずに替わる。
+        for name in ["マイク", "カメラ", "フラッシュ"] {
+            let button = app.switches[name]
+            let before = button.value as? String
+            flip(button)
+            XCTAssertTrue(waitFor { button.value as? String != before }, name)
+            flip(button)
+            XCTAssertTrue(waitFor { button.value as? String == before }, name)
+        }
+        for (row, seen) in [("ISO とシャッター", "両方とも自動に戻す"), ("ピントと色味", "ここに固定"), ("もう1つのカメラの小窓", "もう1つのカメラを小窓で映す"), ("反転・切り替え", "画面いっぱい")] {
+            pressRow(app, row)
+            see(text(app, seen))
+            shoot("準備-カメラ-\(row)")
+            press(app.buttons["閉じる"])
+        }
+        press(app.buttons["閉じる"])
+    }
+
+    private func waitFor(_ condition: () -> Bool) -> Bool {
+        for _ in 0..<40 {
+            if condition() { return true }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
     }
 
     /// 場面を編集し、貼り付けを足す。向きを横にする。
@@ -98,10 +167,13 @@ final class ScreenTourTests: LiveCase {
         shoot("編集-QRコード")
         press(app.buttons["決める"])
         see(app.buttons["手前へ"])
+        // 準備の画面では、映像の下のほうに盤面が重なる。読めるところまで上げる。
+        let canvas = text(app, "場面の見取り図")
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.61))
+            .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.36)))
         deselect(app)
         press(app.buttons["お絵描き"])
         see(app.buttons["描き終える"])
-        let canvas = text(app, "場面の見取り図")
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.7))
             .press(forDuration: 0.05, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.8)))
         shoot("編集-お絵描き")
@@ -120,6 +192,12 @@ final class ScreenTourTests: LiveCase {
         shoot("準備-横")
         press(app.buttons["場面"])
         shoot("準備-横の場面")
+        press(app.buttons["閉じる"])
+        press(app.buttons["カメラの設定"])
+        shoot("準備-横のカメラ")
+        press(app.buttons["閉じる"])
+        press(app.buttons["顔と色"])
+        shoot("準備-横の顔と色")
         press(app.buttons["閉じる"])
         press(app.buttons["横"])
         see(app.buttons["縦"])
@@ -160,6 +238,62 @@ final class ScreenTourTests: LiveCase {
         XCTAssertEqual(inset.frame.midX, kept.midX, accuracy: 2)
         XCTAssertEqual(inset.frame.width, kept.width, accuracy: 2)
         XCTAssertEqual(inset.label, "後ろのカメラの小窓")
+
+        // 片手で届くように、映像を2回触っても前後を替えられる。
+        press(app.buttons["カメラの設定"])
+        pressRow(app, "反転・切り替え")
+        flip(app.switches["映像を2回触って、前後を切り替える"])
+        press(app.buttons["閉じる"])
+        press(app.buttons["閉じる"])
+        text(app, "配信に映っている絵").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).doubleTap()
+        try until("前後が入れ替わる") { inset.label == "前のカメラの小窓" }
+        // 小窓は、カメラの設定からも直せる。
+        press(app.buttons["カメラの設定"])
+        pressRow(app, "もう1つのカメラの小窓")
+        press(app.buttons["縦長"])
+        shoot("小窓-カメラの設定から")
+        press(app.buttons["閉じる"])
+        press(app.buttons["閉じる"])
+    }
+
+    /// 字を大きくしていても、始めるレバーと左上の操作は隠れず、中身は送って読める。昼と夜の両方で見る。
+    func testPreparingWithLargerText() throws {
+        let stand = try connectToStand()
+        defer { XCUIDevice.shared.appearance = .light }
+        for (name, size, look) in [
+            ("標準の夜", "L", XCUIDevice.Appearance.dark), ("130", "XXXL", .light), ("200", "AccessibilityL", .light), ("200の夜", "AccessibilityL", .dark),
+        ] {
+            XCUIDevice.shared.appearance = look
+            let app = try launch(signedInTo: stand, arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"])
+            press(app.buttons["start"])
+            let title = app.textFields["title"]
+            see(title)
+            title.tap()
+            title.typeText("坂道から、夕日の川まで歩く\n")
+            shoot("字の大きさ-\(name)-配信先")
+            pressRow(app, "子ども向けではない")
+            pressRow(app, "決める")
+            see(app.buttons["配信を始める"])
+            for shown in ["配信を始める", "カメラの設定", "カメラの前後を切り替える", "ほか", "アプリの設定"] { XCTAssertTrue(app.buttons[shown].isHittable, "\(name) \(shown)") }
+            shoot("字の大きさ-\(name)-準備")
+            press(app.buttons["カメラの設定"])
+            for shown in ["マイク", "カメラ", "フラッシュ"] { XCTAssertTrue(app.switches[shown].isHittable, "\(name) \(shown)") }
+            shoot("字の大きさ-\(name)-カメラ")
+            pressRow(app, "もう1つのカメラの小窓")
+            flip(app.switches["もう1つのカメラを小窓で映す"])
+            see(app.buttons["縦長"])
+            shoot("字の大きさ-\(name)-小窓")
+            press(app.buttons["閉じる"])
+            pressRow(app, "ISO とシャッター")
+            shoot("字の大きさ-\(name)-手動")
+            press(app.buttons["閉じる"])
+            press(app.buttons["閉じる"])
+            pressRow(app, "顔と色")
+            press(app.buttons["ナチュラル"])
+            shoot("字の大きさ-\(name)-顔と色")
+            press(app.buttons["閉じる"])
+            app.terminate()
+        }
     }
 
     private func codesOnScreen() -> [String] {
@@ -186,12 +320,12 @@ final class WhileLiveTests: LiveCase {
         see(name)
         name.tap()
         name.typeText("板の確認\n")
-        press(app.buttons["子ども向けではない"])
-        press(app.buttons["決める"])
+        pressRow(app, "子ども向けではない")
+        pressRow(app, "決める")
         press(app.buttons["場面"])
         flip(app.switches["もう1つのカメラを小窓で映す"])
         press(app.buttons["閉じる"])
-        press(app.buttons["start"])
+        pullToStart(app)
         see(app.buttons["終了"])
         try until("配信枠が始まる") { try stand.state().receiving && stand.state().statuses.last == "live" }
         shoot("配信中-小窓")

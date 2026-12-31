@@ -8,6 +8,7 @@ struct InsetOver: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        Color.clear.allowsHitTesting(false).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { VideoPlace.shared.frame = $0 }
         if model.isOn(.dualCamera), model.capabilities.frontAndBackTogether, !model.status.camera.off, !model.status.opening,
            let scene = model.scenes.active, let pip = scene.pip, pip.visible, !pip.locked {
             InsetHandle(pip: pip, scene: scene, live: model.status.isOnAir)
@@ -42,6 +43,14 @@ private struct InsetHandle: View {
                 .accessibilityHint("大きい映像と入れ替える")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { model.flipCamera() }
+                .accessibilityActions {
+                    Button("左上へ") { place { $0.pipCornered(left: true, top: true, $1) } }
+                    Button("右上へ") { place { $0.pipCornered(left: false, top: true, $1) } }
+                    Button("左下へ") { place { $0.pipCornered(left: true, top: false, $1) } }
+                    Button("右下へ") { place { $0.pipCornered(left: false, top: false, $1) } }
+                    Button("大きく") { place { $0.pipSized($0.width + 0.1, $1) } }
+                    Button("小さく") { place { $0.pipSized($0.width - 0.1, $1) } }
+                }
                 .accessibilityIdentifier("inset")
                 .position(x: CGFloat(frame.x + frame.width / 2) * size.width, y: CGFloat(frame.y + frame.height / 2) * size.height)
         }
@@ -87,12 +96,32 @@ private struct InsetHandle: View {
     private func finish() {
         guard let held else { return }
         self.held = nil
-        let frame = held.now.pipSnapped(scene.orientation)
+        place { _, orientation in held.now.pipSnapped(orientation) }
+    }
+
+    private func place(_ change: @escaping @Sendable (Frame, LiveCore.Orientation) -> Frame) {
+        let orientation = scene.orientation
         model.changePip {
             var pip = $0
-            pip.frame = frame
+            pip.frame = change(pip.frame, orientation)
             return pip
         }
+    }
+}
+
+/// 小窓の入切と、形・大きさ。
+struct InsetSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let together = model.capabilities.frontAndBackTogether
+        let scene = model.scenes.active
+        SwitchRow(
+            title: "もう1つのカメラを小窓で映す", note: together ? nil : "この端末では使えません。左上の「前後」で入れ替えられます",
+            isOn: together && scene?.pip?.visible == true
+        ) { on in model.changeScenes { try $0.changingActive { try $0.withPip(on) } } }
+            .disabled(!together)
+        if together, let scene, let pip = scene.pip, pip.visible { InsetSettings(pip: pip, orientation: scene.orientation) }
     }
 }
 
@@ -105,27 +134,95 @@ struct InsetSettings: View {
     @State private var width: Float?
 
     var body: some View {
+        let first = (firstPipWidth(orientation) * 100).rounded(), now = (width ?? pip.frame.width) * 100
         Group {
-            Choice(options: PipShape.allCases, selected: pip.shape(orientation), label: \.label) { shape in
-                let orientation = orientation
-                model.changePip { $0.shaped(shape, orientation) }
+            HStack(spacing: 0) {
+                ForEach(PipShape.allCases, id: \.self) { shape in
+                    ShapeTile(shape: shape, selected: shape == pip.shape(orientation)) {
+                        let orientation = orientation
+                        model.changePip { $0.shaped(shape, orientation) }
+                    }
+                }
             }
-            LabeledSlider(label: "小窓の大きさ", value: width ?? pip.frame.width, range: pipWidth) { next in
-                width = next
-                model.showPip(pip.frame.pipSized(next, orientation))
+            .fixedSize(horizontal: false, vertical: true)
+            ValueDial(
+                label: "小窓の大きさ", value: now, scale: DialScale(range: pipWidth.lowerBound * 100...pipWidth.upperBound * 100, step: 1, major: 5),
+                text: { "\(Int($0.rounded()))%" }, tickText: { "\(Int($0.rounded()))" }, resetText: "\(Int(first))に戻す",
+                onReset: now.rounded() == first ? nil : { resize(first / 100) }
+            ) { next in
+                width = next / 100
+                model.showPip(pip.frame.pipSized(next / 100, orientation))
             } onEnd: {
-                guard let width else { return }
-                let orientation = orientation
+                if let width { resize(width) }
+            }
+            SwitchRow(title: "小窓の左右を返す", isOn: pip.mirrored) { on in
                 model.changePip {
                     var pip = $0
-                    pip.frame = pip.frame.pipSized(width, orientation)
+                    pip.mirrored = on
                     return pip
                 }
-                self.width = nil
             }
             if let notice = insetNotice(model.status) { Note(text: notice.text) }
             Note(text: "映像の小窓を引くと動き、押すと大きい映像と入れ替わります。配信中は、長く押してから引きます。")
         }
         .disabled(pip.locked)
+    }
+
+    private func resize(_ to: Float) {
+        let orientation = orientation
+        model.changePip {
+            var pip = $0
+            pip.frame = pip.frame.pipSized(to, orientation)
+            return pip
+        }
+        width = nil
+    }
+}
+
+private struct ShapeTile: View {
+    let shape: PipShape
+    let selected: Bool
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let ink = selected ? Paint.buttonText : isEnabled ? .text : .text2
+        let ratio = CGFloat(shape.ratio)
+        Tile(label: shape.label, selected: selected, action: action) {
+            Group { if shape == .round { Ellipse().strokeBorder(ink, lineWidth: 2) } else { Rectangle().strokeBorder(ink, lineWidth: 2) } }
+                .frame(width: min(26, 26 * ratio), height: min(26, 26 / ratio))
+                .frame(width: 26, height: 26)
+        }
+    }
+}
+
+/// 見本の付いた選択肢の1つ。すき間なく並べる。
+struct Tile<Sample: View>: View {
+    let label: String
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let sample: Sample
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                sample
+                Text(label).textStyle(.label).lineLimit(1).minimumScaleFactor(0.7).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            .foregroundStyle(selected ? Paint.buttonText : isEnabled ? .text : .text2)
+            .padding(.horizontal, 2)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 68, maxHeight: .infinity)
+            .background(selected ? Paint.button : .sunk)
+            .overlay(alignment: .top) { if selected { SelectedMark() } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }

@@ -327,8 +327,12 @@ final class FakeFeed: VideoFeed {
 
 final class FakePreview: PreviewOutput {
     let state = Mutex((shown: 0, cleared: 0))
+    let last = Mutex<RenderJob?>(nil)
 
-    func show(_ image: any MediaImage) { state.withLock { $0.shown += 1 } }
+    func show(_ image: any MediaImage) {
+        state.withLock { $0.shown += 1 }
+        last.withLock { $0 = (image as? FakeImage)?.job }
+    }
     func clear() { state.withLock { $0.cleared += 1 } }
 }
 

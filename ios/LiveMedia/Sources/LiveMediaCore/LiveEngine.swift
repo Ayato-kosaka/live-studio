@@ -458,6 +458,10 @@ public protocol LiveEngine: AnyObject, Sendable {
 
     func setEffects(_ effects: EffectSettings)
 
+    /// 手元の映りだけ、左から `share`（0〜1）の幅を、顔と色を直す前の絵にする。0 でやめる。
+    /// 配信と録画には、いつも直した絵が出る。画面を閉じても残るので、見比べ終えたら 0 に戻す。
+    func showOriginal(_ share: Float)
+
     func setCameraControls(_ controls: CameraControls)
 
     func setAudioControls(_ controls: AudioControls)

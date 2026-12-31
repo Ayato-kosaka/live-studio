@@ -122,6 +122,8 @@ private struct StageTouch: View {
             }
             .gesture(pen == nil ? nil : draw(size))
             .simultaneousGesture(pen == nil ? magnify : nil)
+            // 2回触る操作を使わない人のピントを、2回目を待って遅らせない。
+            .gesture(pen == nil && model.settings.doubleTapFlips ? TapGesture(count: 2).onEnded { model.flipCamera() } : nil)
             .onTapGesture { at in
                 guard pen == nil, model.activeCamera?.hasFocusPoint == true, size.width > 0, size.height > 0 else { return }
                 let point = FocusPoint(x: Float(at.x / size.width), y: Float(at.y / size.height))

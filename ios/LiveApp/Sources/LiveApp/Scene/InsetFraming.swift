@@ -10,7 +10,7 @@ public enum PipShape: CaseIterable, Sendable {
     case round
 
     /// 画面の上で見たときの幅 ÷ 高さ。
-    var ratio: Float {
+    public var ratio: Float {
         switch self {
         case .tall: 3 / 4
         case .square, .round: 1
@@ -32,6 +32,9 @@ public enum PipShape: CaseIterable, Sendable {
 
 /// 小窓の幅。画面の幅に対する割合。
 public let pipWidth: ClosedRange<Float> = 0.15...0.6
+/// 小窓を出したときの、はじめの幅。
+public func firstPipWidth(_ orientation: Orientation) -> Float { NewLayers.pipFrame(orientation).width }
+
 /// 端から空ける幅。画面の短辺に対する割合。
 let pipMargin: Float = 0.053
 /// 横長の画面では、幅だけで決めると縦にはみ出す。
@@ -98,6 +101,14 @@ extension Frame {
         next.x = Self.snap(x, width, portrait ? pipMargin : long)
         next.y = Self.snap(y, height, portrait ? long : pipMargin)
         return next
+    }
+
+    /// 角へ寄せる。
+    public func pipCornered(left: Bool, top: Bool, _ orientation: Orientation) -> Frame {
+        var next = self
+        next.x = left ? 0 : 1 - width
+        next.y = top ? 0 : 1 - height
+        return next.pipSnapped(orientation)
     }
 
     private static func snap(_ at: Float, _ size: Float, _ margin: Float) -> Float {

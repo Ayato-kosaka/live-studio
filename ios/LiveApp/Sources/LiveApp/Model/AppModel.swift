@@ -370,6 +370,9 @@ public final class AppModel {
     /// 保存せずに見せるだけ。つまみを動かしている途中に使う。
     public func showEffects(_ effects: EffectSettings) { order { await $0.showEffects(effects) } }
 
+    /// 手元の映りだけ、左から `share`（0〜1）の幅を、直す前の絵にする。
+    public func showOriginal(_ share: Float) { order { await $0.showOriginal(share) } }
+
     /// 前と同じものを選び直したときは、保存しても何も流れない。「補正前」を見せたままにしないよう、必ず映像へ渡す。
     public func setEffects(_ effects: EffectSettings) {
         showEffects(effects)

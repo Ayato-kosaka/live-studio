@@ -32,6 +32,23 @@ enum Art: String, CaseIterable, Sendable {
     case skyNoon = "sky_noon"
     case skyEvening = "sky_evening"
     case skyNight = "sky_night"
+    // 顔と色の見本。列には、`FaceItem.picture` の名前で引いて出す
+    case faceNone = "face_none"
+    case facePClear = "face_p_clear", facePCool = "face_p_cool", facePCrisp = "face_p_crisp", facePGala = "face_p_gala", facePMono = "face_p_mono",
+        facePNatural = "face_p_natural", facePNight = "face_p_night", facePSharp = "face_p_sharp", facePSweet = "face_p_sweet",
+        facePTidy = "face_p_tidy", facePWarm = "face_p_warm"
+    case faceIBridge = "face_i_bridge", faceIBright = "face_i_bright", faceICheek = "face_i_cheek", faceIChin = "face_i_chin",
+        faceIContour = "face_i_contour", faceICorner = "face_i_corner", faceIDark = "face_i_dark", faceIEyedist = "face_i_eyedist",
+        faceIEyes = "face_i_eyes", faceIEyesize = "face_i_eyesize", faceIEyetilt = "face_i_eyetilt", faceIForehead = "face_i_forehead",
+        faceIGloss = "face_i_gloss", faceIJaw = "face_i_jaw", faceILine = "face_i_line", faceIMsize = "face_i_msize", faceISlim = "face_i_slim",
+        faceISmooth = "face_i_smooth", faceITeeth = "face_i_teeth", faceITone = "face_i_tone", faceIWing = "face_i_wing"
+    case faceMBare = "face_m_bare", faceMChestnut = "face_m_chestnut", faceMCoral = "face_m_coral", faceMCrimson = "face_m_crimson",
+        faceMDew = "face_m_dew", faceMRose = "face_m_rose", faceMSakura = "face_m_sakura", faceMStage = "face_m_stage"
+    case faceXCat = "face_x_cat", faceXFlowers = "face_x_flowers", faceXGlasses = "face_x_glasses"
+    case faceCAsatsuyu = "face_c_asatsuyu", faceCFilm = "face_c_film", faceCKomorebi = "face_c_komorebi", faceCMinamo = "face_c_minamo",
+        faceCNone = "face_c_none", faceCSango = "face_c_sango", faceCSuhada = "face_c_suhada", faceCSumi = "face_c_sumi",
+        faceCTBright = "face_c_t_bright", faceCTContrast = "face_c_t_contrast", faceCTVivid = "face_c_t_vivid", faceCTWarm = "face_c_t_warm",
+        faceCUsugumori = "face_c_usugumori", faceCYozora = "face_c_yozora", faceCYuubae = "face_c_yuubae"
     // 配信の状態
     case call
     case refused

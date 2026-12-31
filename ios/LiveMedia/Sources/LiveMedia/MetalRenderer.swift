@@ -44,7 +44,7 @@ final class MetalRenderer: VideoRenderer, @unchecked Sendable {
         guard let gear else { return done(.failed) }
         // 使わなくなったら、置き場をすぐ返す。
         if !job.usesFaces { faces = nil }
-        if job.color?.filter == nil { gear.dropCube() }
+        if job.color?.filter == nil, !job.isComparison { gear.dropCube() }
         let target: CVPixelBuffer
         switch nextTarget(job.width, job.height) {
         case .success(let buffer): target = buffer

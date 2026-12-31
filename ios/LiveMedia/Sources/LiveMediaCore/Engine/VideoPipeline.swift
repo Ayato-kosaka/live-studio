@@ -7,6 +7,8 @@ struct VideoSettings {
     var scene = Scene(id: "", name: "")
     var overlay = OverlayContent()
     var effects = EffectSettings()
+    /// 手元の映りの左から、直す前の絵を見せる幅（0〜1）。
+    var original: Float = 0
     var controls = CameraControls()
     var quality: QualityState
     var standby = StandbyPicture.standard
@@ -159,6 +161,7 @@ final class VideoPipeline: @unchecked Sendable {
     private weak var preview: (any PreviewOutput)?
     private var previewCleared = false
     private var previewLimiter = RateLimiter()
+    private var drawingOriginal = false
 
     private var holdTimer: WorkTicket?
     private var reopenTimer: WorkTicket?
@@ -597,13 +600,13 @@ final class VideoPipeline: @unchecked Sendable {
         ), width: width, height: height)
         inFlight += 1
         parts.renderer.render(job) { [weak self, queue = parts.queue] result in
-            queue.post { [weak self] in self?.onRendered(result, ptsUs, screen) }
+            queue.post { [weak self] in self?.onRendered(result, job, ptsUs, screen) }
         }
     }
 
     private func countDrop() { if session != nil { counts.withLock { $0.dropped += 1 } } }
 
-    private func onRendered(_ result: RenderResult, _ ptsUs: Int64?, _ screen: (any PreviewOutput)?) {
+    private func onRendered(_ result: RenderResult, _ job: RenderJob, _ ptsUs: Int64?, _ screen: (any PreviewOutput)?) {
         inFlight -= 1
         guard !failed else { return }
         switch result {
@@ -614,7 +617,7 @@ final class VideoPipeline: @unchecked Sendable {
             }
             counts.withLock { $0.compose.add(ms) }
             if let ptsUs { encode(image, ptsUs) }
-            if let screen, screen === preview { screen.show(image) }
+            if let screen, screen === preview { settings.original > 0 ? showOriginal(job, image, screen) : screen.show(image) }
         case .busy: if ptsUs != nil { countDrop() }
         case .suspended: break
         case .failed:
@@ -624,6 +627,20 @@ final class VideoPipeline: @unchecked Sendable {
             renderFailures += 1
             onEvent(.problem(place: Self.rendererPlace, .gpu))
             if renderFailures > Self.maxRenderFailures { fatal(.gpu) }
+        }
+    }
+
+    /// 直す前の絵を、手元の映りのためだけにもう1枚描く。配信に出す絵は、先に符号化へ渡してある。
+    private func showOriginal(_ job: RenderJob, _ corrected: any MediaImage, _ screen: any PreviewOutput) {
+        // 前の1枚が終わらないうちは描かない。見比べる絵がなめらかでなくても、配信のコマを優先する。
+        guard !drawingOriginal else { return }
+        drawingOriginal = true
+        parts.renderer.render(job.original(settings.original, besides: corrected)) { [weak self, queue = parts.queue] result in
+            queue.post { [weak self] in
+                guard let self else { return }
+                drawingOriginal = false
+                if case .image(let image, _) = result, !failed, screen === preview, settings.original > 0 { screen.show(image) }
+            }
         }
     }
 

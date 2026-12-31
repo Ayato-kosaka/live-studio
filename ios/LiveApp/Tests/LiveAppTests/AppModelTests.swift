@@ -154,6 +154,19 @@ struct AppModelTests {
         await app.until("補正が戻る") { app.parts.fakeEngine.told.withLock { $0.effects } == chosen }
     }
 
+    /// 元の顔は手元にだけ出す。映像に渡している補正は変えない。
+    @Test func theOriginalFaceIsOnlyShownHere() async throws {
+        let app = await ModelApp()
+        let chosen = try EffectSettings(smoothing: 0.5)
+        app.model.setEffects(chosen)
+        app.model.showOriginal(0.5)
+        await app.until("半分だけ見える") { app.parts.fakeEngine.told.withLock { $0.original } == 0.5 }
+        #expect(app.parts.fakeEngine.told.withLock { $0.effects } == chosen)
+        app.model.showOriginal(0)
+        await app.until("元に戻る") { app.parts.fakeEngine.told.withLock { $0.original } == 0 }
+        await app.end()
+    }
+
     @Test func accountNeedsATitleAndTheKidsAnswer() async {
         let app = await ModelApp(signIn: true)
         let model = app.model

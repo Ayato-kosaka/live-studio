@@ -9,7 +9,10 @@ import LiveMediaParts
 /// 合成・符号化・小窓の操作を、画面から確かめるためだけのもの。実機の版には入らない。
 final class SimulatedCameras: CameraDriver, @unchecked Sendable {
     let cameras = [
-        CameraCapabilities(facing: .back, minZoom: 0.5, maxZoom: 10, minExposureEv: -4, maxExposureEv: 4, hasTorch: true, hasStabilization: true),
+        CameraCapabilities(
+            facing: .back, minZoom: 0.5, maxZoom: 10, minExposureEv: -4, maxExposureEv: 4, hasTorch: true, hasStabilization: true,
+            hasFocusPoint: true, isoRange: 32...3_200, shutterRange: 1 / 8_000...1 / 24, hasWhiteBalance: true
+        ),
         CameraCapabilities(facing: .front, maxZoom: 5, minExposureEv: -4, maxExposureEv: 4),
     ]
     let frontAndBackTogether = true

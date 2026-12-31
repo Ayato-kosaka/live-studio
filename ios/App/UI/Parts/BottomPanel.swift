@@ -4,6 +4,8 @@ import SwiftUI
 struct BottomPanel<Content: View>: View {
     let title: String
     let onClose: () -> Void
+    /// 中身を送っても、いつも見えている物。
+    var footer: AnyView?
     @ViewBuilder let content: Content
 
     @Environment(\.panelSideways) private var sideways
@@ -30,6 +32,7 @@ struct BottomPanel<Content: View>: View {
                         .padding(.top, 6)
                         .padding(.bottom, 20)
                 }
+                footer
             }
             .background(Paint.panel.ignoresSafeArea(edges: sideways ? .all : [.bottom, .horizontal]))
             .contentShape(.rect)
