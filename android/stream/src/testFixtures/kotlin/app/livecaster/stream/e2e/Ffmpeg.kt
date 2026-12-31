@@ -8,6 +8,8 @@ import app.livecaster.core.encoded.VideoFormat
 import org.junit.Assume.assumeTrue
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.ConnectException
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 
@@ -182,8 +184,12 @@ private class FlvFile(private val data: ByteArray) {
     }
 }
 
-/** 本物の RTMP 受信サーバー（ffmpeg）。1本受けて、届いたままファイルに書く。 */
-class Receiver(port: Int, val file: File) : AutoCloseable {
+/**
+ * 本物の RTMP 受信サーバー（ffmpeg）。1本受けて、届いたままファイルに書く。
+ *
+ * [connect] で自分からつなぐ相手は、立ち上がりをそこで待てる。[waits] を false にすると、作るときには待たない。
+ */
+class Receiver(private val port: Int, val file: File, waits: Boolean = true) : AutoCloseable {
     private val log = File(file.path + ".log")
     private val process = ProcessBuilder(
         "ffmpeg", "-y", "-v", "info", "-copyts", "-listen", "1", "-i", "rtmp://127.0.0.1:$port/live2",
@@ -191,7 +197,20 @@ class Receiver(port: Int, val file: File) : AutoCloseable {
     ).redirectErrorStream(true).redirectOutput(log).start()
 
     init {
-        waitUntil("受信サーバーが立ち上がらない: ${log.readText()}") { isListening(port) }
+        if (waits) waitUntil("受信サーバーが立ち上がらない: $log") { isListening() }
+    }
+
+    /** 立ち上がるのを待って、つなぐ。受けるのは1本だけなので、返した口がその1本になる。 */
+    fun connect(timeoutMs: Long = 60_000): Socket {
+        val end = System.nanoTime() + timeoutMs * 1_000_000
+        while (true) {
+            try {
+                return Socket("127.0.0.1", port)
+            } catch (e: ConnectException) {
+                check(process.isAlive && System.nanoTime() < end) { "受信サーバーが立ち上がらない（$e）: ${log.readText()}" }
+                Thread.sleep(20)
+            }
+        }
     }
 
     /** 送る側が終わりを告げて、書き終わるのを待つ。 */
@@ -208,17 +227,10 @@ class Receiver(port: Int, val file: File) : AutoCloseable {
 
     override fun close() = kill()
 
-    /** つないで確かめると、その1本を受けて終わってしまうので、OS の一覧で見る。 */
-    private fun isListening(port: Int): Boolean {
-        val list = File("/proc/net/tcp")
-        if (!list.exists()) {
-            // Mac（iPhone の通しの試験）には無いので、道具に聞く。
-            val asked = ProcessBuilder("lsof", "-nP", "-t", "-iTCP:$port", "-sTCP:LISTEN")
-                .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
-            return asked.waitFor() == 0
-        }
+    /** つないで確かめると、その1本を受けて終わってしまうので、OS の一覧で見る。Linux だけ。Mac では [connect] で待つ。 */
+    private fun isListening(): Boolean {
         val suffix = ":%04X".format(port)
-        return list.readLines().any { line ->
+        return File("/proc/net/tcp").readLines().any { line ->
             val columns = line.trim().split(Regex("\\s+"))
             columns.size > 3 && columns[1].endsWith(suffix) && columns[3] == "0A"
         }

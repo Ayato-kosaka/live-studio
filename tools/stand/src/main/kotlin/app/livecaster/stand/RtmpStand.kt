@@ -6,7 +6,11 @@ import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** 映像の入口に起きたこと。 */
@@ -20,16 +24,24 @@ interface IngestListener {
 /**
  * 何度つなぎ直しても受ける RTMP の入口。
  *
- * ffmpeg の受信は1本受けると終わるので、つながるたびに新しい ffmpeg を立てて中継する。届いた映像は、つながった順に `part-1.flv` から書く。
+ * ffmpeg の受信は1本受けると終わるので、次の1本をいつも先に立てておき、つながったら中継する。つながってから立てると、混んだ機械では
+ * アプリが待つ時間（15秒）を使い切り、いつまでもつながらない。届いた映像は、立てた順に `part-1.flv` から書く。
  */
 class RtmpStand(private val directory: File, port: Int, private val listener: IngestListener) : AutoCloseable {
     private class Connection(val client: Socket, val receiver: Receiver) {
         @Volatile var key: String? = null
     }
 
+    /** 立ち上がって、つないである受信サーバー。 */
+    private class Ready(val receiver: Receiver, val upstream: Socket)
+
     private val server = ServerSocket(port, BACKLOG, InetAddress.getByName("127.0.0.1"))
     private val connections = CopyOnWriteArrayList<Connection>()
     private val parts = CopyOnWriteArrayList<Receiver>()
+
+    /** すべての受信サーバー。使わずに終わったものも、最後に片づける。 */
+    private val receivers = CopyOnWriteArrayList<Receiver>()
+    private val ready = SynchronousQueue<Ready>()
 
     /** 圏外のつもり。つないでもすぐ切る。 */
     @Volatile private var isDown = false
@@ -48,15 +60,41 @@ class RtmpStand(private val directory: File, port: Int, private val listener: In
                 if (isDown) client.close() else thread(isDaemon = true) { serve(client) }
             }
         }
+        thread(isDaemon = true, name = "rtmp-receivers") {
+            while (!server.isClosed) prepare()
+        }
+    }
+
+    private fun prepare() {
+        val startedAt = System.nanoTime()
+        val name = "part-${receivers.size + 1}.flv"
+        val receiver = Receiver(ServerSocket(0).use { it.localPort }, File(directory, name), waits = false)
+        receivers += receiver
+        val upstream = try {
+            receiver.connect()
+        } catch (e: IllegalStateException) {
+            say("$name: ${e.message}")
+            receiver.close()
+            return
+        }
+        say("$name: 受けられるまで ${msSince(startedAt)}ms")
+        ready.put(Ready(receiver, upstream))
     }
 
     private fun serve(client: Socket) {
-        val upstreamPort = ServerSocket(0).use { it.localPort }
-        val receiver = Receiver(upstreamPort, File(directory, "part-${parts.size + 1}.flv"))
-        val connection = Connection(client, receiver)
+        val startedAt = System.nanoTime()
+        val next = ready.poll(READY_SEC, TimeUnit.SECONDS)
+        if (next == null) {
+            // 黙って持ち続けると、アプリは答えを待ちきるまでやり直せない。
+            say("つながったが、受けられるものが無いので切る")
+            client.close()
+            return
+        }
+        say("${next.receiver.file.name}: つながった（渡すまで ${msSince(startedAt)}ms）")
+        val connection = Connection(client, next.receiver)
         connections += connection
         try {
-            Socket("127.0.0.1", upstreamPort).use { upstream ->
+            next.upstream.use { upstream ->
                 val back = thread(isDaemon = true) {
                     try {
                         upstream.getInputStream().copyTo(client.getOutputStream())
@@ -125,10 +163,17 @@ class RtmpStand(private val directory: File, port: Int, private val listener: In
     override fun close() {
         server.close()
         connections.forEach { it.client.close() }
-        (connections.map { it.receiver } + parts).toSet().forEach { it.close() }
+        receivers.forEach { it.close() }
     }
 
+    /** 何に時間がかかったかを、試験の記録に残す。 */
+    private fun say(text: String) = println("${LocalTime.now().truncatedTo(ChronoUnit.MILLIS)} $text")
+
+    private fun msSince(startedAt: Long) = (System.nanoTime() - startedAt) / 1_000_000
+
     companion object {
+        /** アプリが答えを待つ時間（15秒）より短く。 */
+        private const val READY_SEC = 10L
         private const val BACKLOG = 50
 
         /** 握手（3,073 バイト）と、publish までの命令が収まる長さ。 */
