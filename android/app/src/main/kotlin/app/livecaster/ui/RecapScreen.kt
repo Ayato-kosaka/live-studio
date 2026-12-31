@@ -50,6 +50,7 @@ fun RecapsScreen(model: AppViewModel) {
     val context = LocalContext.current
     // この端末にまとめのあるものは、上の一覧だけに出す。
     val others = remember(past, recaps) { past.items.orEmpty().filter { all -> recaps.none { it.watchUrl == all.watchUrl } } }
+    LaunchedEffect(Unit) { model.refreshRecaps() }
     LaunchedEffect(auth) { if (auth == AuthState.SIGNED_IN && model.canUseAccount) model.studio.loadPast() }
     Page("過去の配信", model::back) {
         if (recaps.isEmpty() && others.isEmpty()) EmptyState(AppIcons.History, "まだ配信がありません", body = "配信を終えると、ここにまとめが残ります。")

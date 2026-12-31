@@ -25,6 +25,7 @@ import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.Secret
+import app.livecaster.data.LocalData
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.device.DeviceState
 import app.livecaster.device.ProcessLoad
@@ -163,7 +164,7 @@ class FakeSignIn(initial: AuthState = AuthState.SIGNED_IN, private val token: St
         return SignInStep.Done
     }
 
-    override fun finishSignIn(resultCode: Int, data: Intent?) = true
+    override suspend fun finishSignIn(resultCode: Int, data: Intent?) = true
 
     override suspend fun accessToken(): Secret =
         if (state.value == AuthState.SIGNED_IN) Secret(token) else throw LiveApiException(LiveApiError.UNAUTHORIZED)
@@ -204,6 +205,10 @@ class TestApp(
     val network = FakeNetwork()
     val screen = FakeScreen()
     val speech = FakeSpeech()
+    val data = LocalData(context, directory, File(directory, "recordings"), KEY, io, clock::epochMs)
+
+    /** 「この端末のデータを消す」を呼ばれた回数。 */
+    var erased = 0
     val graph = AppGraph(
         context = context,
         parts = parts,
@@ -211,7 +216,8 @@ class TestApp(
         auth = auth,
         settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { settingsFile },
         keys = StreamKeyStore(File(directory, "stream-key"), KEY, io),
-        assets = AssetStore(context, File(directory, "assets"), io),
+        assets = AssetStore(context, File(directory, "assets"), data.studio, io),
+        data = data,
         remote = RemoteConfigRepository(
             url = if (remoteJson == null) "" else "https://example.invalid/config.json",
             directory = directory,
@@ -230,7 +236,11 @@ class TestApp(
         speech = speech,
         companionPorts = listOf(0),
         images = Downloader { _, _, _ -> Fetched.Fresh(picture ?: throw IOException(), null) },
+        eraseApp = { true.also { erased++ } },
     )
+
+    /** 終える処理を通らずにプロセスが消えたときの、端末に残っているもの。 */
+    fun leftBehind(): File = Files.createTempDirectory("again").toFile().also { directory.copyRecursively(it, overwrite = true) }
 
     suspend fun change(transform: (AppSettings) -> AppSettings) {
         graph.settings.updateData(transform)

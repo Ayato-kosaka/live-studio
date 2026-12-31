@@ -1,0 +1,884 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "f7cd153c8ff6c7a0b7f82e614470bc35",
+    "entities": [
+      {
+        "tableName": "youtube_channel",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`channel_id` TEXT NOT NULL, `title` TEXT NOT NULL, `avatar_url` TEXT, `is_current` INTEGER NOT NULL DEFAULT 0, `verified_at_ms` INTEGER NOT NULL, PRIMARY KEY(`channel_id`))",
+        "fields": [
+          {
+            "fieldPath": "channelId",
+            "columnName": "channel_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avatarUrl",
+            "columnName": "avatar_url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isCurrent",
+            "columnName": "is_current",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "verifiedAtMs",
+            "columnName": "verified_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "channel_id"
+          ]
+        }
+      },
+      {
+        "tableName": "youtube_broadcast",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`broadcast_id` TEXT NOT NULL, `channel_id` TEXT, `access` TEXT NOT NULL, `title` TEXT NOT NULL, `privacy` TEXT, `scheduled_start_ms` INTEGER, `actual_start_ms` INTEGER, `needs_complete` INTEGER NOT NULL DEFAULT 0, `saved_at_ms` INTEGER NOT NULL, `expires_at_ms` INTEGER NOT NULL, PRIMARY KEY(`broadcast_id`), FOREIGN KEY(`channel_id`) REFERENCES `youtube_channel`(`channel_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "broadcastId",
+            "columnName": "broadcast_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "channelId",
+            "columnName": "channel_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "access",
+            "columnName": "access",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "privacy",
+            "columnName": "privacy",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "scheduledStartMs",
+            "columnName": "scheduled_start_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "actualStartMs",
+            "columnName": "actual_start_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "needsComplete",
+            "columnName": "needs_complete",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "savedAtMs",
+            "columnName": "saved_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expiresAtMs",
+            "columnName": "expires_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "broadcast_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_youtube_broadcast_expires_at_ms",
+            "unique": false,
+            "columnNames": [
+              "expires_at_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_youtube_broadcast_expires_at_ms` ON `${TABLE_NAME}` (`expires_at_ms`)"
+          },
+          {
+            "name": "index_youtube_broadcast_channel_id",
+            "unique": false,
+            "columnNames": [
+              "channel_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_youtube_broadcast_channel_id` ON `${TABLE_NAME}` (`channel_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "youtube_channel",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "channel_id"
+            ],
+            "referencedColumns": [
+              "channel_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "live_session",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `broadcast_id` TEXT, `state` TEXT NOT NULL, `destination` TEXT NOT NULL, `title_input` TEXT, `orientation` TEXT NOT NULL, `started_at_ms` INTEGER NOT NULL, `last_alive_at_ms` INTEGER NOT NULL, `ended_at_ms` INTEGER, `duration_ms` INTEGER NOT NULL DEFAULT 0, `device_model` TEXT NOT NULL, `os_version` TEXT NOT NULL, `app_version` TEXT NOT NULL, `target_resolution` TEXT NOT NULL, `target_fps` INTEGER NOT NULL, `target_kbps` INTEGER NOT NULL, `sample_count` INTEGER NOT NULL DEFAULT 0, `average_kbps` INTEGER NOT NULL DEFAULT 0, `average_fps` REAL NOT NULL DEFAULT 0, `disconnects` INTEGER NOT NULL DEFAULT 0, `disconnected_ms` INTEGER NOT NULL DEFAULT 0, `dropped_by_encoder` INTEGER NOT NULL DEFAULT 0, `dropped_by_network` INTEGER NOT NULL DEFAULT 0, `max_battery_c` REAL, `battery_percent_used` INTEGER, `severe_ms` INTEGER, `recording_interrupted` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`session_id`), FOREIGN KEY(`broadcast_id`) REFERENCES `youtube_broadcast`(`broadcast_id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "broadcastId",
+            "columnName": "broadcast_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "destination",
+            "columnName": "destination",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titleInput",
+            "columnName": "title_input",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "orientation",
+            "columnName": "orientation",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtMs",
+            "columnName": "started_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastAliveAtMs",
+            "columnName": "last_alive_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAtMs",
+            "columnName": "ended_at_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "deviceModel",
+            "columnName": "device_model",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "osVersion",
+            "columnName": "os_version",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "appVersion",
+            "columnName": "app_version",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetResolution",
+            "columnName": "target_resolution",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetFps",
+            "columnName": "target_fps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetKbps",
+            "columnName": "target_kbps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sampleCount",
+            "columnName": "sample_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "averageKbps",
+            "columnName": "average_kbps",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "averageFps",
+            "columnName": "average_fps",
+            "affinity": "REAL",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "disconnects",
+            "columnName": "disconnects",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "disconnectedMs",
+            "columnName": "disconnected_ms",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "droppedByEncoder",
+            "columnName": "dropped_by_encoder",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "droppedByNetwork",
+            "columnName": "dropped_by_network",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "maxBatteryC",
+            "columnName": "max_battery_c",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "batteryPercentUsed",
+            "columnName": "battery_percent_used",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "severeMs",
+            "columnName": "severe_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "recordingInterrupted",
+            "columnName": "recording_interrupted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_live_session_broadcast_id",
+            "unique": false,
+            "columnNames": [
+              "broadcast_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_live_session_broadcast_id` ON `${TABLE_NAME}` (`broadcast_id`)"
+          },
+          {
+            "name": "index_live_session_state",
+            "unique": false,
+            "columnNames": [
+              "state"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_live_session_state` ON `${TABLE_NAME}` (`state`)"
+          },
+          {
+            "name": "index_live_session_started_at_ms",
+            "unique": false,
+            "columnNames": [
+              "started_at_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_live_session_started_at_ms` ON `${TABLE_NAME}` (`started_at_ms`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "youtube_broadcast",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "broadcast_id"
+            ],
+            "referencedColumns": [
+              "broadcast_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "session_minute",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `minute_index` INTEGER NOT NULL, `sample_count` INTEGER NOT NULL, `connected_sec` INTEGER NOT NULL, `average_kbps` INTEGER NOT NULL, `average_fps` REAL NOT NULL, `max_queued_ms` INTEGER NOT NULL, `dropped_by_encoder` INTEGER NOT NULL DEFAULT 0, `dropped_by_network` INTEGER NOT NULL DEFAULT 0, `resolution` TEXT NOT NULL, `target_fps` INTEGER NOT NULL, `thermal_level` TEXT NOT NULL, `max_battery_c` REAL, `battery_percent` INTEGER, `average_cpu_percent` REAL, `max_memory_mb` INTEGER, `network_kind` TEXT, PRIMARY KEY(`session_id`, `minute_index`), FOREIGN KEY(`session_id`) REFERENCES `live_session`(`session_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minuteIndex",
+            "columnName": "minute_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sampleCount",
+            "columnName": "sample_count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "connectedSec",
+            "columnName": "connected_sec",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "averageKbps",
+            "columnName": "average_kbps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "averageFps",
+            "columnName": "average_fps",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxQueuedMs",
+            "columnName": "max_queued_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "droppedByEncoder",
+            "columnName": "dropped_by_encoder",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "droppedByNetwork",
+            "columnName": "dropped_by_network",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "resolution",
+            "columnName": "resolution",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "targetFps",
+            "columnName": "target_fps",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "thermalLevel",
+            "columnName": "thermal_level",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maxBatteryC",
+            "columnName": "max_battery_c",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "batteryPercent",
+            "columnName": "battery_percent",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "averageCpuPercent",
+            "columnName": "average_cpu_percent",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "maxMemoryMb",
+            "columnName": "max_memory_mb",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "networkKind",
+            "columnName": "network_kind",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session_id",
+            "minute_index"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "live_session",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "session_id"
+            ],
+            "referencedColumns": [
+              "session_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "session_event",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `seq` INTEGER NOT NULL, `elapsed_ms` INTEGER NOT NULL, `kind` TEXT NOT NULL, `detail` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`session_id`, `seq`), FOREIGN KEY(`session_id`) REFERENCES `live_session`(`session_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seq",
+            "columnName": "seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "elapsedMs",
+            "columnName": "elapsed_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "detail",
+            "columnName": "detail",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session_id",
+            "seq"
+          ]
+        },
+        "foreignKeys": [
+          {
+            "table": "live_session",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "session_id"
+            ],
+            "referencedColumns": [
+              "session_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "recording_file",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`file_name` TEXT NOT NULL, `session_id` TEXT NOT NULL, `part` INTEGER NOT NULL, `state` TEXT NOT NULL, `started_at_ms` INTEGER NOT NULL, `duration_ms` INTEGER, `byte_size` INTEGER NOT NULL DEFAULT 0, `gallery_saved_at_ms` INTEGER, PRIMARY KEY(`file_name`), FOREIGN KEY(`session_id`) REFERENCES `live_session`(`session_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "fileName",
+            "columnName": "file_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "part",
+            "columnName": "part",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "state",
+            "columnName": "state",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "startedAtMs",
+            "columnName": "started_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "byteSize",
+            "columnName": "byte_size",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "gallerySavedAtMs",
+            "columnName": "gallery_saved_at_ms",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "file_name"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_recording_file_session_id",
+            "unique": false,
+            "columnNames": [
+              "session_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_recording_file_session_id` ON `${TABLE_NAME}` (`session_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "live_session",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "session_id"
+            ],
+            "referencedColumns": [
+              "session_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "youtube_minute",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`session_id` TEXT NOT NULL, `minute_index` INTEGER NOT NULL, `broadcast_id` TEXT NOT NULL, `viewers_max` INTEGER, `likes_last` INTEGER, `chat_count` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`session_id`, `minute_index`), FOREIGN KEY(`broadcast_id`) REFERENCES `youtube_broadcast`(`broadcast_id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`session_id`) REFERENCES `live_session`(`session_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minuteIndex",
+            "columnName": "minute_index",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "broadcastId",
+            "columnName": "broadcast_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "viewersMax",
+            "columnName": "viewers_max",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "likesLast",
+            "columnName": "likes_last",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "chatCount",
+            "columnName": "chat_count",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "session_id",
+            "minute_index"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_youtube_minute_broadcast_id",
+            "unique": false,
+            "columnNames": [
+              "broadcast_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_youtube_minute_broadcast_id` ON `${TABLE_NAME}` (`broadcast_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "youtube_broadcast",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "broadcast_id"
+            ],
+            "referencedColumns": [
+              "broadcast_id"
+            ]
+          },
+          {
+            "table": "live_session",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "session_id"
+            ],
+            "referencedColumns": [
+              "session_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "support_event",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`support_id` TEXT NOT NULL, `session_id` TEXT NOT NULL, `broadcast_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `published_at_ms` INTEGER NOT NULL, `author_channel_id` TEXT, `author_name` TEXT, `message` TEXT, `amount_micros` INTEGER, `currency` TEXT, `amount_display` TEXT, `tier` INTEGER, `item_name` TEXT, `months` INTEGER, `gift_count` INTEGER, `jewels` INTEGER, `combo_count` INTEGER, `alerted` INTEGER NOT NULL DEFAULT 0, `removed_at_ms` INTEGER, PRIMARY KEY(`support_id`), FOREIGN KEY(`broadcast_id`) REFERENCES `youtube_broadcast`(`broadcast_id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`session_id`) REFERENCES `live_session`(`session_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "supportId",
+            "columnName": "support_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionId",
+            "columnName": "session_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "broadcastId",
+            "columnName": "broadcast_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "publishedAtMs",
+            "columnName": "published_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "authorChannelId",
+            "columnName": "author_channel_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "authorName",
+            "columnName": "author_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "message",
+            "columnName": "message",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "amountMicros",
+            "columnName": "amount_micros",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "amountDisplay",
+            "columnName": "amount_display",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "tier",
+            "columnName": "tier",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "itemName",
+            "columnName": "item_name",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "months",
+            "columnName": "months",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "giftCount",
+            "columnName": "gift_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "jewels",
+            "columnName": "jewels",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "comboCount",
+            "columnName": "combo_count",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "alerted",
+            "columnName": "alerted",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "removedAtMs",
+            "columnName": "removed_at_ms",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "support_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_support_event_broadcast_id_published_at_ms",
+            "unique": false,
+            "columnNames": [
+              "broadcast_id",
+              "published_at_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_support_event_broadcast_id_published_at_ms` ON `${TABLE_NAME}` (`broadcast_id`, `published_at_ms`)"
+          },
+          {
+            "name": "index_support_event_session_id_published_at_ms",
+            "unique": false,
+            "columnNames": [
+              "session_id",
+              "published_at_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_support_event_session_id_published_at_ms` ON `${TABLE_NAME}` (`session_id`, `published_at_ms`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "youtube_broadcast",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "broadcast_id"
+            ],
+            "referencedColumns": [
+              "broadcast_id"
+            ]
+          },
+          {
+            "table": "live_session",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "session_id"
+            ],
+            "referencedColumns": [
+              "session_id"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f7cd153c8ff6c7a0b7f82e614470bc35')"
+    ]
+  }
+}

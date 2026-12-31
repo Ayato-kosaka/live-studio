@@ -1,11 +1,11 @@
 package app.livecaster.core.scene
 
 import app.livecaster.core.testdata.TestData
-import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Test
 
 class SceneCodecTest {
     @Test
@@ -69,6 +69,22 @@ class SceneCodecTest {
         val scene = Scene(id = "a", name = "n", layers = listOf(Layer.Camera("c"), Layer.Camera("d")))
         assertFailsWith<SceneFormatException> {
             SceneCodec.encode(SceneCollection(activeSceneId = "a", scenes = listOf(scene)))
+        }
+    }
+
+    @Test
+    fun ウィジェットのURLだけを_別の字に替えて書き_戻して読める() {
+        val scenes = SceneCodec.decode(TestData.text("scene/valid/all-layers.json"))
+        val urls = HashMap<String, String>()
+        val keep = { scene: Scene, widget: Layer.Widget -> "${scene.id}/${widget.id}".also { urls[it] = widget.url } }
+        val text = SceneCodec.encode(scenes, keep)
+        assertTrue(urls.isNotEmpty())
+        urls.values.forEach { assertFalse(it in text) }
+        assertEquals(scenes, SceneCodec.decode(text, urls::getValue))
+        for (scene in scenes.scenes) {
+            val layers = SceneCodec.encodeLayers(scene, keep)
+            urls.values.forEach { assertFalse(it in layers) }
+            assertEquals(scene, SceneCodec.decodeLayers(scene.copy(layers = emptyList()), layers, urls::getValue))
         }
     }
 }

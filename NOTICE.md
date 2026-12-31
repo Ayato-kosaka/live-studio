@@ -16,6 +16,8 @@
 | AndroidX Lifecycle | 2.11.1 | Apache-2.0 |
 | Jetpack Compose（BOM） | 2026.12.00 | Apache-2.0 |
 | AndroidX DataStore | 1.3.0 | Apache-2.0 |
+| AndroidX Room（room3-runtime） | 3.0.3 | Apache-2.0 |
+| AndroidX SQLite（Room が連れてくる sqlite・sqlite-async・sqlite-framework） | 2.7.1 | Apache-2.0 |
 | Material Icons（使う絵の形だけを `AppIcons.kt` に写した） | 1.7.8 | Apache-2.0 |
 | Google Play 開発者サービス（play-services-auth と、連れてくる base・basement・tasks・fido・auth-base・auth-api-phone） | 22.0.0 ほか | **Android Software Development Kit License**（例外。理由は `docs/decisions.md`） |
 
@@ -36,6 +38,8 @@
 |---|---|---|
 | Gradle（wrapper を同梱） | 9.9.4 | Apache-2.0 |
 | Android Gradle Plugin | 9.5.3 | Apache-2.0 |
+| KSP | 2.3.16 | Apache-2.0 |
+| AndroidX Room（room3-compiler） | 3.0.3 | Apache-2.0 |
 | Turbine | 1.2.1 | Apache-2.0 |
 | AndroidX Test（runner・ext-junit・espresso） | 1.7.0・1.3.0・3.7.0 | Apache-2.0 |
 | AndroidX Test（core・rules） | 1.7.0 | Apache-2.0 |
@@ -59,7 +63,7 @@ Robolectric がこのほかに連れてくるもの（Guava・Conscrypt・AutoVa
 
 | 部品 | ライセンス | 使うところ |
 |---|---|---|
-| SQLite（iPhone に入っているもの） | パブリックドメイン | `ios/LiveStore`。端末の中のデータベース |
+| SQLite（Android・iPhone に入っているもの） | パブリックドメイン | Android `data`・`ios/LiveStore`。端末の中のデータベース |
 
 ## 試験のときに OS のものを使うだけのもの
 

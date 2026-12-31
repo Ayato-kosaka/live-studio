@@ -56,8 +56,7 @@ class FileSessionLog(
 
     override fun append(sample: MetricSample) = accept(sample.finite())
 
-    override fun mark(mark: SessionMark) =
-        accept(mark.copy(detail = mark.detail.replace(URL, "***").take(MAX_DETAIL_CHARS)))
+    override fun mark(mark: SessionMark) = accept(mark.forRecord())
 
     override suspend fun summary(): SessionSummary = synchronized(lock) { accumulator.summary() }
 
@@ -136,11 +135,4 @@ class FileSessionLog(
         batteryC = batteryC?.takeIf { it.isFinite() },
         cpuPercent = cpuPercent?.takeIf { it.isFinite() },
     )
-
-    private companion object {
-        const val MAX_DETAIL_CHARS = 80
-
-        /** 記録は書き出して人に見せるもの。例外の文などに混ざった URL（鍵が入っていることがある）を残さない。 */
-        val URL = Regex("""\S*://\S*""")
-    }
 }

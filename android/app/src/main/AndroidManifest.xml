@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- 端末を起動し直したあとも、期限の来たデータを1日1回消す（CleanUpService）。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <uses-feature android:name="android.hardware.camera.any" />
     <uses-feature android:name="android.hardware.microphone" />
 
@@ -59,6 +62,11 @@
             android:exported="false"
             android:foregroundServiceType="camera|microphone|mediaProjection"
             android:stopWithTask="false" />
+
+        <service
+            android:name=".CleanUpService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

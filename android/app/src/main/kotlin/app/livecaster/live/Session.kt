@@ -4,12 +4,14 @@ import app.livecaster.core.Clock
 import app.livecaster.core.control.QualityController
 import app.livecaster.core.metrics.InsightsRecorder
 import app.livecaster.core.metrics.MarkKind
+import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.metrics.SessionLog
 import app.livecaster.core.metrics.SessionMark
 import app.livecaster.core.profile.OutcomeRecorder
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.youtube.LiveApi
+import app.livecaster.data.SessionRecorder
 import app.livecaster.device.ProcessLoad
 import app.livecaster.media.EngineFailure
 import app.livecaster.stream.DelayedPublisher
@@ -64,6 +66,21 @@ internal class Session(
     /** 終えたあとに見せる移り変わり。 */
     val insights = InsightsRecorder(log.header.startedAtEpochMs)
 
+    /** 端末の中のデータベースに書く係。YouTube か配信キーの先につながってから作る。 */
+    var record: SessionRecorder? = null
+
+    /** 続きから配信しても、枠の最初から数える投げ銭。 */
+    var support = InsightsRecorder(0)
+
+    /** この回でコメントを読み始めた枠。前の回から残っていた通知は、初めて読むときにだけ渡す。 */
+    val readIds = mutableSetOf<String>()
+
+    /** 配信の途中でログアウトした。YouTube から受け取ったものを、もう残さない。 */
+    var signedOut = false
+
+    /** つないだ直後には、始める前の投げ銭も届く。これより前のものは、一覧に入れるだけで鳴らさない。 */
+    val alertsSinceMs = log.header.startedAtEpochMs - SessionInsights.SLACK_MS
+
     val recordings = mutableListOf<File>()
     var recordingInterrupted = false
 
@@ -75,7 +92,11 @@ internal class Session(
     var load: ProcessLoad? = null
     var headroom: Float? = null
 
-    fun mark(kind: MarkKind, detail: String = "") = log.mark(SessionMark(clock.monotonicMs() - startedAtMs, kind, detail))
+    fun mark(kind: MarkKind, detail: String = "") {
+        val mark = SessionMark(clock.monotonicMs() - startedAtMs, kind, detail)
+        log.mark(mark)
+        record?.mark(mark)
+    }
 
     private var features = emptySet<Feature>()
     private var problems = emptySet<EngineFailure>()

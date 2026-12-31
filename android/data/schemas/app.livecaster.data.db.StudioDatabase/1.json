@@ -1,0 +1,390 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "1950d71c3e385ad4e9292df0174be60a",
+    "entities": [
+      {
+        "tableName": "scene",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scene_id` TEXT NOT NULL, `name` TEXT NOT NULL, `orientation` TEXT NOT NULL, `position` INTEGER NOT NULL, `layers_json` TEXT NOT NULL, `format_version` INTEGER NOT NULL DEFAULT 1, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`scene_id`))",
+        "fields": [
+          {
+            "fieldPath": "sceneId",
+            "columnName": "scene_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "orientation",
+            "columnName": "orientation",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "layersJson",
+            "columnName": "layers_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "formatVersion",
+            "columnName": "format_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scene_id"
+          ]
+        }
+      },
+      {
+        "tableName": "studio_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `active_scene_id` TEXT NOT NULL, `opening_scene_id` TEXT, `opening_duration_ms` INTEGER NOT NULL DEFAULT 30000, PRIMARY KEY(`id`), FOREIGN KEY(`opening_scene_id`) REFERENCES `scene`(`scene_id`) ON UPDATE NO ACTION ON DELETE SET NULL , FOREIGN KEY(`active_scene_id`) REFERENCES `scene`(`scene_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activeSceneId",
+            "columnName": "active_scene_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "openingSceneId",
+            "columnName": "opening_scene_id",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "openingDurationMs",
+            "columnName": "opening_duration_ms",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "30000"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_studio_state_opening_scene_id",
+            "unique": false,
+            "columnNames": [
+              "opening_scene_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_studio_state_opening_scene_id` ON `${TABLE_NAME}` (`opening_scene_id`)"
+          },
+          {
+            "name": "index_studio_state_active_scene_id",
+            "unique": false,
+            "columnNames": [
+              "active_scene_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_studio_state_active_scene_id` ON `${TABLE_NAME}` (`active_scene_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "scene",
+            "onDelete": "SET NULL",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "opening_scene_id"
+            ],
+            "referencedColumns": [
+              "scene_id"
+            ]
+          },
+          {
+            "table": "scene",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "active_scene_id"
+            ],
+            "referencedColumns": [
+              "scene_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "asset",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`asset_id` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL DEFAULT '', `origin` TEXT NOT NULL DEFAULT 'USER', `byte_size` INTEGER NOT NULL, `width` INTEGER, `height` INTEGER, `duration_ms` INTEGER, `added_at_ms` INTEGER NOT NULL, PRIMARY KEY(`asset_id`))",
+        "fields": [
+          {
+            "fieldPath": "assetId",
+            "columnName": "asset_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "origin",
+            "columnName": "origin",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "'USER'"
+          },
+          {
+            "fieldPath": "byteSize",
+            "columnName": "byte_size",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "width",
+            "columnName": "width",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "height",
+            "columnName": "height",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "durationMs",
+            "columnName": "duration_ms",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "addedAtMs",
+            "columnName": "added_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "asset_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_asset_kind_added_at_ms",
+            "unique": false,
+            "columnNames": [
+              "kind",
+              "added_at_ms"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_asset_kind_added_at_ms` ON `${TABLE_NAME}` (`kind`, `added_at_ms`)"
+          }
+        ]
+      },
+      {
+        "tableName": "scene_asset",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`scene_id` TEXT NOT NULL, `asset_id` TEXT NOT NULL, PRIMARY KEY(`scene_id`, `asset_id`), FOREIGN KEY(`asset_id`) REFERENCES `asset`(`asset_id`) ON UPDATE NO ACTION ON DELETE RESTRICT , FOREIGN KEY(`scene_id`) REFERENCES `scene`(`scene_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "sceneId",
+            "columnName": "scene_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "assetId",
+            "columnName": "asset_id",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "scene_id",
+            "asset_id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_scene_asset_asset_id",
+            "unique": false,
+            "columnNames": [
+              "asset_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_scene_asset_asset_id` ON `${TABLE_NAME}` (`asset_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "asset",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "asset_id"
+            ],
+            "referencedColumns": [
+              "asset_id"
+            ]
+          },
+          {
+            "table": "scene",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "scene_id"
+            ],
+            "referencedColumns": [
+              "scene_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "asset_slot",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`slot` TEXT NOT NULL, `position` INTEGER NOT NULL DEFAULT 0, `asset_id` TEXT NOT NULL, PRIMARY KEY(`slot`, `position`), FOREIGN KEY(`asset_id`) REFERENCES `asset`(`asset_id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "fields": [
+          {
+            "fieldPath": "slot",
+            "columnName": "slot",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "assetId",
+            "columnName": "asset_id",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "slot",
+            "position"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_asset_slot_asset_id",
+            "unique": false,
+            "columnNames": [
+              "asset_id"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_asset_slot_asset_id` ON `${TABLE_NAME}` (`asset_id`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "asset",
+            "onDelete": "RESTRICT",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "asset_id"
+            ],
+            "referencedColumns": [
+              "asset_id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "look",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`look_id` TEXT NOT NULL, `name` TEXT NOT NULL, `position` INTEGER NOT NULL, `effects_json` TEXT NOT NULL, `format_version` INTEGER NOT NULL DEFAULT 1, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`look_id`))",
+        "fields": [
+          {
+            "fieldPath": "lookId",
+            "columnName": "look_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "effectsJson",
+            "columnName": "effects_json",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "formatVersion",
+            "columnName": "format_version",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "1"
+          },
+          {
+            "fieldPath": "updatedAtMs",
+            "columnName": "updated_at_ms",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "look_id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1950d71c3e385ad4e9292df0174be60a')"
+    ]
+  }
+}

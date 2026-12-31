@@ -7,6 +7,7 @@ import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
+import app.livecaster.data.HistoryStore
 import app.livecaster.fake.FakeClock
 import app.livecaster.stream.PublishFailure
 import kotlin.test.assertEquals
@@ -203,5 +204,24 @@ class MadeBroadcastsTest {
         assertTrue(app.directory.walk().any { it.name == "made-broadcasts.json" })
         app.controller.forgetYouTube()
         assertTrue(app.directory.walk().none { it.name == "made-broadcasts.json" })
+    }
+
+    @Test
+    fun ずっと消しに行けなくても_番号は期限で忘れる() = runTest {
+        val app = app()
+        app.parts.studio!!.refused["delete"] = LiveApiError.TRANSIENT
+        app.parts.neverConnect = true
+        app.controller.start(new)
+        runCurrent()
+        app.controller.cancelStart()
+        runCurrent()
+        val id = app.left.single()
+        fun kept() = app.directory.walk().filter { it.name == "made-broadcasts.json" }.any { id in it.readText() }
+        clock.nowMs += HistoryStore.KEEP_YOUTUBE_MS - 1
+        app.controller.forgetExpired()
+        assertTrue(kept())
+        clock.nowMs += 1
+        app.controller.forgetExpired()
+        assertTrue(!kept())
     }
 }

@@ -27,7 +27,7 @@ import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.MyChannel
 import app.livecaster.feedback.Feedback
-import app.livecaster.input.ExternalCamera
+import app.livecaster.data.StoreProblem
 import app.livecaster.legal.LegalDocument
 import app.livecaster.live.Moderation
 import app.livecaster.live.Restriction
@@ -59,6 +59,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -154,7 +155,7 @@ class AppViewModel(val graph: AppGraph) :
     /** 配信中は変わらない。 */
     val remote = controller.remote
     val scenes = graph.scenes.collection
-    val recaps = graph.recaps.recaps
+    val recaps = graph.history.recaps
 
     private val stack = mutableStateListOf<Screen>(Screen.Home)
     val screen: Screen get() = stack.last()
@@ -178,7 +179,9 @@ class AppViewModel(val graph: AppGraph) :
     val editor = SceneDraft()
 
     init {
-        viewModelScope.launch { interruptedState.value = controller.interrupted() }
+        viewModelScope.launch { checkInterrupted() }
+        viewModelScope.launch { tellOnce(graph.history.problems, StoreProblem::textForHistory) }
+        viewModelScope.launch { tellOnce(graph.data.studio.problems, StoreProblem::textForScenes) }
         viewModelScope.launch {
             // 配信が終わったら、止めた人の一覧を残さない。
             status.map { it.stage }.distinctUntilChanged().collect {
@@ -202,6 +205,16 @@ class AppViewModel(val graph: AppGraph) :
             graph.consent.give()
             home()
         }
+    }
+
+    private suspend fun checkInterrupted() {
+        interruptedState.value = controller.interrupted()
+    }
+
+    /** 保存できないことを、アプリを開くたびに1回だけ知らせる。配信は続いている。 */
+    private suspend fun tellOnce(problems: Flow<Set<StoreProblem>>, text: (StoreProblem) -> String?) {
+        val told = mutableSetOf<StoreProblem>()
+        problems.collect { all -> all.filter(told::add).firstNotNullOfOrNull(text)?.let(::say) }
     }
 
     fun isOn(feature: Feature) = remote.value.isOn(feature)
@@ -291,9 +304,18 @@ class AppViewModel(val graph: AppGraph) :
         }
     }
 
+    /** 外部カメラの機器に打ち込む合言葉。 */
+    val externalCameraKey: StateFlow<String?> = graph.data.secrets.externalCameraKey
+
     /** 合言葉は、はじめて使うときに作る。 */
-    fun setExternalCamera(on: Boolean) = change {
-        it.copy(externalCamera = on, externalCameraKey = it.externalCameraKey.ifEmpty { ExternalCamera.newKey() })
+    fun setExternalCamera(on: Boolean) {
+        viewModelScope.launch {
+            if (on && externalCameraKey.value == null && !graph.renewCameraKey()) say(NOT_SAVED) else save { it.copy(externalCamera = on) }
+        }
+    }
+
+    fun renewCameraKey() {
+        viewModelScope.launch { if (!graph.renewCameraKey()) say(NOT_SAVED) }
     }
 
     fun deleteStreamKey() {
@@ -385,24 +407,30 @@ class AppViewModel(val graph: AppGraph) :
 
     fun signInFinished(resultCode: Int, data: Intent?) {
         val auth = graph.auth ?: return
-        if (auth.finishSignIn(resultCode, data)) signedIn() else if (authState.value != AuthState.SIGNED_IN) say("ログインしていません")
+        viewModelScope.launch {
+            if (auth.finishSignIn(resultCode, data)) signedIn() else if (authState.value != AuthState.SIGNED_IN) say("ログインしていません")
+        }
     }
 
-    private fun signedIn() {
+    private suspend fun signedIn() {
         // 別のチャンネルになっていることがある。前のものを出したままにしない。
         forgetAccount()
         studio.accountChanged()
-        change { it.copy(destination = Destination.ACCOUNT) }
+        save { it.copy(destination = Destination.ACCOUNT) }
+        graph.history.accountChanged()
         refreshAccount()
     }
 
     fun signOut() {
         viewModelScope.launch {
+            // 先に消す。Google の側の許可を外すのは、通信できないと長くかかる。
+            forgetAccount()
+            val erased = controller.forgetAccount()
             graph.auth?.signOut()
             studio.accountChanged()
-            // 許可を取り消したら、受け取った数も持ち続けない。
-            graph.controller.forgetYouTube()
             save { it.copy(destination = Destination.STREAM_KEY) }
+            checkInterrupted()
+            if (!erased) say(NOT_ERASED)
         }
     }
 
@@ -420,7 +448,11 @@ class AppViewModel(val graph: AppGraph) :
         accountJob = viewModelScope.launch {
             accountState.update { it.copy(loading = true, problem = null) }
             accountState.value = try {
-                AccountState(channel = api.myChannel(), active = api.activeBroadcasts()).also {
+                val channel = api.myChannel()
+                // 前と違うチャンネルなら、前のチャンネルの配信の題や数を、ここで消す。
+                graph.history.channelVerified(channel)
+                if (interruptedState.value != null) checkInterrupted()
+                AccountState(channel = channel, active = api.activeBroadcasts()).also {
                     graph.scope.launch { graph.broadcasts.sweep() }
                 }
             } catch (e: LiveApiException) {
@@ -614,7 +646,7 @@ class AppViewModel(val graph: AppGraph) :
                 return@launch
             }
             save { if (it.standbyImageId == asset.id) it.copy(standbyImageId = null) else it }
-            graph.assets.remove(asset.id)
+            if (!graph.assets.remove(asset.id)) say("消せませんでした")
         }
     }
 
@@ -642,8 +674,9 @@ class AppViewModel(val graph: AppGraph) :
 
     fun saveToGallery(files: List<File>) {
         viewModelScope.launch {
-            val saved = files.count { Gallery.save(graph.context, it) }
-            say(if (saved == files.size) "ギャラリーに保存しました" else "保存できない録画がありました")
+            val saved = files.filter { Gallery.save(graph.context, it) }
+            graph.history.savedToGallery(saved)
+            say(if (saved.size == files.size) "ギャラリーに保存しました" else "保存できない録画がありました")
         }
     }
 
@@ -651,13 +684,35 @@ class AppViewModel(val graph: AppGraph) :
         viewModelScope.launch {
             withContext(Dispatchers.IO) { recap.recordings.forEach { File(it).delete() } }
             graph.parts.sessionLogs.delete(recap.id)
-            graph.recaps.remove(recap.id)
+            graph.history.remove(recap.id)
         }
         back()
     }
 
     fun closeLeftOpen(recap: Recap) {
         viewModelScope.launch { say(if (controller.completeLeftOpen(recap)) "YouTube の配信を終えました" else "まだ終えられません") }
+    }
+
+    // ---- この端末のデータ（仕様8章）
+
+    /** 過去の配信を開いた。開いたままにしていたアプリでも、期限の過ぎたものを見せない。 */
+    fun refreshRecaps() {
+        viewModelScope.launch { controller.forgetExpired() }
+    }
+
+    /** ログインはそのままで、YouTube から受け取ったものだけを消す。 */
+    fun forgetYouTube() = whenIdle {
+        say(if (controller.forgetYouTube()) "YouTube のデータを消しました" else NOT_ERASED)
+        checkInterrupted()
+    }
+
+    /** うまくいけば、アプリが終わる。 */
+    fun eraseEverything() = whenIdle { if (!graph.eraseEverything()) say(NOT_ERASED) }
+
+    /** 配信中に消すと、いまの配信のまとめが残せない。 */
+    private fun whenIdle(erase: suspend () -> Unit) {
+        if (status.value.stage != Stage.PREPARING) return say("配信を終えてから消してください")
+        viewModelScope.launch { erase() }
     }
 
     // ---- お知らせと要望
@@ -679,5 +734,19 @@ class AppViewModel(val graph: AppGraph) :
     companion object {
         const val MAX_BGM_TRACKS = 50
         private const val NOT_SAVED = "保存できませんでした"
+        private const val NOT_ERASED = "消せませんでした。端末の設定の「アプリ」から、このアプリのデータを消してください"
     }
+}
+
+private fun StoreProblem.textForHistory(): String = when (this) {
+    StoreProblem.NOT_SAVING -> "配信の記録を保存できません。空き容量を確かめてください"
+    StoreProblem.REPLACED -> "配信の記録が壊れていたので、新しく作り直しました"
+    StoreProblem.NEWER -> "新しい版のアプリの記録があるので、このアプリでは保存しません"
+}
+
+/** 壊れていた場面は、控えから戻っているので知らせない。 */
+private fun StoreProblem.textForScenes(): String? = when (this) {
+    StoreProblem.NOT_SAVING -> "場面を保存できません。空き容量を確かめてください"
+    StoreProblem.REPLACED -> null
+    StoreProblem.NEWER -> "場面が新しい版のアプリで保存されています。変えても残りません"
 }

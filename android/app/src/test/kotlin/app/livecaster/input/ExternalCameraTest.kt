@@ -7,9 +7,14 @@ import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.addLayer
 import app.livecaster.core.scene.setLayerVisible
 import app.livecaster.scene.withScene
+import app.livecaster.store.SecretStore
 import app.livecaster.stream.e2e.Ffmpeg
 import app.livecaster.stream.receive.ReceiveProblem
 import app.livecaster.ui.NewLayers
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,10 +27,6 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** 設定から受信まで。送る側は ffmpeg の本物。 */
 @RunWith(AndroidJUnit4::class)
@@ -44,7 +45,8 @@ class ExternalCameraTest {
     fun 用意() = runBlocking {
         app = TestApp(scope, Dispatchers.IO, clock = clock)
         app.graph.start()
-        app.change { it.copy(externalCamera = true, externalCameraKey = KEY) }
+        app.change { it.copy(externalCamera = true) }
+        assertTrue(app.data.secrets.write(SecretStore.CAMERA_KEY, KEY))
     }
 
     @After

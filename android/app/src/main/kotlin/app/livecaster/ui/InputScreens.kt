@@ -45,7 +45,6 @@ import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.addLayer
 import app.livecaster.core.scene.setLayerVisible
-import app.livecaster.input.ExternalCamera
 import app.livecaster.input.FloatingControls
 import app.livecaster.input.LocalNetworks
 import app.livecaster.input.SpeechSupport
@@ -189,6 +188,7 @@ fun ExternalCameraScreen(model: AppViewModel) {
     val loaded by model.settings.collectAsStateWithLifecycle()
     val settings = loaded ?: return
     val state by model.graph.externalCamera.state.collectAsStateWithLifecycle()
+    val key by model.externalCameraKey.collectAsStateWithLifecycle()
     val scenes by model.scenes.collectAsStateWithLifecycle()
     val shown = scenes.active.showsFeed(FeedSource.EXTERNAL_CAMERA)
     HideWhileSharing(model)
@@ -213,7 +213,7 @@ fun ExternalCameraScreen(model: AppViewModel) {
                     else -> {
                         Text("相手の機器の RTMP の設定に、この2つを入れます。", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
                         CopyRow("アドレス（URL）", address)
-                        CopyRow("合言葉（ストリームキー）", settings.externalCameraKey, secret = true)
+                        key?.let { CopyRow("合言葉（ストリームキー）", it, secret = true) }
                         ConnectionLine(state.connected, if (state.connected) "つながっています" else "相手の機器を待っています")
                     }
                 }
@@ -232,9 +232,7 @@ fun ExternalCameraScreen(model: AppViewModel) {
                     })
                 }
                 FeedVolume(model, settings, FeedSource.EXTERNAL_CAMERA, "外部カメラの音量")
-                SecondaryButton("合言葉を新しくする", modifier = Modifier.fillMaxWidth(), onClick = {
-                    model.change { it.copy(externalCameraKey = ExternalCamera.newKey()) }
-                })
+                SecondaryButton("合言葉を新しくする", modifier = Modifier.fillMaxWidth(), onClick = model::renewCameraKey)
             }
         }
     }

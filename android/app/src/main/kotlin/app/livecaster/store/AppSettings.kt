@@ -18,9 +18,6 @@ import java.io.OutputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-@Serializable
-enum class Destination { ACCOUNT, STREAM_KEY }
-
 /** 端末内の曲。[title] は選んだときのファイル名。 */
 @Serializable
 data class BgmTrack(val uri: String, val title: String)
@@ -63,7 +60,7 @@ data class SoundSettings(
     }
 }
 
-/** 利用者が選んだこと。配信キーはここに入れない（[StreamKeyStore]）。 */
+/** 利用者が選んだこと。秘密はここに入れない（[StreamKeyStore]・[SecretStore]）。 */
 @Serializable
 data class AppSettings(
     /** 同意した、プライバシーポリシーと利用規約の版。0 なら、まだ。 */
@@ -103,7 +100,7 @@ data class AppSettings(
     val dimAfterMinutes: Int = 0,
     val readNotices: Set<String> = emptySet(),
     val externalCamera: Boolean = false,
-    /** 外部カメラの機器に打ち込む合言葉。はじめて入れたときに作る。 */
+    /** 前の版が、外部カメラの合言葉を置いていた所。いまは [SecretStore] に置き、開いたときに移して空にする。 */
     val externalCameraKey: String = "",
     /** 画面の配信に、端末の音も入れる。 */
     val screenAudio: Boolean = true,

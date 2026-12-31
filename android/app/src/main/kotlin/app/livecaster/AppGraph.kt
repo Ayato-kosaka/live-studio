@@ -1,5 +1,6 @@
 package app.livecaster
 
+import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -10,10 +11,14 @@ import app.livecaster.auth.GoogleAuthSession
 import app.livecaster.auth.SignInSession
 import app.livecaster.core.companion.CompanionHost
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.metrics.SessionLogDirectory
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.remote.Platform
 import app.livecaster.core.remote.RemoteContext
+import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.YOUTUBE_API_ORIGIN
+import app.livecaster.data.HistoryStore
+import app.livecaster.data.LocalData
 import app.livecaster.device.AndroidDeviceMonitor
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.feedback.FeedbackSender
@@ -48,25 +53,28 @@ import app.livecaster.remote.HttpsDownloader
 import app.livecaster.store.AppSettings
 import app.livecaster.store.AppSettingsSerializer
 import app.livecaster.store.AssetStore
-import app.livecaster.store.OpenSessionStore
-import app.livecaster.store.RecapStore
+import app.livecaster.store.SecretStore
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.store.ThumbnailStore
+import app.livecaster.store.save
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** アプリに1つだけ作るもの。試験では中身を差し替えて組み立てる。 */
 class AppGraph(
@@ -77,6 +85,7 @@ class AppGraph(
     val settings: DataStore<AppSettings>,
     val keys: StreamKeyStore,
     val assets: AssetStore,
+    val data: LocalData,
     val remote: RemoteConfigRepository,
     val feedback: FeedbackSender,
     foreground: ForegroundHost,
@@ -84,13 +93,15 @@ class AppGraph(
     val scope: CoroutineScope,
     directory: File,
     val recordingDirectory: File,
-    io: CoroutineDispatcher = Dispatchers.IO,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
     val network: LocalNetworks = AndroidLocalNetworks(context),
     screenCapture: ScreenCapture = AndroidScreenCapture(context),
     speech: SpeechRecognition = AndroidSpeech(context),
     companionPorts: List<Int> = CompanionHost.DEFAULT_PORTS,
     /** コメントに付いてくる絵を取りに行く口。 */
     val images: Downloader = HttpsDownloader,
+    /** このアプリが端末に持つものを全部消して、アプリを終える。断られたら false。 */
+    private val eraseApp: () -> Boolean = { context.getSystemService(ActivityManager::class.java).clearApplicationUserData() },
 ) {
     val legal: Legal by lazy { Legal.read(context.assets) }
     val consent by lazy { Consent(settings, legal.version) }
@@ -98,7 +109,7 @@ class AppGraph(
     /** このアプリの画面が見えているか。 */
     val visible = MutableStateFlow(false)
     val scenes = SceneRepository(parts.sceneStore)
-    val recaps = RecapStore(directory, io, parts.clock::epochMs)
+    val history = data.history
     val thumbnails = ThumbnailStore(context, File(directory, "thumbnails"), io)
     val broadcasts = MadeBroadcasts(directory, parts.liveApi, parts.studio, scope, parts.clock::epochMs, io)
     val controller = LiveController(
@@ -107,8 +118,7 @@ class AppGraph(
         settingsStore = settings,
         scenes = scenes,
         keys = keys,
-        openSessions = OpenSessionStore(directory, io),
-        recaps = recaps,
+        history = history,
         broadcasts = broadcasts,
         fetchedRemote = remote.config,
         foreground = foreground,
@@ -120,8 +130,8 @@ class AppGraph(
         engine = parts.engine,
         network = network,
         clock = parts.clock,
-        key = combine(settings.data, controller.remote, controller.inUse) { s, config, inUse ->
-            s.externalCameraKey.takeIf { s.externalCamera && it.isNotEmpty() && inUse && config.isOn(Feature.EXTERNAL_CAMERA) }
+        key = combine(settings.data, data.secrets.externalCameraKey, controller.remote, controller.inUse) { s, key, config, inUse ->
+            key?.takeIf { s.externalCamera && inUse && config.isOn(Feature.EXTERNAL_CAMERA) }
         },
         scene = controller.shownScene,
         scope = scope,
@@ -206,8 +216,14 @@ class AppGraph(
         scope.launch {
             scenes.load()
             assets.load()
+            settings.data.map { it.standbyImageId }.distinctUntilChanged().collect(data.studio::useStandbyImage)
         }
-        scope.launch { controller.loadRecaps() }
+        scope.launch { moveCameraKey() }
+        scope.launch {
+            controller.forgetExpired()
+            // ログアウトの途中で落ちていたら、消し終える。
+            if ((auth == null || auth.state.value == AuthState.SIGNED_OUT) && history.hasAccountData()) controller.forgetAccount()
+        }
         scope.launch { controller.remote.collect { parts.limitQuota(it.decision.quotaPerDevice) } }
         scope.launch {
             remote.loadSaved()
@@ -221,6 +237,25 @@ class AppGraph(
         }
     }
 
+    /** 外部カメラの合言葉を新しくする。残せなければ false。 */
+    suspend fun renewCameraKey(): Boolean = withContext(io) { data.secrets.write(SecretStore.CAMERA_KEY, ExternalCamera.newKey()) }
+
+    /** 前の版が設定の中に平文で書いた合言葉を、移してから消す。移せなければ、次に開いたときにやり直す。 */
+    private suspend fun moveCameraKey() {
+        withContext(io) { data.secrets.load() }
+        val old = settings.data.first().externalCameraKey
+        if (old.isEmpty()) return
+        val moved = data.secrets.externalCameraKey.value != null || withContext(io) { data.secrets.write(SecretStore.CAMERA_KEY, old) }
+        if (moved) settings.save { it.copy(externalCameraKey = "") }
+    }
+
+    /** この端末のデータを全部消す（仕様8章）。うまくいけばアプリが終わる。配信中は呼ばない。 */
+    suspend fun eraseEverything(): Boolean {
+        // Google の側の許可も外す。消したあとでは、外しに行けない。
+        if (auth != null && auth.state.value != AuthState.SIGNED_OUT) auth.signOut()
+        return eraseApp()
+    }
+
     private companion object {
         const val REFRESH_REMOTE_MS = 60 * 60_000L
     }
@@ -228,17 +263,36 @@ class AppGraph(
 
 /** 端末の試験は、[createGraph] だけを差し替えた子を使う（接続先と、カメラの代わりの絵）。 */
 open class LiveCasterApp : Application() {
-    val graph: AppGraph by lazy { createGraph().also { it.start() } }
+    private val created = lazy {
+        createGraph().also {
+            it.start()
+            CleanUpService.schedule(this)
+        }
+    }
+    val graph: AppGraph by created
+
+    private val recordingDirectory by lazy { File(getExternalFilesDir(null) ?: filesDir, "recordings") }
+
+    // 控えと機種変更の対象外の場所。
+    private val data by lazy { LocalData(this, noBackupFilesDir, recordingDirectory, AndroidKeystoreKey("secrets")) }
+
+    /** 期限の来た YouTube のデータを消す。画面を開いていなければ、映像の部品を作らず、通信もしない。 */
+    suspend fun forgetExpired() {
+        if (created.isInitialized()) return graph.controller.forgetExpired()
+        data.history.tidy()
+        val scope = CoroutineScope(currentCoroutineContext())
+        MadeBroadcasts(noBackupFilesDir, live = null, studio = null, scope, System::currentTimeMillis).forgetExpired()
+        SessionLogDirectory(File(noBackupFilesDir, "sessions")).forgetYouTube(System.currentTimeMillis() - HistoryStore.KEEP_YOUTUBE_MS)
+    }
 
     protected open fun createGraph(): AppGraph {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1) + safetyNet("LiveCaster"))
-        // 控えと機種変更の対象外の場所。
         val directory = noBackupFilesDir
-        val auth = if (BuildConfig.GOOGLE_SIGN_IN) GoogleAuthSession(this, directory) else null
-        val assets = AssetStore(this, File(filesDir, "assets"))
+        val auth = if (BuildConfig.GOOGLE_SIGN_IN) GoogleAuthSession(this, directory, data.secrets) else null
+        val assets = AssetStore(this, File(filesDir, "assets"), data.studio)
         return AppGraph(
             context = this,
-            parts = DefaultLiveParts(this, auth, assets, directory, YOUTUBE_API_ORIGIN, apiKey = BuildConfig.YOUTUBE_API_KEY),
+            parts = DefaultLiveParts(this, auth, assets, data.studio, directory, YOUTUBE_API_ORIGIN, apiKey = BuildConfig.YOUTUBE_API_KEY),
             device = AndroidDeviceMonitor(this),
             auth = auth,
             settings = DataStoreFactory.create(
@@ -249,6 +303,7 @@ open class LiveCasterApp : Application() {
             ),
             keys = StreamKeyStore(File(directory, "stream-key"), AndroidKeystoreKey("stream-key")),
             assets = assets,
+            data = data,
             remote = RemoteConfigRepository(
                 url = BuildConfig.REMOTE_CONFIG_URL,
                 directory = directory,
@@ -258,7 +313,7 @@ open class LiveCasterApp : Application() {
             foreground = ServiceForegroundHost(this),
             scope = scope,
             directory = directory,
-            recordingDirectory = File(getExternalFilesDir(null) ?: filesDir, "recordings"),
+            recordingDirectory = recordingDirectory,
         )
     }
 }

@@ -9,6 +9,7 @@ import app.livecaster.core.chat.ChatDisplay
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.chat.ChatHub
 import app.livecaster.core.chat.ChatHubState
+import app.livecaster.core.chat.EarlierSupport
 import app.livecaster.core.control.NetworkInput
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.DefaultQualityController
@@ -241,8 +242,13 @@ class FakeChatHub : ChatHub {
     var reading: String? = null
         private set
 
-    override fun start(liveChatId: String) {
+    /** 読み始めるときに渡された、前の分。 */
+    var earlier = EarlierSupport()
+        private set
+
+    override fun start(liveChatId: String, earlier: EarlierSupport) {
         reading = liveChatId
+        this.earlier = earlier
         state.value = state.value.copy(connection = ChatConnection.LIVE)
     }
 

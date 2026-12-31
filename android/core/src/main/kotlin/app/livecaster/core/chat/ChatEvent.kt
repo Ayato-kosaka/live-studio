@@ -3,7 +3,7 @@ package app.livecaster.core.chat
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** 投稿した人。配信中だけ持ち、30日を超えて保存しない（仕様8章）。 */
+/** 投稿した人。普通のコメントの分は配信中だけ持つ。保存するのは投げ銭・加入の名前だけで、28日で消す（仕様8章）。 */
 @Serializable
 data class ChatAuthor(
     val channelId: String,

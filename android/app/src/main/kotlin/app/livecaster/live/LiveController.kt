@@ -8,6 +8,7 @@ import app.livecaster.BuildConfig
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.chat.ChatHub
+import app.livecaster.core.chat.EarlierSupport
 import app.livecaster.core.chat.QuotaPacer
 import app.livecaster.core.chat.SpamSuspect
 import app.livecaster.core.control.ControlInput
@@ -19,6 +20,7 @@ import app.livecaster.core.control.QualityState
 import app.livecaster.core.control.Resolution
 import app.livecaster.core.control.ThermalInput
 import app.livecaster.core.encoded.VideoCodec
+import app.livecaster.core.metrics.InsightsRecorder
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.metrics.MetricSample
 import app.livecaster.core.metrics.SessionHeader
@@ -48,6 +50,8 @@ import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.PublicLive
 import app.livecaster.core.youtube.StatisticsApi
+import app.livecaster.data.HistoryStore
+import app.livecaster.data.SessionStart
 import app.livecaster.device.DeviceMonitor
 import app.livecaster.media.BgmSettings
 import app.livecaster.media.CameraCapabilities
@@ -70,9 +74,7 @@ import app.livecaster.scene.withScene
 import app.livecaster.store.AppSettings
 import app.livecaster.store.Destination
 import app.livecaster.store.OpenSession
-import app.livecaster.store.OpenSessionStore
 import app.livecaster.store.Recap
-import app.livecaster.store.RecapStore
 import app.livecaster.store.SoundSettings
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.store.save
@@ -136,8 +138,7 @@ class LiveController(
     private val settingsStore: DataStore<AppSettings>,
     private val scenes: SceneRepository,
     private val keys: StreamKeyStore,
-    private val openSessions: OpenSessionStore,
-    private val recaps: RecapStore,
+    private val history: HistoryStore,
     private val broadcasts: MadeBroadcasts,
     private val fetchedRemote: StateFlow<RemoteConfig>,
     private val foreground: ForegroundHost,
@@ -194,7 +195,22 @@ class LiveController(
     /** 映像に出している場面。端末・遠隔設定で使えないものは除き、オープニングなどの重ねたものを入れてある。 */
     val shownScene: StateFlow<Scene> = shown.asStateFlow()
     private val reaction = MutableStateFlow<Reaction?>(null)
-    private val alerts = AlertQueue { shown.value.layers.firstNotNullOfOrNull { it as? Layer.Alert } }
+    private val alerts = AlertQueue(
+        layer = { shown.value.layers.firstNotNullOfOrNull { it as? Layer.Alert } },
+        // 続けて落ちたときに二度鳴らさないように、1秒のまとめを待たずに書く。
+        onTurn = { event ->
+            session?.let { live ->
+                live.record?.let { record ->
+                    record.alerted(event)
+                    live.jobs.launch { record.flush() }
+                }
+            }
+        },
+    )
+    private val totals = MutableStateFlow<SessionInsights?>(null)
+
+    /** いまの枠の投げ銭・加入の合計。途中で落ちて続けたときは、前の分も入る。まだ無ければ null。 */
+    val supportTotals: StateFlow<SessionInsights?> = totals.asStateFlow()
 
     init {
         scope.launch {
@@ -436,6 +452,7 @@ class LiveController(
      */
     private suspend fun letGo(live: Session) {
         live.stopJobs()
+        live.record?.flush()
         parts.chat?.stop()
         engine.removeSink(live.publisher)
         live.publisher.close()
@@ -555,22 +572,24 @@ class LiveController(
         if (video is EngineState.Failed) return video.toStartFailure()
         if (reached is PublishState.Failed) return reached.cause.toStartFailure()
 
-        val open = OpenSession(
-            sessionId = id,
-            startedAtEpochMs = live.log.header.startedAtEpochMs,
-            destination = if (broadcast == null) Destination.STREAM_KEY else Destination.ACCOUNT,
-            orientation = setting.orientation,
-            broadcastId = broadcast?.id,
-            title = live.title,
+        val record = history.begin(
+            SessionStart(
+                header = live.log.header,
+                destination = if (broadcast == null) Destination.STREAM_KEY else Destination.ACCOUNT,
+                orientation = setting.orientation,
+                target = config.target,
+                titleInput = (request as? StartRequest.NewBroadcast)?.title,
+                broadcast = broadcast,
+            ),
         )
-        openSessions.write(open)
         madeBroadcastId?.let { broadcasts.used(it) }
         madeBroadcastId = null
+        live.record = record
+        live.jobs.launch { record.run() }
         current.update { it.copy(stage = Stage.LIVE, startedAtMs = parts.clock.monotonicMs()) }
         live.mark(MarkKind.STREAM_STARTED)
         remote.value.decision.ignored.takeIf { it.isNotEmpty() }?.let { live.mark(MarkKind.ERROR, "remote: ${it.joinToString()}") }
         run(live, broadcast)
-        if (parts.chat != null) live.jobs.launch { keepInsights(live, open) }
         if (request is StartRequest.NewBroadcast && broadcast != null) live.jobs.launch { finishSetup(broadcast.id, request) }
         if (opening != null) runOpening(live, opening.durationMs)
         if (setting.autoRecord) startRecording()
@@ -677,17 +696,14 @@ class LiveController(
         // 公開の配信を読んでいるだけのときは、消すことも止めることもできないので、選び出さない。
         if (broadcast != null) live.jobs.launch { chat.batches("spam").collect(spam::accept) }
         live.jobs.launch { chat.hidden.collect { people -> spam.hide(people.mapTo(HashSet()) { it.channelId }) } }
-        live.jobs.launch { chat.batches("insights").collect { live.insights.accept(it.events, parts.clock.epochMs()) } }
+        live.jobs.launch { chat.batches("support").collect { receive(live, chat, it.events) } }
         live.jobs.launch {
             current.map { it.publicLive }.distinctUntilChangedBy { it?.videoId }.collectLatest { if (it != null) watchPublic(live, it) }
         }
-        // つないだ直後には、始める前の投げ銭も届く。もう一度鳴らさない。
-        val since = live.log.header.startedAtEpochMs - CLOCK_SLACK_MS
-        live.jobs.launch { chat.batches("alert").collect { batch -> alerts.offer(batch.events.filter { it.publishedAtMs >= since && !it.isHidden(chat) }) } }
         live.jobs.launch {
             combine(current.distinctUntilChangedBy { it.chatId }, remote) { now, config ->
                 now.chatId.takeIf { config.isOn(Feature.CHAT) && (now.publicLive == null || config.isOn(Feature.PUBLIC_CHAT)) }
-            }.distinctUntilChanged().collect { id -> if (id != null) chat.start(id) else chat.stop() }
+            }.distinctUntilChanged().collect { id -> if (id != null) chat.start(id, earlierSupport(live)) else chat.stop() }
         }
         live.jobs.launch {
             chat.state.map { it.connection }.distinctUntilChanged().collect {
@@ -701,6 +717,35 @@ class LiveController(
     /** 隠している人の投げ銭は、映像に出さない。 */
     private fun ChatEvent.isHidden(chat: ChatHub): Boolean = authorOrNull?.let { who -> chat.hidden.value.any { it.channelId == who.channelId } } == true
 
+    /** 届いた順に、書いて、数えて、鳴らす。 */
+    private fun receive(live: Session, chat: ChatHub, events: List<ChatEvent>) {
+        live.record?.chat(events)
+        live.insights.accept(events, parts.clock.epochMs())
+        val support = events.filterIsInstance<ChatEvent.Support>()
+        if (support.isEmpty()) return
+        support.forEach(live.support::restore)
+        totals.value = live.support.snapshot()
+        val (hidden, shown) = support.filter { it.publishedAtMs >= live.alertsSinceMs }.partition { it.isHidden(chat) }
+        hidden.forEach { live.record?.alerted(it) }
+        alerts.offer(shown)
+    }
+
+    /**
+     * いま読む枠で、前に受け取ったもの。途中で落ちて続けたときと、コメントを読み直したときに、一覧と合計を戻し、二度鳴らさない。
+     * 落ちる前に知らせ終えていなかった分のうち、この回に入ってから送られたものは、ここで鳴らす。
+     */
+    private suspend fun earlierSupport(live: Session): EarlierSupport {
+        val id = current.value.run { broadcast?.id ?: publicLive?.videoId } ?: return EarlierSupport()
+        live.record?.flush()
+        val earlier = history.earlier(id)
+        live.support = InsightsRecorder(0).also { all -> earlier.support.events.forEach(all::restore) }
+        totals.value = live.support.snapshot().takeUnless { it.isEmpty }
+        alerts.remember(earlier.support.events)
+        // 読み直しただけのときは、もう順番を待っている。
+        if (live.readIds.add(id)) alerts.offer(earlier.waiting.filter { it.publishedAtMs >= live.alertsSinceMs })
+        return earlier.support
+    }
+
     private suspend fun abandonStart() {
         val live = session
         session = null
@@ -712,6 +757,7 @@ class LiveController(
             engine.stop()
             live.log.finish()
             parts.sessionLogs.delete(live.id)
+            live.record?.discard()
         }
         // 映像を止めてから消す。届いていると、消しているあいだに始まる。
         madeBroadcastId?.let(broadcasts::discard)
@@ -736,7 +782,6 @@ class LiveController(
         val broadcastId = current.value.broadcast?.id
         val leftOpen = completeBroadcast && live.api != null && broadcastId != null && !complete(live.api, broadcastId)
         val summary = live.log.finish()
-        openSessions.clear()
         val recap = Recap(
             summary = summary,
             title = current.value.broadcast?.title ?: live.title,
@@ -746,7 +791,8 @@ class LiveController(
             leftOpenBroadcastId = broadcastId.takeIf { leftOpen },
             insights = live.insights.snapshot().takeUnless { it.isEmpty },
         )
-        recaps.add(recap).forEach { parts.sessionLogs.delete(it.id) }
+        live.record?.finish(if (live.signedOut) recap.withoutYouTube() else recap)
+        if (live.signedOut) parts.sessionLogs.forgetYouTube(Long.MAX_VALUE)
         if (remote.value.isOn(Feature.PERSONALIZATION)) learn(live)
         session = null
         foreground.leave()
@@ -756,6 +802,7 @@ class LiveController(
 
     private fun leaveStage(recapId: String?) {
         spam.clear()
+        totals.value = null
         clearStage()
         ignoreSuggestion = false
         current.update {
@@ -783,49 +830,64 @@ class LiveController(
         val api = parts.liveApi ?: return false
         val id = recap.leftOpenBroadcastId ?: return true
         if (!complete(api, id)) return false
-        recaps.add(recap.copy(leftOpenBroadcastId = null))
+        history.completed(id)
         return true
     }
 
     // ---- 途中で落ちたあと
 
-    /** 途中で落ちた配信があれば返す。 */
-    suspend fun interrupted(): OpenSession? = if (current.value.isOnAir) null else openSessions.read()
+    /** 途中で落ちた、続けられる配信があれば返す。 */
+    suspend fun interrupted(): OpenSession? {
+        // 終えている途中の回は、まだ「配信中」の印が付いている。
+        if (current.value.isOnAir || session != null) return null
+        val open = history.interrupted() ?: return null
+        // 枠の記録が、期限かログアウトで消えている。どの枠に続けるかが分からない。
+        if (open.destination == Destination.ACCOUNT && open.broadcastId == null) {
+            keepInterrupted(open)
+            return null
+        }
+        return open
+    }
 
     /** 落ちた配信のまとめを、残っている記録から作って残す。続けるとき・やめるときの両方で、先に呼ぶ。 */
     suspend fun keepInterrupted(interrupted: OpenSession) {
-        openSessions.clear()
-        val summary = parts.sessionLogs.summary(interrupted.sessionId) ?: return
         val files = recordingDirectory.listFiles().orEmpty()
             // 書きかけ（.part）は再生できず、次の録画を始めるときに消える。
             .filter { it.isFile && it.extension == "mp4" && it.lastModified() >= interrupted.startedAtEpochMs }
             .sortedBy(File::lastModified)
-        recaps.add(
-            Recap(
-                summary = summary,
-                title = interrupted.title,
-                watchUrl = interrupted.broadcastId?.let { "https://www.youtube.com/watch?v=$it" },
-                recordings = files.map(File::getPath),
-                recordingInterrupted = files.isNotEmpty(),
-                insights = interrupted.insights,
-            ),
-        ).forEach { parts.sessionLogs.delete(it.id) }
+        history.closeInterrupted(interrupted.sessionId, parts.sessionLogs.summary(interrupted.sessionId), files)
     }
 
-    /** 受け取ってから30日を過ぎた、YouTube の数を消す（仕様8章）。アプリを開いたときに、まとめを読むのと一緒に行う。 */
-    suspend fun loadRecaps() {
-        recaps.load()
-        parts.sessionLogs.forgetYouTube(parts.clock.epochMs() - RecapStore.KEEP_YOUTUBE_MS)
+    // ---- YouTube から受け取ったものを消す（仕様8章）
+
+    /** 期限の来たものを消してから、まとめを出す。アプリを開いたとき・まとめを開く前・1日1回の裏の処理で呼ぶ。配信中は何もしない。 */
+    suspend fun forgetExpired() {
+        if (current.value.isOnAir || session != null) return
+        history.tidy()
+        broadcasts.forgetExpired()
+        parts.sessionLogs.forgetYouTube(parts.clock.epochMs() - HistoryStore.KEEP_YOUTUBE_MS)
     }
 
-    /** YouTube から受け取ったものを、終わった回の全部から消す。ログアウトして、許可を取り消したとき。 */
-    suspend fun forgetYouTube() {
-        recaps.forgetYouTube()
+    /** ログアウトした。ログインして受け取ったものを、すぐ全部消す。配信中なら、この回にもう書かない。消せなければ false。 */
+    suspend fun forgetAccount(): Boolean {
         broadcasts.forgetYouTube()
         val live = session
-        if (live == null) openSessions.read()?.let { openSessions.write(it.copy(title = "", insights = null)) }
-        parts.sessionLogs.forgetYouTube(live?.log?.header?.startedAtEpochMs ?: Long.MAX_VALUE)
+        if (live?.api != null) {
+            live.signedOut = true
+            live.record?.forgetYouTube()
+            totals.value = null
+        }
+        return history.forgetAccount().also { forgetLogs(live) }
     }
+
+    /** ログインなしで受け取ったものも消す。配信中は呼ばない。 */
+    suspend fun forgetYouTube(): Boolean {
+        broadcasts.forgetYouTube()
+        return history.forgetYouTube().also { forgetLogs(session) }
+    }
+
+    /** 書いている途中の回の計測には触らない。終えたときに消す。 */
+    private suspend fun forgetLogs(live: Session?) = parts.sessionLogs.forgetYouTube(live?.log?.header?.startedAtEpochMs ?: Long.MAX_VALUE)
 
     private suspend fun complete(api: LiveApi, id: String): Boolean {
         repeat(COMPLETE_ATTEMPTS) { attempt ->
@@ -965,7 +1027,9 @@ class LiveController(
         live.sceneUse.tick(scenes.collection.value.activeSceneId)
         live.effectUse.tick(shownEffects)
         live.markChanges(featuresInUse(live), engine.problems.value.active)
-        live.log.append(sample(live, now, network))
+        val sample = sample(live, now, network)
+        live.log.append(sample)
+        live.record?.sample(sample)
         current.update { it.copy(sentKbps = network.sentKbps) }
     }
 
@@ -1042,6 +1106,7 @@ class LiveController(
             try {
                 val now = api.broadcast(id)
                 current.update { it.copy(broadcast = now) }
+                live.record?.broadcast(now)
                 if (now.status == BroadcastStatus.COMPLETE || now.status == BroadcastStatus.REVOKED) return
                 live.reachedLive = live.reachedLive || now.status == BroadcastStatus.LIVE
                 val streamId = now.boundStreamId
@@ -1065,7 +1130,7 @@ class LiveController(
     private suspend fun watchStatistics(live: Session, api: StatisticsApi, id: String) = keepReading {
         val now = api.statistics(id)
         current.update { it.copy(viewers = now.viewers, likes = now.likes) }
-        live.insights.statistics(parts.clock.epochMs(), now.viewers, now.likes)
+        count(live, now.viewers, now.likes)
     }
 
     private suspend fun watchPublic(live: Session, public: PublicLive) {
@@ -1076,7 +1141,12 @@ class LiveController(
 
     private fun show(live: Session, viewers: Long?) {
         current.update { it.copy(viewers = viewers) }
-        live.insights.statistics(parts.clock.epochMs(), viewers, likes = null)
+        count(live, viewers, likes = null)
+    }
+
+    private fun count(live: Session, viewers: Long?, likes: Long?) {
+        live.insights.statistics(parts.clock.epochMs(), viewers, likes)
+        live.record?.statistics(viewers, likes)
     }
 
     private val pacer = QuotaPacer()
@@ -1092,23 +1162,13 @@ class LiveController(
         }
     }
 
-    /** 途中で落ちても移り変わりが残るように、ときどき書いておく。変わっていなければ書かない。 */
-    private suspend fun keepInsights(live: Session, open: OpenSession) {
-        var last: SessionInsights? = null
-        while (true) {
-            delay(INSIGHTS_EVERY_MS)
-            val now = live.insights.snapshot()
-            if (now.isEmpty || now == last) continue
-            last = now
-            openSessions.write(open.copy(insights = now))
-        }
-    }
-
     /** 配信キーで配信しているときに、公開の配信の URL からコメントを読み始める（F-35）。探せなければ [LiveApiException]。 */
     suspend fun readPublicChat(urlOrId: String): PublicLive? {
         val api = parts.publicChat ?: return null
         val found = api.find(urlOrId)
         if (found.liveChatId == null) return null
+        // 読み始める前に、どの枠の分かを決めておく。
+        session?.takeIf { it.api == null }?.record?.watch(found)
         current.update { if (it.stage == Stage.LIVE && it.broadcast == null) it.copy(publicLive = found) else it }
         return found
     }
@@ -1220,6 +1280,8 @@ class LiveController(
             try {
                 val updated = api.updateBroadcast(id, title, privacy)
                 current.update { it.copy(broadcast = updated, apiProblem = false) }
+                live.record?.title(title)
+                live.record?.broadcast(updated)
             } catch (_: LiveApiException) {
                 current.update { it.copy(apiProblem = true) }
             }
@@ -1256,9 +1318,13 @@ class LiveController(
         current.update { it.copy(recording = state) }
         val live = session ?: return
         when (state) {
-            is RecordingState.On -> if (before !is RecordingState.On) live.mark(MarkKind.RECORDING_STARTED)
+            is RecordingState.On -> {
+                if (before !is RecordingState.On) live.mark(MarkKind.RECORDING_STARTED)
+                state.fileName?.let { live.record?.recording(it, state.part, parts.clock.epochMs()) }
+            }
             is RecordingState.Finished -> {
                 live.recordings += state.files
+                live.record?.recorded(state.files)
                 val failure = state.failure
                 if (failure == null) {
                     live.mark(MarkKind.RECORDING_STOPPED)
@@ -1307,8 +1373,6 @@ class LiveController(
     }
 
     private companion object {
-        /** 端末の時計と YouTube の時計のずれとして見込む分。 */
-        const val CLOCK_SLACK_MS = 10_000L
         const val MIN_KBPS = 1_000
         const val TAG = "LiveController"
         const val RESTART_DELAY_MS = 3_000L
@@ -1333,7 +1397,6 @@ class LiveController(
         const val GO_LIVE_POLL_MS = 5_000L
         const val BROADCAST_CHECK_MS = 5 * 60_000L
 
-        const val INSIGHTS_EVERY_MS = 60_000L
         const val COMPLETE_ATTEMPTS = 3
         const val API_TIMEOUT_MS = 15_000L
     }

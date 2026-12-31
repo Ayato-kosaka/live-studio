@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.StatFs
 import android.provider.OpenableColumns
 import app.livecaster.core.LiveCasterJson
+import app.livecaster.data.StoredAsset
+import app.livecaster.data.StudioStore
 import app.livecaster.media.overlay.FrameSequence
 import java.io.File
 import java.io.IOException
@@ -45,6 +47,8 @@ sealed interface ImportResult {
 class AssetStore(
     context: Context,
     private val directory: File,
+    /** 一覧の控え。中身はファイルそのものが正。 */
+    private val catalog: StudioStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val resolver = context.applicationContext.contentResolver
@@ -53,7 +57,7 @@ class AssetStore(
     /** 新しい順。 */
     val assets: StateFlow<List<Asset>> = listed.asStateFlow()
 
-    /** 名前の控えの読み書きを、1つずつにする。 */
+    /** ファイルと控えを、1つずつ変える。 */
     private val mutex = Mutex()
 
     /** 場面の `assetId` から中身を引く。 */
@@ -64,7 +68,15 @@ class AssetStore(
     suspend fun load() = withContext(io) {
         mutex.withLock {
             directory.listFiles()?.filter { it.extension == "tmp" }?.forEach { it.delete() }
-            refresh(titles())
+            val old = oldTitles()
+            val found = directory.listFiles().orEmpty().mapNotNull { file ->
+                KINDS[file.extension]?.let { Asset(file.name, it, old[file.name].orEmpty(), file.length(), file.lastModified()) }
+            }
+            val known = catalog.matchAssets(found.map { it.toStored() })
+            // 移し終えたら、前の控えは要らない。
+            if (known != null) index.delete()
+            val titles = known.orEmpty().associate { it.id to it.title }
+            show(found.map { it.copy(title = titles[it.id] ?: it.title) })
         }
     }
 
@@ -117,12 +129,15 @@ class AssetStore(
         }
     }
 
-    suspend fun remove(assetId: String) = withContext(io) {
+    /** 場面で使っていれば、消さずに false。 */
+    suspend fun remove(assetId: String): Boolean = withContext(io) {
         mutex.withLock {
-            file(assetId)?.delete()
-            val rest = titles() - assetId
-            save(rest)
-            refresh(rest)
+            catalog.removeAsset(assetId).also { removed ->
+                if (removed) {
+                    file(assetId)?.delete()
+                    show(listed.value.filter { it.id != assetId })
+                }
+            }
         }
     }
 
@@ -221,42 +236,33 @@ class AssetStore(
 
     private suspend fun place(temporary: File, extension: String, title: String): String = mutex.withLock {
         val name = "${temporary.nameWithoutExtension}.$extension"
-        if (!temporary.renameTo(File(directory, name))) {
+        val file = File(directory, name)
+        if (!temporary.renameTo(file)) {
             temporary.delete()
             throw IOException("置けない")
         }
-        val all = titles() + (name to title)
-        save(all)
-        refresh(all)
+        val asset = Asset(name, KINDS.getValue(extension), title, file.length(), file.lastModified())
+        // 控えに残せなくても、素材は使える。次に開いたときに、ファイルから足す。
+        catalog.addAsset(asset.toStored())
+        show(listed.value + asset)
         name
     }
 
-    // ---- 一覧。中身はファイルそのものが正で、控えには名前だけを持つ。
+    private fun show(all: List<Asset>) {
+        listed.value = all.sortedByDescending { it.addedAtMs }
+    }
 
+    private fun Asset.toStored() = StoredAsset(id, kind.name, title, bytes, addedAtMs)
+
+    /** 前の版が、名前だけを控えていたファイル。 */
     private val index = File(directory, ".titles.json")
 
-    private fun titles(): Map<String, String> = try {
+    private fun oldTitles(): Map<String, String> = try {
         LiveCasterJson.decodeFromString<Map<String, String>>(index.readText())
     } catch (_: IOException) {
         emptyMap()
     } catch (_: SerializationException) {
         emptyMap()
-    }
-
-    /** 名前を残せなくても、素材は使える。 */
-    private fun save(titles: Map<String, String>) {
-        try {
-            index.writeText(LiveCasterJson.encodeToString(titles))
-        } catch (_: IOException) {
-            index.delete()
-        }
-    }
-
-    private fun refresh(titles: Map<String, String>) {
-        listed.value = directory.listFiles().orEmpty().mapNotNull { file ->
-            val kind = KINDS[file.extension] ?: return@mapNotNull null
-            Asset(file.name, kind, titles[file.name].orEmpty(), file.length(), file.lastModified())
-        }.sortedByDescending { it.addedAtMs }
     }
 
     companion object {

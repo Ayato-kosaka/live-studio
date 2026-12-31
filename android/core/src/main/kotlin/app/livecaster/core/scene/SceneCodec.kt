@@ -2,6 +2,7 @@ package app.livecaster.core.scene
 
 import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.qr.QrCode
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
@@ -33,20 +34,44 @@ object SceneCodec {
     /** 「無し」（文字のふち・下地）も書く。省くと、読むときに既定の黒いふちへ戻ってしまう。iOS も同じ形で書く。 */
     private val json = Json(LiveCasterJson) { explicitNulls = true }
 
+    private val LAYERS = ListSerializer(Layer.serializer())
+
     private val COLOR = Regex("#[0-9A-Fa-f]{8}")
 
-    fun encode(collection: SceneCollection): String {
+    /** [url] で、ウィジェットの URL を別の字（保管の番号）に替えて書ける。URL は、それ自体が鍵になることがあるため。 */
+    fun encode(collection: SceneCollection, url: (Scene, Layer.Widget) -> String = { _, widget -> widget.url }): String {
         validate(collection)
-        return json.encodeToString(SceneCollection.serializer(), collection)
+        return json.encodeToString(SceneCollection.serializer(), collection.copy(scenes = collection.scenes.map { it.withUrls(url) }))
     }
 
+    /** 場面1枚の部品だけを書く。 */
+    fun encodeLayers(scene: Scene, url: (Scene, Layer.Widget) -> String): String {
+        validate(scene)
+        return json.encodeToString(LAYERS, scene.withUrls(url).layers)
+    }
+
+    /** [scene] に、[encodeLayers] で書いた部品を入れて返す。[url] は、書いてある字から URL に戻す。 */
+    fun decodeLayers(scene: Scene, layers: String, url: (String) -> String): Scene {
+        val read = try {
+            scene.copy(layers = LiveCasterJson.decodeFromString(LAYERS, layers))
+        } catch (e: IllegalArgumentException) {
+            throw SceneFormatException("部品の形が正しくない（${e.javaClass.simpleName}）")
+        }
+        return read.withUrls { _, widget -> url(widget.url) }.also(::validate)
+    }
+
+    private fun Scene.withUrls(url: (Scene, Layer.Widget) -> String) =
+        copy(layers = layers.map { if (it is Layer.Widget) it.copy(url = url(this, it)) else it })
+
     /** @throws SceneFormatException 壊れている、または新しい版のアプリが保存したもの。呼ぶ側は元の保存を消さずに残す。 */
-    fun decode(json: String): SceneCollection {
+    fun decode(json: String, url: (String) -> String = { it }): SceneCollection {
         val collection = try {
             val version = LiveCasterJson.parseToJsonElement(json).jsonObject["version"]?.jsonPrimitive?.int
                 ?: throw SceneFormatException("版が書かれていない")
             if (version > VERSION) throw SceneFormatException("新しい版（$version）で保存された場面")
-            LiveCasterJson.decodeFromString(SceneCollection.serializer(), json)
+            LiveCasterJson.decodeFromString(SceneCollection.serializer(), json).let { read ->
+                read.copy(scenes = read.scenes.map { scene -> scene.withUrls { _, widget -> url(widget.url) } })
+            }
         } catch (e: IllegalArgumentException) {
             // SerializationException もこの仲間。元の例外の文には JSON の一部（ウィジェットの URL）が入りうるので、引き継がない。
             throw SceneFormatException("場面の形が正しくない（${e.javaClass.simpleName}）")

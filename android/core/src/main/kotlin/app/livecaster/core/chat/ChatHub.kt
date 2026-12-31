@@ -67,6 +67,14 @@ data class ChatDisplay(
     val skippedTexts: Long = 0,
 )
 
+/** 同じ配信の前の回までに受け取った投げ銭・加入。アプリが落ちたあとの続きで、一覧に戻し、二度知らせないために渡す。 */
+class EarlierSupport(
+    /** 古い順。消された分も入れる（もう一度届いたときに、受け手に渡さないため）。 */
+    val events: List<ChatEvent.Support> = emptyList(),
+    /** [events] のうち、消された分の ID。一覧に戻さない。 */
+    val removedIds: Set<String> = emptySet(),
+)
+
 /** 受け手に渡す束。 */
 data class ChatBatch(
     /** 届いた順。重複は除いてある。 */
@@ -105,8 +113,11 @@ interface ChatHub {
      */
     fun batches(subscriber: String): Flow<ChatBatch>
 
-    /** 取得を始める。既に同じ [liveChatId] で動いていれば何もしない。別の ID なら、前のものを止めて数を 0 から始める。 */
-    fun start(liveChatId: String)
+    /**
+     * 取得を始める。既に同じ [liveChatId] で動いていれば何もしない。別の ID なら、前のものを止めて数を 0 から始める。
+     * [earlier] は、別の ID で始めるときだけ使う。一覧には出すが、受け手には渡さず、数にも入れない。
+     */
+    fun start(liveChatId: String, earlier: EarlierSupport = EarlierSupport())
 
     /** 取得を止める。画面の表示と固定は残す。 */
     fun stop()

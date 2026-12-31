@@ -6,19 +6,21 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.livecaster.FakeDevice
 import app.livecaster.FakeForeground
+import app.livecaster.TestApp
 import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.youtube.AuthSession
 import app.livecaster.core.youtube.AuthState
+import app.livecaster.core.youtube.BroadcastSetup
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.IngestStatus
-import app.livecaster.core.youtube.BroadcastSetup
 import app.livecaster.core.youtube.Latency
 import app.livecaster.core.youtube.LiveApi
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
+import app.livecaster.data.LocalData
 import app.livecaster.fake.FakeEngine
 import app.livecaster.fake.FakePublisher
 import app.livecaster.fakeyt.FakeOptions
@@ -29,8 +31,6 @@ import app.livecaster.scene.SceneRepository
 import app.livecaster.store.AppSettings
 import app.livecaster.store.AppSettingsSerializer
 import app.livecaster.store.AssetStore
-import app.livecaster.store.OpenSessionStore
-import app.livecaster.store.RecapStore
 import app.livecaster.store.SecretKeySource
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.stream.StreamPublisher
@@ -62,6 +62,7 @@ class YouTubeWiringTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    private val data by lazy { LocalData(ApplicationProvider.getApplicationContext(), folder.root, File(folder.root, "recordings"), TestApp.KEY) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val youtube = LocalFakeYouTube(FakeOptions(pushIntervalMs = 10)).also { it.start() }
 
@@ -84,12 +85,11 @@ class YouTubeWiringTest {
     @Test
     fun aBroadcastGoesOutIsReadAndEnds() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtubeOrigin = youtube.baseUrl)
+        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets"), data.studio), data.studio, folder.newFolder("data"), youtubeOrigin = youtube.baseUrl)
         val parts = object : LiveParts by real {
             override val engine: LiveEngine = FakeEngine(real.clock, scope)
             override fun newPublisher(delayMs: Long): StreamPublisher = FakePublisher(clock)
         }
-        val recaps = RecapStore(folder.root)
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         val settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { File(folder.root, "settings.json") }
         val controller = LiveController(
@@ -98,8 +98,7 @@ class YouTubeWiringTest {
             settingsStore = settings,
             scenes = SceneRepository(parts.sceneStore).also { it.load() },
             keys = StreamKeyStore(File(folder.root, "key"), SecretKeySource { key }),
-            openSessions = OpenSessionStore(folder.root),
-            recaps = recaps,
+            history = data.history,
             broadcasts = MadeBroadcasts(folder.root, parts.liveApi, parts.studio, scope, System::currentTimeMillis),
             fetchedRemote = MutableStateFlow(RemoteConfig()),
             foreground = FakeForeground(),
@@ -129,7 +128,7 @@ class YouTubeWiringTest {
         controller.end(completeBroadcast = true)
         controller.await { it.stage == Stage.PREPARING && it.finishedRecapId != null }
         assertEquals(BroadcastStatus.COMPLETE, api.broadcast(broadcast.id).status)
-        val recap = recaps.recaps.value.single()
+        val recap = data.history.recaps.value.single()
         assertNull(recap.leftOpenBroadcastId)
         // 記録は、本物のファイルから読み直せて書き出せる。
         assertNotNull(parts.sessionLogs.summary(recap.id))
@@ -145,7 +144,7 @@ class YouTubeWiringTest {
     @Test
     fun theStudioPartsReachYouTube(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtubeOrigin = youtube.baseUrl)
+        val real = DefaultLiveParts(context, auth, AssetStore(context, folder.newFolder("assets"), data.studio), data.studio, folder.newFolder("data"), youtubeOrigin = youtube.baseUrl)
         val api = assertNotNull(real.liveApi)
         val studio = assertNotNull(real.studio)
         assertNull(real.publicChat)
@@ -187,7 +186,7 @@ class YouTubeWiringTest {
     fun aKeyOnlyBuildReadsAPublicChat(): Unit = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         youtube.addLiveBroadcast("public-0001", "だれかの配信")
-        val real = DefaultLiveParts(context, null, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtube.baseUrl, apiKey = youtube.validApiKey)
+        val real = DefaultLiveParts(context, null, AssetStore(context, folder.newFolder("assets"), data.studio), data.studio, folder.newFolder("data"), youtube.baseUrl, apiKey = youtube.validApiKey)
         assertNull(real.liveApi)
         assertNull(real.studio)
         val public = assertNotNull(real.publicChat)
@@ -205,7 +204,7 @@ class YouTubeWiringTest {
     @Test
     fun aBuildWithoutLoginOrKeyHasNoChat() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val real = DefaultLiveParts(context, null, AssetStore(context, folder.newFolder("assets")), folder.newFolder("data"), youtube.baseUrl)
+        val real = DefaultLiveParts(context, null, AssetStore(context, folder.newFolder("assets"), data.studio), data.studio, folder.newFolder("data"), youtube.baseUrl)
         assertNull(real.publicChat)
         assertNull(real.chat)
     }

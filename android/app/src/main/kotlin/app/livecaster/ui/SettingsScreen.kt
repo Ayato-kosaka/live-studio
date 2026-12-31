@@ -57,6 +57,7 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
     var dialog by rememberSaveable { mutableStateOf<SettingDialog?>(null) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var confirmSignOut by rememberSaveable { mutableStateOf(false) }
+    var erasing by rememberSaveable { mutableStateOf<Erasing?>(null) }
     LaunchedEffect(Unit) { model.loadProfile() }
 
     Page("設定", model::back) {
@@ -115,6 +116,8 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
             SettingRow("要望を送る", icon = AppIcons.Feedback, onClick = { model.open(Screen.SendFeedback) })
             SettingRow("使っている部品", icon = AppIcons.Info, onClick = { model.open(Screen.Licenses) })
             LegalRows(model)
+            SettingRow("YouTube のデータを消す", description = "配信の題・視聴者数・コメント数・投げ銭の記録", onClick = { erasing = Erasing.YOUTUBE })
+            SettingRow("この端末のデータを消す", description = "設定・場面・素材・録画・配信の記録の全部", onClick = { erasing = Erasing.EVERYTHING })
             SettingRow("版", value = BuildConfig.VERSION_NAME)
             if (model.canSignIn || model.canReadPublicChat) DevelopedWithYouTube(model)
         }
@@ -156,9 +159,29 @@ fun SettingsScreen(model: AppViewModel, status: LiveStatus) {
         ConfirmDialog("学んだ内容を消しますか", confirm = "消す", body = "次の配信から、設定したとおりの画質で始めます。", onConfirm = model::resetProfile, onDismiss = { confirmReset = false })
     }
     if (confirmSignOut) {
-        ConfirmDialog("ログアウトしますか", confirm = "ログアウト", body = "このアプリへの許可も取り消します。", onConfirm = model::signOut, onDismiss = { confirmSignOut = false })
+        ConfirmDialog("ログアウトしますか", confirm = "ログアウト", body = "このアプリへの許可も取り消し、YouTube から受け取った題・数・投げ銭の記録をこの端末から消します。", onConfirm = model::signOut, onDismiss = { confirmSignOut = false })
+    }
+    val stopErasing = { erasing = null }
+    when (erasing) {
+        Erasing.YOUTUBE -> ConfirmDialog(
+            "YouTube のデータを消しますか",
+            confirm = "消す",
+            body = "この端末に残っている、配信の題・視聴者数・高評価・コメント数・投げ銭の記録を消します。YouTube にある配信と、この端末の録画は残ります。",
+            onConfirm = model::forgetYouTube,
+            onDismiss = stopErasing,
+        )
+        Erasing.EVERYTHING -> ConfirmDialog(
+            "この端末のデータを消しますか",
+            confirm = "全部消す",
+            body = "設定・場面・素材・配信キー・配信の記録と、このアプリの中の録画を消し、ログアウトして、アプリを閉じます。元に戻せません。\n\nギャラリーに保存した録画と、YouTube にある配信は残ります。",
+            onConfirm = model::eraseEverything,
+            onDismiss = stopErasing,
+        )
+        null -> Unit
     }
 }
+
+private enum class Erasing { YOUTUBE, EVERYTHING }
 
 private enum class SettingDialog { STREAM_KEY, QUALITY, CODEC, KEY_FRAME, BITRATE, DELAY, SPLIT, DIM, COMMENT_SCALE }
 
@@ -366,7 +389,7 @@ object OpenSource {
         Part("kotlinx.coroutines", APACHE, "https://github.com/Kotlin/kotlinx.coroutines"),
         Part("kotlinx.serialization", APACHE, "https://github.com/Kotlin/kotlinx.serialization"),
         Part("OkHttp・Okio", APACHE, "https://github.com/square/okhttp"),
-        Part("AndroidX・Jetpack Compose", APACHE, "https://github.com/androidx/androidx"),
+        Part("AndroidX・Jetpack Compose・Room", APACHE, "https://github.com/androidx/androidx"),
         Part("Material Icons", APACHE, "https://github.com/google/material-design-icons"),
         Part("Google Play 開発者サービス（ログイン）", "Android ソフトウェア開発キット ライセンス", "https://developer.android.com/studio/terms"),
     )

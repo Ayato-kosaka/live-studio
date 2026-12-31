@@ -7,6 +7,7 @@ import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.StudioApi
+import app.livecaster.data.HistoryStore
 import app.livecaster.store.JsonFile
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -85,8 +86,15 @@ class MadeBroadcasts(
 
     /** 前に消せなかった枠を消す。チャンネルを読めたときに呼ぶ。配信中の枠は、続きから続けられるように残す。 */
     suspend fun sweep() {
+        forgetExpired()
         val left = file.read()?.made.orEmpty().filter { it.id !in inHand }
-        for (made in left) if (epochMs() - made.atEpochMs > KEEP_MS || remove(made.id, endLive = false)) forget(made.id)
+        for (made in left) if (remove(made.id, endLive = false)) forget(made.id)
+    }
+
+    /** ずっと消しに行けなかった枠の番号も、期限が来たら持ち続けない。 */
+    suspend fun forgetExpired() {
+        val old = file.read()?.made.orEmpty().filter { epochMs() - it.atEpochMs >= HistoryStore.KEEP_YOUTUBE_MS }
+        old.forEach { forget(it.id) }
     }
 
     /** ログアウトした。もう消しに行けないので、番号も持ち続けない。 */
@@ -111,10 +119,5 @@ class MadeBroadcasts(
         } catch (e: LiveApiException) {
             e.error == LiveApiError.NOT_FOUND
         }
-    }
-
-    private companion object {
-        /** YouTube API の決まりで、受け取ったものを許可の確かめ直しなしに持っていてよい長さ。 */
-        const val KEEP_MS = 30 * 24 * 60 * 60_000L
     }
 }

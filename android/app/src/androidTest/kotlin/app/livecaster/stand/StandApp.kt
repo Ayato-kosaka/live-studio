@@ -12,6 +12,7 @@ import app.livecaster.LiveCasterApp
 import app.livecaster.REMOTE_CONTEXT
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
+import app.livecaster.data.LocalData
 import app.livecaster.device.AndroidDeviceMonitor
 import app.livecaster.feedback.FeedbackSender
 import app.livecaster.live.DefaultLiveParts
@@ -60,15 +61,17 @@ class StandApp : LiveCasterApp() {
         directory.mkdirs()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
         val auth = FakeSignIn(token = target.accessToken)
-        val assets = AssetStore(this, File(directory, "assets"))
+        val data = LocalData(this, directory, File(directory, "recordings"), AndroidKeystoreKey("stand-secrets"))
+        val assets = AssetStore(this, File(directory, "assets"), data.studio)
         return AppGraph(
             context = this,
-            parts = DefaultLiveParts(this, auth, assets, directory, target.youtube, SyntheticInputs(this, stallLimits = stallLimits())),
+            parts = DefaultLiveParts(this, auth, assets, data.studio, directory, target.youtube, SyntheticInputs(this, stallLimits = stallLimits())),
             device = AndroidDeviceMonitor(this),
             auth = auth,
             settings = DataStoreFactory.create(LightSettings, scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) { File(directory, "settings.json") },
             keys = StreamKeyStore(File(directory, "stream-key"), AndroidKeystoreKey("stand-stream-key")),
             assets = assets,
+            data = data,
             remote = RemoteConfigRepository(url = "", directory = directory, context = REMOTE_CONTEXT),
             feedback = FeedbackSender(""),
             foreground = ServiceForegroundHost(this),

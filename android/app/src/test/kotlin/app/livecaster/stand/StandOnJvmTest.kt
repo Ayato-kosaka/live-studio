@@ -18,6 +18,7 @@ import app.livecaster.core.encoded.EncodedFrameSink
 import app.livecaster.core.encoded.VideoCodec
 import app.livecaster.fake.FakeEngine
 import app.livecaster.feedback.FeedbackSender
+import app.livecaster.data.LocalData
 import app.livecaster.live.DefaultLiveParts
 import app.livecaster.live.LiveParts
 import app.livecaster.media.LiveEngine
@@ -87,8 +88,9 @@ class StandOnJvmTest {
         val directory = folder.newFolder("app")
         val target = client.state()
         val auth = FakeSignIn(token = target.accessToken)
-        val assets = AssetStore(context, File(directory, "assets"))
-        val real = DefaultLiveParts(context, auth, assets, directory, target.youtube, clock = SteadyClock)
+        val data = LocalData(context, directory, File(directory, "recordings"), TestApp.KEY)
+        val assets = AssetStore(context, File(directory, "assets"), data.studio)
+        val real = DefaultLiveParts(context, auth, assets, data.studio, directory, target.youtube, clock = SteadyClock)
         val parts = object : LiveParts by real {
             override val engine: LiveEngine = ClipEngine(FakeEngine(real.clock, scope), clip)
         }
@@ -100,6 +102,7 @@ class StandOnJvmTest {
             settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { File(directory, "settings.json") },
             keys = StreamKeyStore(File(directory, "stream-key"), TestApp.KEY),
             assets = assets,
+            data = data,
             remote = RemoteConfigRepository(url = "", directory = directory, context = REMOTE_CONTEXT),
             feedback = FeedbackSender(""),
             foreground = FakeForeground(),

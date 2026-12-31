@@ -115,7 +115,7 @@ class StandFlow(
         waitFor(TITLE)
         assertEquals(listOf("complete"), stand.state().broadcasts)
 
-        val recap = graph.recaps.recaps.value.single()
+        val recap = graph.history.recaps.value.single()
         assertEquals(TITLE, recap.title)
         assertNull(recap.leftOpenBroadcastId)
         assertTrue(recap.summary.disconnects >= 1)

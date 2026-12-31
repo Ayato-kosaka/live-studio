@@ -2,6 +2,11 @@ package app.livecaster.core.chat
 
 import app.livecaster.core.testdata.ChatHubCase
 import app.livecaster.core.youtube.ApiMethod
+import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -11,11 +16,6 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import kotlin.random.Random
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultChatHubTest {
@@ -527,5 +527,21 @@ class DefaultChatHubTest {
         advance(1_000)
         assertEquals(listOf("1"), rig.delivered.map { it.id })
         assertTrue(currentTime > 0)
+    }
+
+    @Test
+    fun 前の回の投げ銭は一覧に戻し_もう一度届いても渡さず数えない() = runTest {
+        val gift = ChatEvent.Gift("g", START_EPOCH_MS, text("0").author, "花", 10, comboCount = 3)
+        val earlier = EarlierSupport(listOf(superChat("1"), superChat("2"), gift), removedIds = setOf("2"))
+        val pages = listOf(page(superChat("1"), superChat("2"), gift.copy(comboCount = 2), superChat("3")))
+        val rig = Rig(this, listOf(Script.Pages(pages, 10_000)))
+        rig.hub.start("chat", earlier)
+        advance(1_000)
+        assertEquals(listOf("1", "g", "3"), rig.hub.display.value.events.map { it.id })
+        assertEquals(listOf("3"), rig.delivered.map { it.id })
+        assertEquals(1, rig.hub.state.value.receivedSupport)
+        rig.hub.start("別の配信")
+        advance(1_000)
+        assertEquals(emptyList(), rig.hub.display.value.events)
     }
 }

@@ -109,7 +109,7 @@ class DefaultChatHub(
      */
     fun takeMaxDeliveryLagMs(): Long? = maxLagMs.getAndSet(NO_LAG).takeIf { it != NO_LAG }
 
-    override fun start(liveChatId: String) {
+    override fun start(liveChatId: String, earlier: EarlierSupport) {
         synchronized(lock) {
             val before = session
             if (before?.liveChatId == liveChatId) {
@@ -126,12 +126,24 @@ class DefaultChatHub(
             counts = ChatHubState()
             _pinned.value = null
             _hidden.value = emptyList()
+            restore(earlier)
             Session(liveChatId).also {
                 session = it
                 launchIn(it)
             }
         }
         dirty.trySend(Unit)
+    }
+
+    /** 前の回の分を「もう受け取った」にして、一覧に戻す。 */
+    private fun restore(earlier: EarlierSupport) {
+        for (event in earlier.events) {
+            seenSupport.add(event.dedupeKey)
+            // 連打の途中の回数も、先頭から開き直すと届く。
+            if (event is ChatEvent.Gift) for (combo in 1 until event.comboCount.coerceAtMost(COMBO_MEMORY)) seenSupport.add(event.copy(comboCount = combo).dedupeKey)
+        }
+        earlier.removedIds.forEach(removedIds::add)
+        window.add(earlier.events.filter { it.id !in earlier.removedIds }, spreadMs = 0)
     }
 
     private fun launchIn(target: Session) {
@@ -276,6 +288,9 @@ class DefaultChatHub(
 
         /** 投げ銭・加入は普通のコメントよりずっと少ない。普通のコメントと同じ5万件にすると、1日では埋まらず、終わりまで増え続ける。 */
         const val SUPPORT_MEMORY = 10_000
+
+        /** 前の回のギフト1つについて、覚え直す連打の数。 */
+        const val COMBO_MEMORY = 100
         const val NO_LAG = -1L
     }
 }

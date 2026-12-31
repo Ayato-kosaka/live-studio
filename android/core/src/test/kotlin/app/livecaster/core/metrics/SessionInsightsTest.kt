@@ -1,11 +1,12 @@
 package app.livecaster.core.metrics
 
+import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.testdata.InsightsCase
-import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Test
 
 class SessionInsightsTest {
     @Test
@@ -33,5 +34,32 @@ class SessionInsightsTest {
     @Test
     fun 何も数えていなければ空() {
         assertTrue(InsightsRecorder(0).snapshot().isEmpty)
+    }
+
+    @Test
+    fun 保存した分から戻しても_続けて数えたときと同じになる() {
+        val who = ChatAuthor("UC-a", "見本")
+        fun gift(combo: Int) = ChatEvent.Gift("g", 60_000, who, "花", 10, comboCount = combo)
+        val before = listOf(
+            ChatEvent.SuperChat("1", 1_000, who, ChatAmount(500_000_000, "JPY", ""), 1),
+            ChatEvent.NewMember("2", 2_000, who),
+            gift(3),
+        )
+        val after = listOf(gift(5), ChatEvent.SuperChat("3", 130_000, who, ChatAmount(1_000_000, "USD", ""), 1))
+        val through = InsightsRecorder(0)
+        val reactions = ReactionRecorder(0)
+        through.accept(before, 60_000)
+        through.statistics(60_000, 12, 3)
+        reactions.accept(before, 60_000)
+        reactions.statistics(60_000, 12, 3)
+
+        val again = InsightsRecorder(0)
+        reactions.takeChanged().forEach(again::restore)
+        before.forEach(again::restore)
+        assertEquals(through.snapshot(), again.snapshot())
+        through.accept(after, 130_000)
+        again.accept(after, 130_000)
+        assertEquals(through.snapshot(), again.snapshot())
+        assertEquals(50, again.snapshot().jewels, "連打は、増えた分だけを足す")
     }
 }

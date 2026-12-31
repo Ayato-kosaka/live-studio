@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.kotlin.compose) apply false
+    alias(libs.plugins.ksp) apply false
 }
 
 val testDataDir: Directory = layout.projectDirectory.dir("../testdata")
@@ -44,6 +45,7 @@ tasks.register("jvmTest") {
         ":stream:test",
         ":fakeyt:test",
         ":media:testDebugUnitTest",
+        ":data:testDebugUnitTest",
         ":app:testDebugUnitTest",
     )
 }

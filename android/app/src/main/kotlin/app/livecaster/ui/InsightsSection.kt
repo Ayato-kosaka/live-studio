@@ -66,6 +66,17 @@ fun InsightsSection(insights: SessionInsights, durationMs: Long) {
     }
 }
 
+/** いまの配信で受け取った合計。途中で落ちて続けたときは、落ちる前の分も入る。 */
+@Composable
+internal fun SupportTotals(totals: SessionInsights, modifier: Modifier = Modifier) {
+    val parts = totals.money.map { it.text() } + listOfNotNull(
+        totals.newMembers.takeIf { it > 0 }?.let { "新しいメンバー ${it}人" },
+        totals.giftedMembers.takeIf { it > 0 }?.let { "贈られたメンバーシップ ${it}人" },
+        totals.jewels.takeIf { it > 0 }?.let { "${countText(it)} Jewels" },
+    )
+    if (parts.isNotEmpty()) Text("この配信の合計　${parts.joinToString("・")}", style = MaterialTheme.typography.bodyMedium.tabular, color = Palette.TextMuted, modifier = modifier)
+}
+
 /** 棒が細くなりすぎないように、いくつかの区切りをまとめて足す。 */
 internal fun grouped(points: List<InsightPoint>, stepMs: Long): Pair<Long, List<InsightPoint>> {
     val slots = points.last().atMs / stepMs + 1

@@ -21,6 +21,9 @@ class FileSceneStore(
     private val file: File,
     private val initial: SceneCollection = defaultScenes(),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** ウィジェットの URL を、書くときと読むときに替える。 */
+    private val urlToWrite: (Scene, Layer.Widget) -> String = { _, widget -> widget.url },
+    private val urlToRead: (String) -> String = { it },
 ) : SceneStore {
     private val mutex = Mutex()
 
@@ -30,7 +33,7 @@ class FileSceneStore(
     override suspend fun load(): SceneCollection = locked {
         if (!file.exists()) return@locked initial
         try {
-            SceneCodec.decode(file.readText()).also { unreadable = false }
+            SceneCodec.decode(file.readText(), urlToRead).also { unreadable = false }
         } catch (_: SceneFormatException) {
             unreadable = true
             try {
@@ -47,7 +50,7 @@ class FileSceneStore(
 
     /** @throws IOException 書けなかった。前の保存は残っている。 */
     override suspend fun save(collection: SceneCollection) = locked {
-        val text = SceneCodec.encode(collection)
+        val text = SceneCodec.encode(collection, urlToWrite)
         if (unreadable) setAside()
         AtomicTextFile.write(file, text)
     }

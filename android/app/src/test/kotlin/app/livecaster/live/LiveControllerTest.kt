@@ -7,11 +7,11 @@ import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
-import app.livecaster.core.control.ThermalStatus
 import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
+import app.livecaster.core.control.ThermalStatus
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
@@ -21,11 +21,13 @@ import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.addLayer
+import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.Secret
+import app.livecaster.data.HistoryStore
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineProblems
 import app.livecaster.media.EngineState
@@ -34,7 +36,6 @@ import app.livecaster.media.RecordingState
 import app.livecaster.scene.camera
 import app.livecaster.scene.withPip
 import app.livecaster.scene.withScene
-import app.livecaster.store.RecapStore
 import app.livecaster.stream.PublishFailure
 import app.livecaster.stream.PublishState
 import app.livecaster.ui.NewLayers
@@ -46,6 +47,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -104,7 +106,7 @@ class LiveControllerTest {
         assertEquals(Stage.PREPARING, app.status.stage)
         assertFalse(app.foreground.running)
         assertEquals(EngineState.Idle, app.parts.engine.state.value)
-        val recap = app.graph.recaps.recaps.value.single()
+        val recap = app.graph.history.recaps.value.single()
         assertEquals(recap.id, app.status.finishedRecapId)
         assertEquals(6_100, recap.summary.averageKbps)
         assertNull(app.controller.interrupted())
@@ -148,7 +150,7 @@ class LiveControllerTest {
         liveWithKey(app)
         assertEquals(StartFailure.REJECTED, app.status.startFailure)
         assertTrue(app.parts.engine.sinks.isEmpty())
-        assertTrue(app.graph.recaps.recaps.value.isEmpty())
+        assertTrue(app.graph.history.recaps.value.isEmpty())
         assertTrue(app.parts.sessionLogs.logs.isEmpty())
         assertNull(app.controller.interrupted())
     }
@@ -354,7 +356,7 @@ class LiveControllerTest {
         runCurrent()
         assertEquals(Stage.PREPARING, app.status.stage)
         assertFalse(app.foreground.running)
-        assertEquals(1, app.graph.recaps.recaps.value.size)
+        assertEquals(1, app.graph.history.recaps.value.size)
     }
 
     @Test
@@ -425,15 +427,17 @@ class LiveControllerTest {
     fun youTubeNumbersAreForgottenInTheRecordsToo() = runTest {
         val app = app(signIn = true)
         val now = app.parts.clock.epochMs()
-        assertEquals(now - RecapStore.KEEP_YOUTUBE_MS, app.parts.sessionLogs.forgottenBeforeEpochMs, "アプリを開いたとき")
+        assertEquals(now - HistoryStore.KEEP_YOUTUBE_MS, app.parts.sessionLogs.forgottenBeforeEpochMs, "アプリを開いたとき")
         liveWithAccount(app)
-        app.controller.forgetYouTube()
+        app.controller.forgetAccount()
         assertEquals(app.parts.sessionLogs.logs.values.single().header.startedAtEpochMs, app.parts.sessionLogs.forgottenBeforeEpochMs, "書いている途中の回には触らない")
         app.controller.end(completeBroadcast = true)
         runCurrent()
-        app.controller.forgetYouTube()
         assertEquals(Long.MAX_VALUE, app.parts.sessionLogs.forgottenBeforeEpochMs)
-        assertNull(app.graph.recaps.recaps.value.single().insights)
+        val recap = app.graph.history.recaps.value.single()
+        assertNull(recap.insights)
+        assertNull(recap.watchUrl)
+        assertEquals("朝の散歩", recap.title, "利用者がこのアプリで入れた題は残る")
     }
 
     @Test
@@ -443,7 +447,7 @@ class LiveControllerTest {
         app.controller.end(completeBroadcast = false)
         runCurrent()
         assertEquals(BroadcastStatus.LIVE, app.api!!.broadcasts.values.single().status)
-        assertNull(app.graph.recaps.recaps.value.single().leftOpenBroadcastId)
+        assertNull(app.graph.history.recaps.value.single().leftOpenBroadcastId)
     }
 
     @Test
@@ -476,11 +480,11 @@ class LiveControllerTest {
         app.api!!.nextError = LiveApiError.FORBIDDEN
         app.controller.end(completeBroadcast = true)
         runCurrent()
-        val recap = app.graph.recaps.recaps.value.single()
+        val recap = app.graph.history.recaps.value.single()
         assertEquals("broadcast-1", recap.leftOpenBroadcastId)
         assertTrue(app.controller.completeLeftOpen(recap))
         assertEquals(BroadcastStatus.COMPLETE, app.api.broadcasts.values.single().status)
-        assertNull(app.graph.recaps.recaps.value.single().leftOpenBroadcastId)
+        assertNull(app.graph.history.recaps.value.single().leftOpenBroadcastId)
     }
 
     @Test
@@ -533,7 +537,7 @@ class LiveControllerTest {
         assertIs<PublishState.Live>(app.status.publish)
         app.controller.end(true)
         runCurrent()
-        assertTrue(app.graph.recaps.recaps.value.single().recordingInterrupted)
+        assertTrue(app.graph.history.recaps.value.single().recordingInterrupted)
     }
 
     @Test
@@ -583,7 +587,7 @@ class LiveControllerTest {
         // 終える処理を通らずにプロセスが消えた。同じ置き場所で、もう一度立ち上げる。
         val second = TestApp(
             backgroundScope, StandardTestDispatcher(testScheduler), signIn = true, clock = first.clock,
-            directory = first.directory.copyRecursivelyTo(createTempDir()),
+            directory = first.leftBehind(),
         )
         second.parts.sessionLogs.logs.putAll(first.parts.sessionLogs.logs)
         second.graph.recordingDirectory.mkdirs()
@@ -593,10 +597,75 @@ class LiveControllerTest {
         assertEquals("朝の散歩", interrupted.title)
         second.controller.keepInterrupted(interrupted)
         assertNull(second.controller.interrupted())
-        val recap = second.graph.recaps.recaps.value.single()
+        val recap = second.graph.history.recaps.value.single()
         assertEquals("朝の散歩", recap.title)
         // 書きかけは再生できないので、見せない。
         assertEquals(listOf("recording-1.mp4"), recap.recordings.map { java.io.File(it).name })
+    }
+
+    /** 落ちて続けたとき、一覧と合計が戻り、同じ通知は二度鳴らず、鳴らしていなかった分は鳴る（仕様 F-11）。 */
+    @Test
+    fun supportComesBackAfterACrashWithoutRingingTwice() = runTest {
+        val first = app(signIn = true)
+        first.graph.scenes.update { it.withScene(it.active.addLayer(NewLayers.alert(Orientation.PORTRAIT))) }
+        liveWithAccount(first)
+        first.parts.chat!!.receive(superChat("1"), superChat("2"))
+        runCurrent()
+        assertEquals("1", first.parts.engine.overlay.alert?.id)
+        advanceTimeBy(1_500)
+
+        val second = TestApp(backgroundScope, StandardTestDispatcher(testScheduler), signIn = true, clock = first.clock, directory = first.leftBehind())
+        second.api!!.broadcasts.putAll(first.api!!.broadcasts)
+        second.graph.start()
+        second.graph.scenes.update { it.withScene(it.active.addLayer(NewLayers.alert(Orientation.PORTRAIT))) }
+        runCurrent()
+        val interrupted = assertNotNull(second.controller.interrupted())
+        second.controller.keepInterrupted(interrupted)
+        second.controller.start(StartRequest.Continue(assertNotNull(interrupted.broadcastId)))
+        runCurrent()
+        val chat = second.parts.chat!!
+        assertEquals(listOf("1", "2"), chat.earlier.events.map { it.id })
+        assertEquals(2, second.controller.supportTotals.value?.money?.single()?.count)
+        assertEquals("2", second.parts.engine.overlay.alert?.id, "落ちる前に鳴らし始めた1は、もう鳴らさない")
+        chat.receive(superChat("3"))
+        advanceTimeBy(8_500)
+        assertEquals("3", second.parts.engine.overlay.alert?.id)
+        assertEquals(3, second.controller.supportTotals.value?.money?.single()?.count)
+
+        // 落ちた回と続きの回のまとめには、それぞれが受け取った分だけが入る。
+        second.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertEquals(listOf(1, 2), second.graph.history.recaps.value.map { it.insights?.money?.single()?.count })
+    }
+
+    /** ログアウトの途中で落ちても、次に開いたときに消し終える。 */
+    @Test
+    fun dataOfASignedOutAccountIsErasedAtTheNextStart() = runTest {
+        val first = app(signIn = true)
+        liveWithAccount(first)
+        first.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertNotNull(first.graph.history.recaps.value.single().watchUrl)
+        val second = TestApp(backgroundScope, StandardTestDispatcher(testScheduler), signIn = true, clock = first.clock, directory = first.leftBehind())
+        second.auth!!.state.value = AuthState.SIGNED_OUT
+        second.graph.start()
+        runCurrent()
+        assertNull(second.graph.history.recaps.value.single().watchUrl)
+        assertFalse(second.graph.history.hasAccountData())
+    }
+
+    /** 前の版は、外部カメラの合言葉を設定のファイルに平文で書いていた。 */
+    @Test
+    fun theOldCameraKeyIsMovedIntoTheSecrets() = runTest {
+        val directory = java.nio.file.Files.createTempDirectory("old").toFile()
+        val settings = java.io.File(directory, "settings.json").apply { writeText("""{"externalCamera": true, "externalCameraKey": "K7PMX4RT"}""") }
+        val app = TestApp(backgroundScope, StandardTestDispatcher(testScheduler), directory = directory)
+        app.graph.start()
+        runCurrent()
+        assertEquals("K7PMX4RT", app.data.secrets.externalCameraKey.value)
+        assertTrue(app.graph.settings.data.first().externalCamera)
+        directory.walk().filter { it.isFile }.forEach { assertFalse("K7PMX4RT" in it.readText(Charsets.ISO_8859_1), it.name) }
+        assertTrue(settings.exists())
     }
 
     @Test
@@ -666,7 +735,5 @@ class LiveControllerTest {
 
     private fun superChat(id: String, agoMs: Long = 0) = ChatEvent.SuperChat(id, 1_798_000_000_000 - agoMs, ChatAuthor("c$id", "視聴者$id"), ChatAmount(500_000_000, "JPY", "￥500"), tier = 2)
 
-    private fun createTempDir() = java.nio.file.Files.createTempDirectory("again").toFile()
 
-    private fun java.io.File.copyRecursivelyTo(target: java.io.File) = target.also { copyRecursively(it, overwrite = true) }
 }

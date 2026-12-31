@@ -43,12 +43,10 @@ import app.livecaster.core.companion.CompanionEnd
 import app.livecaster.core.companion.CompanionHost
 import app.livecaster.core.companion.CompanionStatus
 import app.livecaster.core.companion.CompanionTicket
+import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.ThermalStatus
 import app.livecaster.core.encoded.EncodedFrame
-import app.livecaster.core.metrics.InsightPoint
-import app.livecaster.core.metrics.MoneyTotal
 import app.livecaster.core.metrics.SessionHeader
-import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.scene.CameraFacing
@@ -63,6 +61,7 @@ import app.livecaster.core.scene.addLayer
 import app.livecaster.core.testdata.TestData
 import app.livecaster.core.youtube.AdSchedule
 import app.livecaster.core.youtube.AdStatus
+import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.core.youtube.LiveApiError
@@ -70,6 +69,8 @@ import app.livecaster.core.youtube.Moderator
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.PublicLive
 import app.livecaster.core.youtube.Secret
+import app.livecaster.data.HistoryStore
+import app.livecaster.data.SessionStart
 import app.livecaster.input.SpeechSupport
 import app.livecaster.input.showsFeed
 import app.livecaster.input.withCaptions
@@ -88,8 +89,10 @@ import app.livecaster.scene.withScene
 import app.livecaster.showApp
 import app.livecaster.store.BgmChoice
 import app.livecaster.store.BgmTrack
+import app.livecaster.store.Destination
 import app.livecaster.store.ImportResult
 import app.livecaster.store.Recap
+import app.livecaster.store.SecretStore
 import app.livecaster.stream.PublishFailure
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
@@ -773,30 +776,45 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         assertTrue(app.parts.chat.hidden.value.isEmpty())
     }
 
+    /** 2時間の配信を、始めから終わりまで記録する。 */
+    private suspend fun TestApp.rememberTwoHours() {
+        val from = STARTED - 7_200_000
+        var now = from
+        val header = SessionHeader(sessionId = "r1", startedAtEpochMs = from, deviceModel = "TEST-1", osVersion = "36", appVersion = "1.0")
+        val store = HistoryStore(context, directory, graph.recordingDirectory, Dispatchers.Main) { now }
+        val record = store.begin(
+            SessionStart(header, Destination.ACCOUNT, Orientation.PORTRAIT, QualityTarget(), "川沿いを歩く", Broadcast("r1", "川沿いを歩く", Privacy.PUBLIC, BroadcastStatus.LIVE)),
+        )
+        val someone = ChatAuthor("c1", "視聴者A")
+        repeat(120) { minute ->
+            now = from + minute * 60_000L
+            record.statistics(viewers = 40 + (170 * kotlin.math.sin(minute / 40.0)).toLong().coerceAtLeast(0) + minute % 5, likes = minute * 3L / 4)
+            val count = 6 + (minute * 7) % 11 + if (minute in 58..64) 25 else 0
+            record.chat(List(count) { ChatEvent.Text("$minute-$it", now, someone, "") })
+        }
+        fun paid(id: Int, micros: Long, currency: String) = ChatEvent.SuperChat("s$id", from + id * 600_000L, someone, ChatAmount(micros, currency, ""), 2)
+        record.chat(List(9) { paid(it, 1_388_000_000, "JPY") } + List(2) { paid(9 + it, 7_750_000, "USD") })
+        record.chat(List(3) { ChatEvent.NewMember("m$it", from + it * 60_000L, someone) } + ChatEvent.MembershipGift("g1", from, someone, count = 5) + ChatEvent.Gift("j1", from, someone, "花束", 420))
+        val summary = SessionSummary(
+            header = header,
+            durationMs = 7_200_000,
+            sampleCount = 7_200,
+            averageKbps = 6_100,
+            averageFps = 30f,
+            disconnects = 0,
+            disconnectedMs = 0,
+            droppedByEncoder = 0,
+            droppedByNetwork = 0,
+        )
+        record.finish(Recap(summary = summary))
+        graph.controller.forgetExpired()
+    }
+
     /** 移り変わりと履歴（F-34）。 */
     @Test
     fun history() {
         val (app, model) = launchApp(signIn = true) {
-            graph.recaps.add(
-                Recap(
-                    summary = SessionSummary(
-                        header = SessionHeader(sessionId = "r1", startedAtEpochMs = STARTED - 7_200_000, deviceModel = "TEST-1", osVersion = "36", appVersion = "1.0"),
-                        durationMs = 7_200_000,
-                        sampleCount = 7_200,
-                        averageKbps = 6_100,
-                        averageFps = 30f,
-                        disconnects = 0,
-                        disconnectedMs = 0,
-                        droppedByEncoder = 0,
-                        droppedByNetwork = 0,
-                        peakViewers = 212,
-                        chatReceived = 1_240,
-                    ),
-                    title = "川沿いを歩く",
-                    watchUrl = "https://www.youtube.com/watch?v=r1",
-                    insights = INSIGHTS,
-                ),
-            )
+            rememberTwoHours()
             api!!.put(Broadcast("p1", "先週の夜の散歩", Privacy.PUBLIC, BroadcastStatus.COMPLETE, actualStartMs = STARTED - 7 * 86_400_000L))
         }
         model.open(Screen.Recaps)
@@ -808,6 +826,39 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("131-insights")
         rule.onNodeWithText("このアプリで受け取った分です。", substring = true).performScrollTo()
         shot("132-insights-money")
+    }
+
+    /** この端末のデータを消す（仕様8章）。 */
+    @Test
+    fun erasing() {
+        val (app, model) = launchApp(signIn = true) {
+            graph.keys.save(Secret("abcd-efgh-1234"))
+            rememberTwoHours()
+        }
+        model.open(Screen.Settings)
+        rule.waitForIdle()
+        reach("YouTube のデータを消す")
+        shot("133-erase-youtube")
+        press("消す")
+        rule.waitForIdle()
+        val recap = model.recaps.value.single()
+        assertEquals(null, recap.watchUrl)
+        assertEquals(null, recap.insights)
+        rule.onNodeWithText("YouTube のデータを消しました", substring = true).assertExists()
+
+        reach("この端末のデータを消す")
+        shot("134-erase-everything")
+        press("全部消す")
+        rule.waitForIdle()
+        assertEquals(1, app.erased)
+        assertEquals(AuthState.SIGNED_OUT, app.auth!!.state.value)
+
+        // 配信中は、消す前に終えてもらう。
+        app.erased = 0
+        app.controllerStart()
+        rule.runOnUiThread { model.eraseEverything() }
+        rule.waitForIdle()
+        assertEquals(0, app.erased)
     }
 
     @Test
@@ -823,12 +874,15 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
 
     @Test
     fun externalCamera() {
-        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        val (app, model) = launchApp {
+            graph.keys.save(Secret("abcd-efgh-1234"))
+            // 前に使ったときの合言葉は、入れ直してもそのまま。
+            assertTrue(data.secrets.write(SecretStore.CAMERA_KEY, "K7PMX4RT"))
+        }
         press("ほか")
         rule.onNodeWithText("外部カメラ").performScrollTo().performClick()
         shot("60-external-off")
         press("外部カメラを使う")
-        scope.launch { app.change { it.copy(externalCameraKey = "K7PMX4RT") } }
         waitFor("K7PMX4RT")
         waitFor("rtmp://192.168.1.20")
         shot("61-external")
@@ -1014,18 +1068,6 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
 
         /** 1画素だけの PNG。 */
         const val PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-
-        val INSIGHTS = SessionInsights(
-            stepMs = 60_000,
-            viewers = List(120) { InsightPoint(it * 60_000L, 40 + (170 * kotlin.math.sin(it / 40.0)).toLong().coerceAtLeast(0) + it % 5) },
-            chat = List(120) { InsightPoint(it * 60_000L, 6L + (it * 7) % 11 + if (it in 58..64) 25 else 0) },
-            chatPeaks = listOf(InsightPoint(3_600_000, 41), InsightPoint(5_100_000, 22), InsightPoint(1_260_000, 19)),
-            money = listOf(MoneyTotal("JPY", 12_500_000_000, 9), MoneyTotal("USD", 15_500_000, 2)),
-            newMembers = 3,
-            giftedMembers = 5,
-            jewels = 420,
-            likes = 86,
-        )
 
         fun comment(id: String, name: String, text: String, member: Boolean = false, moderator: Boolean = false) =
             ChatEvent.Text(id, STARTED, ChatAuthor("c$id", name, isMember = member, isModerator = moderator), text)

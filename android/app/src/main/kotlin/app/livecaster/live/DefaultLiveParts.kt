@@ -17,7 +17,7 @@ import app.livecaster.core.profile.DefaultPersonalizer
 import app.livecaster.core.profile.FileProfileStore
 import app.livecaster.core.profile.Personalizer
 import app.livecaster.core.remote.RemoteDecision
-import app.livecaster.core.scene.FileSceneStore
+import app.livecaster.core.scene.SceneStore
 import app.livecaster.core.youtube.ApiCredential
 import app.livecaster.core.youtube.AuthSession
 import app.livecaster.core.youtube.DailyQuotaLedger
@@ -48,6 +48,7 @@ class DefaultLiveParts(
     context: Context,
     auth: AuthSession?,
     assets: AssetStore,
+    override val sceneStore: SceneStore,
     /** 控えと機種変更の対象外の場所。 */
     directory: File,
     /** YouTube の API の宛先。試験では擬似 YouTube に替える。書き忘れた試験が本物へ要求を送らないように、既定の値は持たせない。 */
@@ -63,7 +64,6 @@ class DefaultLiveParts(
 
     override val engine = DefaultLiveEngine(context, assets::file, inputs)
     override val profileStore = FileProfileStore(File(directory, "profile.json"))
-    override val sceneStore = FileSceneStore(File(directory, "scenes.json"))
     override val sessionLogs: SessionLogs = StoredSessionLogs(SessionLogDirectory(File(directory, "sessions")), scope)
 
     override val liveApi: LiveApi?

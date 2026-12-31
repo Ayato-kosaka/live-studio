@@ -78,6 +78,8 @@ sealed interface RecordingState {
         val part: Int,
         /** 今のビットレートで、空き容量があと何秒もつか。 */
         val remainingSec: Long,
+        /** 書き終えたときの、ファイルの名前。まだ1本も書き始めていなければ null。 */
+        val fileName: String? = null,
     ) : RecordingState
 
     /** 終わった・失敗した。どちらも、そこまでに書けた [files] は再生できる。 */

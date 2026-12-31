@@ -155,6 +155,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
     val pinned by hub.pinned.collectAsStateWithLifecycle()
     var filter by rememberSaveable { mutableStateOf(CommentFilter.ALL) }
     var picked by remember { mutableStateOf<ChatEvent?>(null) }
+    val totals by model.controller.supportTotals.collectAsStateWithLifecycle()
     val suspects by model.controller.suspects.collectAsStateWithLifecycle()
     val reasons = remember(suspects) { suspects.associate { it.event.id to it.reason } }
     val events = remember(display, filter, suspects) {
@@ -187,6 +188,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
                 Choice(filters, filter, { filter = it }, Modifier.padding(horizontal = 20.dp)) {
                     if (it == CommentFilter.SUSPECT && suspects.isNotEmpty()) "${it.label} ${suspects.size}" else it.label
                 }
+                if (filter == CommentFilter.SUPPORT) totals?.let { SupportTotals(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
                 pinned?.let { PinnedBar(it, onUnpin = hub::unpin) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (events.isEmpty()) {

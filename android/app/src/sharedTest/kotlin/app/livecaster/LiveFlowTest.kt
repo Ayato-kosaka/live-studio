@@ -93,7 +93,7 @@ class LiveFlowTest {
         press("配信を終える")
         waitFor("閉じる")
         assertEquals(BroadcastStatus.COMPLETE, app.api.broadcasts.getValue(broadcast.id).status)
-        assertEquals("朝の散歩", app.graph.recaps.recaps.value.single().title)
+        assertEquals("朝の散歩", app.graph.history.recaps.value.single().title)
         press("閉じる")
         waitFor("配信を始める")
     }

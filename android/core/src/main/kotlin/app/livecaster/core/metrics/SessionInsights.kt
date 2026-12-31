@@ -35,6 +35,11 @@ data class SessionInsights(
 ) {
     val isEmpty: Boolean
         get() = viewers.isEmpty() && chat.isEmpty() && money.isEmpty() && newMembers == 0 && giftedMembers == 0 && jewels == 0L && likes == null
+
+    companion object {
+        /** 時計のずれや、つないだ直後に届く始める前の投稿は、開始のこれより前なら数えない。 */
+        const val SLACK_MS = 10_000L
+    }
 }
 
 /**
@@ -43,8 +48,7 @@ data class SessionInsights(
  */
 class InsightsRecorder(
     private val startedAtEpochMs: Long,
-    /** 時計のずれや、つないだ直後に届く始める前の投稿は、これより前なら数えない。 */
-    private val slackMs: Long = 10_000,
+    private val slackMs: Long = SessionInsights.SLACK_MS,
 ) {
     private var minutesPerSlot = 1
     private val chat = LongArray(SLOTS)
@@ -68,21 +72,37 @@ class InsightsRecorder(
             // 端末より先の時刻が届いても、まだ来ていない区切りには入れない。
             val atMs = minOf(event.publishedAtMs, nowEpochMs) - startedAtEpochMs
             if (event is ChatEvent.Text || event is ChatEvent.Support) chat[slot(atMs)]++
-            when (event) {
-                is ChatEvent.SuperChat -> add(event.amount)
-                is ChatEvent.SuperSticker -> add(event.amount)
-                is ChatEvent.NewMember -> if (!event.isUpgrade) newMembers++
-                is ChatEvent.MembershipGift -> giftedMembers += event.count
-                is ChatEvent.Gift -> {
-                    val combo = event.comboCount.coerceAtLeast(1)
-                    val before = combos[event.id] ?: 0
-                    if (combo > before) {
-                        combos[event.id] = combo
-                        jewels += event.jewels.toLong() * (combo - before)
-                    }
+            if (event is ChatEvent.Support) count(event)
+        }
+    }
+
+    /** 保存してあった投げ銭・加入を足す。件数の移り変わりには入れない（[restore] の分に、もう入っている）。 */
+    fun restore(event: ChatEvent.Support) {
+        if (event.publishedAtMs >= startedAtEpochMs - slackMs) count(event)
+    }
+
+    /** 保存してあった1分を足す。 */
+    fun restore(minute: ReactionMinute) {
+        val atMs = minute.index * MINUTE_MS
+        if (minute.chatCount > 0) chat[slot(atMs)] += minute.chatCount
+        statistics(startedAtEpochMs + atMs, minute.viewersMax, minute.likesLast)
+    }
+
+    private fun count(event: ChatEvent.Support) {
+        when (event) {
+            is ChatEvent.SuperChat -> add(event.amount)
+            is ChatEvent.SuperSticker -> add(event.amount)
+            is ChatEvent.NewMember -> if (!event.isUpgrade) newMembers++
+            is ChatEvent.MembershipGift -> giftedMembers += event.count
+            is ChatEvent.Gift -> {
+                val combo = event.comboCount.coerceAtLeast(1)
+                val before = combos[event.id] ?: 0
+                if (combo > before) {
+                    combos[event.id] = combo
+                    jewels += event.jewels.toLong() * (combo - before)
                 }
-                else -> Unit
             }
+            is ChatEvent.MemberMilestone, is ChatEvent.MembershipGiftReceived -> Unit
         }
     }
 

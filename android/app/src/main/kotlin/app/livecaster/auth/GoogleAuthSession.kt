@@ -11,6 +11,7 @@ import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.LiveApiError
 import app.livecaster.core.youtube.LiveApiException
 import app.livecaster.core.youtube.Secret
+import app.livecaster.store.SecretStore
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.ClearTokenRequest
@@ -55,17 +56,19 @@ interface SignInSession : AuthSession {
     suspend fun beginSwitch(): SignInStep
 
     /** 同意の画面から戻ったときに呼ぶ。やめた・断ったら false。 */
-    fun finishSignIn(resultCode: Int, data: Intent?): Boolean
+    suspend fun finishSignIn(resultCode: Int, data: Intent?): Boolean
 }
 
 /**
  * Google ログイン（F-02）。Google Identity の AuthorizationClient に任せる。
  *
  * 更新用の認可は受け取らない。期限の切れた認可は Google Play 開発者サービスが端末の中で取り直すので、アプリは
- * 「ログインしているか」だけを覚え、認可はメモリにだけ持つ。
+ * 「ログインしているか」と、暗号化した [secrets] に使うアカウントの名前だけを覚え、認可はメモリにだけ持つ。
  */
-class GoogleAuthSession(context: Context, directory: File) : SignInSession {
+class GoogleAuthSession(context: Context, directory: File, private val secrets: SecretStore) : SignInSession {
     private val client = Identity.getAuthorizationClient(context.applicationContext)
+
+    /** 在れば、ログインしている。前の版は、中にアカウントの名前を書いていた。 */
     private val marker = File(directory, "signed-in")
     private val mutex = Mutex()
 
@@ -98,7 +101,7 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
         }
     }
 
-    override fun finishSignIn(resultCode: Int, data: Intent?): Boolean {
+    override suspend fun finishSignIn(resultCode: Int, data: Intent?): Boolean {
         if (resultCode != Activity.RESULT_OK || data == null) return false
         return try {
             accept(client.getAuthorizationResultFromIntent(data))
@@ -144,7 +147,10 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
         val last = token ?: silentToken()
         token = null
         rejected = null
-        withContext(Dispatchers.IO) { marker.delete() }
+        withContext(Dispatchers.IO) {
+            marker.delete()
+            secrets.write(SecretStore.ACCOUNT, null)
+        }
         current.value = AuthState.SIGNED_OUT
         if (last != null) {
             try {
@@ -163,7 +169,7 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
         null
     }
 
-    private fun accept(result: AuthorizationResult): Boolean {
+    private suspend fun accept(result: AuthorizationResult): Boolean {
         val value = result.accessToken ?: return false
         // 同意の画面で YouTube の許可だけ外せるので、戻ってきた範囲を見る。
         if (SCOPE !in result.grantedScopes) return false
@@ -174,12 +180,17 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
     }
 
     /** 画面を出さずに取り直すとき、切り替えたあとのアカウントを使うため。分からなければ端末の選び方に任せる。 */
-    private fun remember(name: String) {
+    private suspend fun remember(name: String) = withContext(Dispatchers.IO) {
+        secrets.write(SecretStore.ACCOUNT, name.ifBlank { null })
+        mark()
+    }
+
+    private fun mark() {
         try {
-            // 認可は約1時間ごとに取り直す。同じ名前を何度も書かない。
-            if (marker.exists() && marker.readText() == name) return
+            // 認可は約1時間ごとに取り直す。同じものを何度も書かない。
+            if (marker.exists() && marker.length() == 0L) return
             marker.parentFile?.mkdirs()
-            marker.writeText(name)
+            marker.writeText("")
         } catch (e: IOException) {
             // 録画で空きが尽きたときなど。次に開いたときにログインし直してもらうだけで、いまの配信は続けられる。
             Log.w("GoogleAuthSession", "ログインを覚えられない: ${e.javaClass.simpleName}")
@@ -189,15 +200,22 @@ class GoogleAuthSession(context: Context, directory: File) : SignInSession {
     @Suppress("DEPRECATION") // ほかに、選ばれたアカウントを受け取る口が無い。
     private fun accountOf(result: AuthorizationResult): String? = result.toGoogleSignInAccount()?.email
 
-    private fun request(): AuthorizationRequest {
+    private suspend fun request(): AuthorizationRequest {
         val builder = AuthorizationRequest.builder().setRequestedScopes(SCOPES)
-        val name = try {
+        account()?.let { builder.setAccount(Account(it, "com.google")) }
+        return builder.build()
+    }
+
+    private suspend fun account(): String? = withContext(Dispatchers.IO) {
+        val old = try {
             marker.readText()
         } catch (_: IOException) {
             ""
         }
-        if (name.isNotBlank()) builder.setAccount(Account(name, "com.google"))
-        return builder.build()
+        if (old.isBlank()) return@withContext secrets.read(SecretStore.ACCOUNT)
+        // 前の版が書いた平文を、移してから消す。
+        if (secrets.write(SecretStore.ACCOUNT, old)) mark()
+        old
     }
 
     /** Google の側の許可も取り消す。通信に失敗しても、端末からは消えている。 */

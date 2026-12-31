@@ -20,7 +20,7 @@
 | すること | 命令 |
 |---|---|
 | 端末なしで動く試験を全部 | `./gradlew jvmTest` |
-| 1つのモジュールの試験だけ | `./gradlew :core:test`（`:stream:test`・`:fakeyt:test`・`:media:testDebugUnitTest`・`:app:testDebugUnitTest`） |
+| 1つのモジュールの試験だけ | `./gradlew :core:test`（`:stream:test`・`:fakeyt:test`・`:media:testDebugUnitTest`・`:data:testDebugUnitTest`・`:app:testDebugUnitTest`） |
 | コメントの負荷試験（約16分。結果は `docs/results/chat-load.md`） | `./gradlew :fakeyt:chatLoad` |
 | lint | `./gradlew lintDebug` |
 | 画面写真を作る（縦・横・文字の拡大。`app/build/screenshots/`） | `./gradlew :app:testDebugUnitTest -Pscreenshots` |

@@ -90,6 +90,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":stream"))
     implementation(project(":media"))
+    implementation(project(":data"))
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)

@@ -5,13 +5,13 @@ import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
+import kotlin.test.assertEquals
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
-import kotlin.test.assertEquals
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AlertQueueTest {
@@ -82,5 +82,36 @@ class AlertQueueTest {
         queue.offer(listOf(superChat("次")))
         advanceTimeBy(1_000)
         assertEquals(listOf("前1", "次"), seen)
+    }
+
+    /** 落ちたあとに二度鳴らさないための印。鳴らす前に、鳴らさないと決めた分にも付ける。 */
+    @Test
+    fun marksEachTurnBeforeItRings() = runTest {
+        layer = layer?.copy(minTier = 3)
+        val turns = mutableListOf<String>()
+        val queue = AlertQueue(onTurn = { turns += it.id + if (queueIsQuiet) "" else "!" }) { layer }
+        backgroundScope.launch { queue.run() }
+        backgroundScope.launch { queue.current.collect { queueIsQuiet = it == null } }
+        queue.offer(listOf(superChat("small", tier = 2), superChat("big", tier = 3), superChat("next", tier = 3)))
+        advanceTimeBy(1_000)
+        assertEquals(listOf("small", "big"), turns)
+        assertEquals("big", queue.current.value?.id)
+        advanceTimeBy(5_000)
+        assertEquals(listOf("small", "big", "next"), turns)
+    }
+
+    private var queueIsQuiet = true
+
+    /** 落ちる前に「贈った」を知らせていれば、続きで「受け取った」を鳴らさない。 */
+    @Test
+    fun aGiftAnnouncedBeforeTheCrashStaysAnnounced() = runTest {
+        val queue = AlertQueue { layer }
+        val seen = mutableListOf<String>()
+        backgroundScope.launch { queue.run() }
+        backgroundScope.launch { queue.current.collect { event -> event?.let { seen += it.id } } }
+        queue.remember(listOf(ChatEvent.MembershipGift("g", 0, ChatAuthor("c", "贈った人"), count = 5)))
+        queue.offer(listOf(ChatEvent.MembershipGiftReceived("r", 0, ChatAuthor("r", "受け取った人"), giftEventId = "g"), superChat("1")))
+        advanceTimeBy(10_000)
+        assertEquals(listOf("1"), seen)
     }
 }

@@ -6,11 +6,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.livecaster.TestApp
+import app.livecaster.data.LocalData
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -25,7 +28,12 @@ import org.junit.runner.RunWith
 class AssetStoreTest {
     private val directory: File = Files.createTempDirectory("assets").toFile()
     private val source: File = Files.createTempDirectory("photos").toFile()
-    private val store = AssetStore(ApplicationProvider.getApplicationContext<Context>(), directory, Dispatchers.Unconfined)
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val database: File = Files.createTempDirectory("db").toFile()
+    private val store = open()
+
+    private fun open(): AssetStore =
+        AssetStore(context, directory, LocalData(context, database, File(database, "recordings"), TestApp.KEY).studio, Dispatchers.Unconfined)
 
     private fun file(name: String, body: ByteArray) = Uri.fromFile(File(source, name).apply { writeBytes(body) })
 
@@ -77,14 +85,18 @@ class AssetStoreTest {
         File(directory, "half.tmp").writeBytes(ByteArray(5))
         // 名前を控える前の版が残したファイル。
         File(directory, "old.png").writeBytes(picture(10, 10))
-        val again = AssetStore(ApplicationProvider.getApplicationContext<Context>(), directory, Dispatchers.Unconfined)
+        // 名前を1つのファイルに控えていた版が残したもの。
+        File(directory, "named.png").writeBytes(picture(10, 10))
+        File(directory, ".titles.json").writeText("""{"named.png": "旅の写真"}""")
+        val again = open()
         again.load()
-        assertEquals(setOf(sound, "old.png"), again.assets.value.map { it.id }.toSet())
+        assertEquals(mapOf(sound to "曲", "old.png" to "", "named.png" to "旅の写真"), again.assets.value.associate { it.id to it.title })
+        assertFalse(File(directory, ".titles.json").exists())
         assertTrue(directory.listFiles().orEmpty().none { it.extension == "tmp" })
 
         again.remove(sound)
         assertNull(again.file(sound))
-        assertEquals(listOf("old.png"), again.assets.value.map { it.id })
+        assertEquals(setOf("old.png", "named.png"), again.assets.value.map { it.id }.toSet())
         assertNotNull(again.file("old.png"))
         Unit
     }

@@ -93,7 +93,13 @@ data class SessionMark(
     val atMs: Long,
     val kind: MarkKind,
     val detail: String = "",
-) : LogRecord
+) : LogRecord {
+    /** 残してよい形にする。記録は人に見せるもの。例外の文などに混ざった URL（鍵が入っていることがある）を残さない。 */
+    fun forRecord(): SessionMark = copy(detail = detail.replace(URL_IN_TEXT, "***").take(MAX_DETAIL_CHARS))
+}
+
+private const val MAX_DETAIL_CHARS = 80
+private val URL_IN_TEXT = Regex("""\S*://\S*""")
 
 /** 配信後のまとめ画面に出す数字。 */
 @Serializable

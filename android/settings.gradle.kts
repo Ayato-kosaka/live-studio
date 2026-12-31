@@ -28,7 +28,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "live-caster"
 
-include(":core", ":stream", ":media", ":app")
+include(":core", ":stream", ":media", ":data", ":app")
 
 // 試験だけで使うので、アプリのモジュールと並べず tools/ に置いたまま組み込む。
 include(":fakeyt", ":stand")

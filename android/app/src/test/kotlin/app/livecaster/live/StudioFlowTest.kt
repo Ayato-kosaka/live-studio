@@ -16,7 +16,7 @@ import app.livecaster.core.youtube.NewBroadcast
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.core.youtube.PublicLive
 import app.livecaster.core.youtube.Secret
-import app.livecaster.store.OpenSessionStore
+import app.livecaster.data.HistoryStore
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -183,12 +183,17 @@ class StudioFlowTest {
             ChatEvent.SuperChat("3", now, author, ChatAmount(5_000_000, "USD", "$5.00"), 2),
         )
         advanceTimeBy(121_000)
-        val open = assertNotNull(OpenSessionStore(app.directory, StandardTestDispatcher(testScheduler)).read())
-        assertEquals(2, open.insights?.money?.size)
+        assertEquals(2, app.controller.supportTotals.value?.money?.size)
+        // ここで落ちたとして、残っているものを別に開く。
+        val left = HistoryStore(app.context, app.leftBehind(), app.graph.recordingDirectory, StandardTestDispatcher(testScheduler), app.parts.clock::epochMs)
+        left.closeInterrupted(assertNotNull(left.interrupted()).sessionId, null, emptyList())
+        val kept = assertNotNull(left.recaps.value.single().insights)
+        assertEquals(2, kept.money.size)
+        assertEquals(40L, kept.viewers.maxOf { it.value })
 
         app.controller.end(completeBroadcast = true)
         runCurrent()
-        val insights = assertNotNull(app.graph.recaps.recaps.value.single().insights)
+        val insights = assertNotNull(app.graph.history.recaps.value.single().insights)
         assertEquals(3L, insights.chat.sumOf { it.value })
         assertEquals(40L, insights.viewers.maxOf { it.value })
         assertEquals(3L, insights.likes)
@@ -228,7 +233,7 @@ class StudioFlowTest {
 
         app.controller.end(completeBroadcast = true)
         runCurrent()
-        assertEquals(1L, app.graph.recaps.recaps.value.single().insights?.chat?.sumOf { it.value })
+        assertEquals(1L, app.graph.history.recaps.value.single().insights?.chat?.sumOf { it.value })
     }
 
     @Test

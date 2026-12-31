@@ -225,7 +225,7 @@ internal class Recorder(
         val kbps = (video?.bitrateKbps ?: 0) + (audio?.bitrateKbps ?: 0)
         val left = (freeBytes() - config.minFreeBytes).coerceAtLeast(0)
         val remaining = if (kbps == 0) Long.MAX_VALUE else left * 8 / (kbps * 1_000L)
-        onState(RecordingState.On(startedAtMs, bytes, maxOf(1, partNumber), remaining))
+        onState(RecordingState.On(startedAtMs, bytes, maxOf(1, partNumber), remaining, part?.file?.name))
     }
 
     companion object {
