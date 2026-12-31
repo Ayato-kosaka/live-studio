@@ -87,6 +87,11 @@ struct ScreenTextTests {
     @Test func money() {
         #expect(moneyText(MoneyTotal(currency: "JPY", micros: 12_300_000_000, count: 3)).hasSuffix("12,300"))
         #expect(moneyText(MoneyTotal(currency: "USD", micros: 4_990_000, count: 1)).contains("4.99"))
+        var totals = SupportTotals()
+        #expect(supportText(totals) == nil)
+        totals.money = [MoneyTotal(currency: "JPY", micros: 1_500_000_000, count: 2)]
+        (totals.newMembers, totals.giftedMembers) = (1, 5)
+        #expect(supportText(totals)?.hasSuffix("1,500・新しいメンバー 1人・贈られたメンバーシップ 5人") == true)
     }
 
     @Test func widgetAddresses() {
@@ -98,5 +103,6 @@ struct ScreenTextTests {
 
     @Test func bitratesFitTheResolution() throws {
         #expect(AppSettings.bitrateChoices(for: try QualityTarget(resolution: .p480, fps: 30, videoBitrateKbps: 2_000)) == [2_000, 3_000, 4_000])
+        #expect(AppSettings.bitrateChoices(for: try QualityTarget(resolution: .p1440, fps: 60, videoBitrateKbps: 18_000)).last == 24_000)
     }
 }

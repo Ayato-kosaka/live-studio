@@ -109,9 +109,25 @@ struct LiveControllerTests {
         // 始め直しても、すぐ同じ理由で断られる。値が変わらないので、状態の知らせは届かない。
         app.publisher.told.withLock { $0.refusals = 5 }
         app.publisher.stateSource.send(.failed(.rejected))
-        app.time.advance(ms: 30_000)
+        app.time.advance(ms: 60_000)
         #expect(app.publisher.state.value.isLive)
         #expect(app.status.stage == .live)
+    }
+
+    @Test func waitsLongerWhileRefusedAndResendsAtOnceOnANewNetwork() {
+        let app = TestApp()
+        app.liveWithKey()
+        app.publisher.told.withLock { $0.refusals = 1_000 }
+        app.publisher.stateSource.send(.failed(.rejected))
+        app.time.advance(ms: 10 * 60_000)
+        // 3秒ごとのままだと200回になる。
+        let tried = 1_000 - app.publisher.told.withLock { $0.refusals }
+        #expect((55...65).contains(tried), "\(tried)回")
+
+        app.publisher.told.withLock { $0.refusals = 0 }
+        app.device.changeNetwork()
+        app.time.runCurrent()
+        #expect(app.publisher.state.value.isLive)
     }
 
     @Test func rebuildsTheEngineWhenItFailsWhileLive() {
@@ -465,6 +481,24 @@ struct LiveControllerTests {
         app.changeScene { try $0.addingLayer(NewLayers.alert(.portrait)) }
         app.time.advance(ms: 1_000)
         #expect(app.engine.told.withLock { $0.overlay.alert } == nil)
+    }
+
+    /// よく使う設定の提案があっても、最後に使った補正と場面のまま開く。
+    @Test func opensWithWhatWasUsedLast() throws {
+        let app = TestApp()
+        let chosen = try EffectSettings(smoothing: 0.6)
+        app.change { $0.effects = chosen }
+        let scenes = app.scenes
+        app.time.launch {
+            await scenes.update { SceneCollection(activeSceneId: $0.activeSceneId, scenes: $0.scenes + [Scene(id: "old", name: "前の場面")]) }
+        }
+        app.time.runCurrent()
+        let suggestion = StartSuggestion(config: QualityConfig(), sceneId: "old", effects: EffectSettings(), reasons: [.usage])
+        app.parts.personalizer.suggestion.withLock { $0 = suggestion }
+        app.tell { await $0.openPreview() }
+        #expect(app.settings.value.effects == chosen)
+        #expect(app.engine.told.withLock { $0.effects } == chosen)
+        #expect(app.scenes.value.activeSceneId != "old")
     }
 
     @Test func startsAlreadyLoweredWhenThePhoneIsHot() throws {

@@ -20,6 +20,7 @@ import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
+import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.addLayer
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.Broadcast
@@ -563,6 +564,21 @@ class LiveControllerTest {
         app.controller.useOwnSettings()
         runCurrent()
         assertEquals(Resolution.P1080, app.parts.engine.quality?.resolution)
+    }
+
+    @Test
+    fun よく使う設定の提案があっても_最後に使った補正と場面のまま開く() = runTest {
+        val app = app()
+        val chosen = EffectSettings(smoothing = 0.6f)
+        app.change { it.copy(effects = chosen) }
+        app.graph.scenes.update { it.withScene(Scene("old", "前の場面", Orientation.PORTRAIT)) }
+        app.parts.personalizer.suggestion =
+            StartSuggestion(QualityConfig(), sceneId = "old", effects = EffectSettings(), reasons = setOf(SuggestionReason.USAGE))
+        app.controller.openPreview()
+        runCurrent()
+        assertEquals(chosen, app.graph.settings.data.first().effects)
+        assertEquals(chosen, app.parts.engine.effects)
+        assertEquals("default", app.graph.scenes.collection.value.activeSceneId)
     }
 
     @Test

@@ -29,7 +29,6 @@ import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.profile.OutcomeRecorder
 import app.livecaster.core.profile.StartContext
 import app.livecaster.core.profile.StartSuggestion
-import app.livecaster.core.profile.SuggestionReason
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.remote.featuresInUse
 import app.livecaster.core.scene.EffectSettings
@@ -179,7 +178,6 @@ class LiveController(
     /** この開始で作った枠。始まるまでにやめたら消す。 */
     private var madeBroadcastId: String? = null
     private var ignoreSuggestion = false
-    private var usageApplied = false
     private var previewWanted = false
     private var shownEffects = EffectSettings()
     private val stage = MutableStateFlow(StageNow())
@@ -347,6 +345,7 @@ class LiveController(
 
     private fun AppSettings.delayMs(): Long = if (remote.value.isOn(Feature.STREAM_DELAY)) delaySec * 1_000L else 0
 
+    /** 提案のうち使うのは画質だけ。よく使う場面と補正（仕様5章）は、最後に使った設定を黙って上書きしてしまうので当てない。 */
     private suspend fun suggest(setting: AppSettings): StartSuggestion {
         val decision = remote.value.decision
         val own = StartSuggestion(
@@ -374,22 +373,7 @@ class LiveController(
         // 溜めておける量に合わせる。始めてから捨てるより、始めに少し下げるほうがよい。
         val limited = result.copy(config = StreamDelay.limit(result.config, setting.delayMs()))
         suggested.value = limited
-        applyUsage(limited)
         return limited
-    }
-
-    /** よく使う場面と効果を、アプリを開いて最初の準備のときだけ初期値にする。そのあとに選んだものは上書きしない。 */
-    private suspend fun applyUsage(suggestion: StartSuggestion) {
-        if (usageApplied) return
-        usageApplied = true
-        if (SuggestionReason.USAGE !in suggestion.reasons) return
-        suggestion.sceneId?.let { id ->
-            scenes.update { all ->
-                val scene = all.scenes.firstOrNull { it.id == id }
-                if (scene?.orientation == all.active.orientation) all.copy(activeSceneId = id) else all
-            }
-        }
-        suggestion.effects?.let { effects -> settingsStore.save { it.copy(effects = effects) } }
     }
 
     // ---- 開始と終了
@@ -1178,7 +1162,9 @@ class LiveController(
     // ---- 配信中の操作
 
     /** 保存せずに見せるだけ。つまみを動かしている途中に使う。 */
-    fun showEffects(effects: EffectSettings) = engine.setEffects(effects)
+    fun showEffects(effects: EffectSettings) {
+        if (remote.value.isOn(Feature.BEAUTY)) engine.setEffects(effects)
+    }
 
     fun toggleMute() {
         current.update { it.copy(micMuted = !it.micMuted) }

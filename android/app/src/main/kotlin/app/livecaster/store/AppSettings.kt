@@ -17,6 +17,9 @@ import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 /** 端末内の曲。[title] は選んだときのファイル名。 */
 @Serializable
@@ -137,7 +140,8 @@ object AppSettingsSerializer : Serializer<AppSettings> {
     override val defaultValue: AppSettings = AppSettings()
 
     override suspend fun readFrom(input: InputStream): AppSettings = try {
-        LiveCasterJson.decodeFromString(AppSettings.serializer(), input.readBytes().decodeToString())
+        val saved = LiveCasterJson.parseToJsonElement(input.readBytes().decodeToString()).jsonObject
+        LiveCasterJson.decodeFromJsonElement(AppSettings.serializer(), saved.withTracks())
     } catch (e: SerializationException) {
         throw CorruptionException("設定が読めない", e)
     } catch (e: IllegalArgumentException) {
@@ -147,5 +151,13 @@ object AppSettingsSerializer : Serializer<AppSettings> {
 
     override suspend fun writeTo(t: AppSettings, output: OutputStream) {
         output.write(LiveCasterJson.encodeToString(AppSettings.serializer(), t).encodeToByteArray())
+    }
+
+    /** 0.1.0 は、曲を1つだけ、並びにせずに置いていた。 */
+    private fun JsonObject.withTracks(): JsonObject {
+        val bgm = this["bgm"] as? JsonObject ?: return this
+        if ("tracks" in bgm || "uri" !in bgm) return this
+        val track = JsonObject(bgm.filterKeys { it == "uri" || it == "title" })
+        return JsonObject(this + ("bgm" to JsonObject(bgm + ("tracks" to JsonArray(listOf(track))))))
     }
 }

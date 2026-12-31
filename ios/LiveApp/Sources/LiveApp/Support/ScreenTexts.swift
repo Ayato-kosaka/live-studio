@@ -212,6 +212,15 @@ public func moneyText(_ total: MoneyTotal) -> String {
     return formatter.string(from: value as NSDecimalNumber) ?? "\(total.currency) \(value)"
 }
 
+/// いまの配信で受け取った合計。途中で落ちて続けたときは、落ちる前の分も入る。何も無ければ nil。
+public func supportText(_ totals: SupportTotals) -> String? {
+    var parts = totals.money.map(moneyText)
+    if totals.newMembers > 0 { parts.append("新しいメンバー \(totals.newMembers)人") }
+    if totals.giftedMembers > 0 { parts.append("贈られたメンバーシップ \(totals.giftedMembers)人") }
+    if totals.jewels > 0 { parts.append("\(countText(totals.jewels)) Jewels") }
+    return parts.isEmpty ? nil : "この配信の合計　" + parts.joined(separator: "・")
+}
+
 public func latencyText(_ latency: Latency) -> String {
     switch latency {
     case .normal: "通常"

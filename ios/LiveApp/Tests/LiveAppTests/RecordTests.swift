@@ -1,8 +1,8 @@
 import Foundation
 import LiveCore
 import LiveCoreTesting
-import LiveStore
 import Testing
+@testable import LiveStore
 @testable import LiveApp
 
 /// 配信の記録が、落ちても戻り、期限とログアウトで消えること。
@@ -55,6 +55,58 @@ struct RecordTests {
         second.chat.receive(superChat(second, "1"))
         second.time.advance(ms: 1_000)
         #expect(second.status.support.money.first?.count == 2)
+    }
+
+    /// 閉じたあとの、データベースの1列目。
+    private func rows(_ app: TestApp, _ sql: String) throws -> [String] {
+        try Database(app.directory.appendingPathComponent("history.db")).query(sql) { $0[0].text ?? $0[0].int.map(String.init) ?? "" }
+    }
+
+    /// 小窓・補正・投げ銭が、記録・熱の制御に通しでつながっている。
+    @Test func whatWasOnAndHowHotItGotIsInTheDatabase() throws {
+        let app = TestApp(signIn: true)
+        let look = try EffectSettings(smoothing: 0.5)
+        app.change { $0.effects = look }
+        app.changeScene { try $0.withPip(true).addingLayer(NewLayers.alert(.portrait)) }
+        app.liveWithAccount()
+        app.time.advance(ms: 2_000)
+        app.chat.receive(superChat(app, "1"))
+        app.time.advance(ms: 60_000)
+        app.device.change { $0.thermal = .critical }
+        app.time.advance(ms: 60_000)
+        let hot = try #require(app.status.quality)
+        #expect(hot.thermalLevel == .critical && hot.beauty == .off && !hot.thermalLevel.allows(.secondCamera))
+        #expect(app.engine.told.withLock { $0.quality } == hot, "映像の側が、補正と小窓を止める材料")
+        app.tell { await $0.end(completeBroadcast: true) }
+        app.crash()
+
+        let on = try rows(app, "SELECT detail FROM session_event WHERE kind = 'FEATURE_ON'")
+        #expect(Set(on).isSuperset(of: ["BEAUTY", "DUAL_CAMERA"]), "\(on)")
+        #expect(try !rows(app, "SELECT detail FROM session_event WHERE kind = 'QUALITY_CHANGED'").isEmpty)
+        let levels = try rows(app, "SELECT thermal_level FROM session_minute ORDER BY minute_index")
+        #expect(levels.first == "NORMAL" && levels.last == "CRITICAL")
+        #expect(try rows(app, "SELECT alerted FROM support_event") == ["1"])
+        #expect(try rows(app, "SELECT SUM(amount_micros) FROM support_event") == ["500000000"])
+        // 熱で止めたことは、利用者が選んだものを変えない。
+        #expect(app.settings.value.effects == look && app.scenes.value.active?.pip != nil)
+    }
+
+    @Test func whatWasStoppedFromAfarIsNeitherShownNorRecorded() throws {
+        let app = TestApp(signIn: true, remoteJson: #"{"version":1,"revision":"r1","disable":[{"feature":"BEAUTY"},{"feature":"DUAL_CAMERA"}]}"#)
+        let look = try EffectSettings(smoothing: 0.5)
+        app.change { $0.effects = look }
+        app.changeScene { try $0.withPip(true) }
+        app.liveWithAccount()
+        // つまみを動かしている途中の見た目も、止めたままにする。
+        app.tell { await $0.showEffects(look) }
+        app.time.advance(ms: 2_000)
+        #expect(app.engine.told.withLock { $0.effects } == EffectSettings())
+        #expect(app.engine.told.withLock { $0.scene?.pip } == nil)
+        app.tell { await $0.end(completeBroadcast: true) }
+        app.crash()
+        let on = try rows(app, "SELECT detail FROM session_event WHERE kind = 'FEATURE_ON'")
+        #expect(!on.contains("BEAUTY") && !on.contains("DUAL_CAMERA"), "\(on)")
+        #expect(app.settings.value.effects == look && app.scenes.value.active?.pip != nil)
     }
 
     /// 開始の直前からの分だけを鳴らす。長く落ちていたあとに、昔の通知をまとめて鳴らさない。

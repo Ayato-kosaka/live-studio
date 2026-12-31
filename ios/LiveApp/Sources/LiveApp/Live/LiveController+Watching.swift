@@ -99,10 +99,17 @@ extension LiveController {
     /// 状態は変わったときしか届かない。待っているあいだに「失敗 → 接続中 → 同じ失敗」と進むと何も届かないので、
     /// 届いた値で動かず、毎回いまの状態を見る。
     private func keepSending(_ live: LiveSession) async {
+        var wait = Timing.restartDelayMs
+        var startedAtMs = parts.clock.monotonicMs()
         while !Task.isCancelled {
-            guard (try? await live.publisher.state.first(where: \.isFailed)) != nil,
-                  (try? await parts.clock.sleep(ms: Timing.restartDelayMs)) != nil
-            else { return }
+            guard (try? await live.publisher.state.first(where: \.isFailed)) != nil else { return }
+            // 断られ続けているあいだは間を延ばす。しばらく送れていたあとと、回線が替わったときは、すぐやり直す。
+            if parts.clock.monotonicMs() - startedAtMs >= Timing.steadyMs { wait = Timing.restartDelayMs }
+            let changes = device.networkChanges()
+            _ = try? await withTimeout(ms: wait, clock: parts.clock) { await changes.first { true } }
+            if Task.isCancelled { return }
+            wait = min(wait * 2, Timing.maxResendDelayMs)
+            startedAtMs = parts.clock.monotonicMs()
             await live.sending.withLock {
                 if !Task.isCancelled, live.publisher.state.value.isFailed { try? live.publisher.start(live.target) }
             }

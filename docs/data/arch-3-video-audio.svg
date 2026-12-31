@@ -24,7 +24,7 @@
 <rect x="24" y="338" width="432" height="128" rx="10" fill="#FFFFFF" stroke="#8B99A6" stroke-width="2"/>
 <text x="38" y="382" font-size="22" font-weight="700" fill="#17212B">GPU で1回だけ合成</text>
 <text x="38" y="412" font-size="20" font-weight="400" fill="#55616D">美肌・色・明るさ</text>
-<text x="38" y="440" font-size="20" font-weight="400" fill="#55616D">顔の形・メイク（iPhone は開発中）</text>
+<text x="38" y="440" font-size="20" font-weight="400" fill="#55616D">顔の形・メイク</text>
 <rect x="480" y="338" width="216" height="128" rx="10" fill="#FFFFFF" stroke="#8B99A6" stroke-width="2"/>
 <text x="494" y="382" font-size="22" font-weight="700" fill="#17212B">音を混ぜる</text>
 <text x="494" y="412" font-size="20" font-weight="400" fill="#55616D">48kHz</text>

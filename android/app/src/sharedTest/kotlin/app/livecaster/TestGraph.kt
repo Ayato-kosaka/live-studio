@@ -45,6 +45,7 @@ import app.livecaster.remote.RemoteConfigRepository
 import app.livecaster.store.AppSettings
 import app.livecaster.store.AppSettingsSerializer
 import app.livecaster.store.AssetStore
+import app.livecaster.store.SecretKeySource
 import app.livecaster.store.StreamKeyStore
 import app.livecaster.ui.AppRoot
 import app.livecaster.ui.AppViewModel
@@ -189,6 +190,7 @@ class TestApp(
     publicChat: Boolean = false,
     /** 同意の画面そのものの試験だけ false にする。 */
     consented: Boolean = true,
+    keys: SecretKeySource = KEY,
 ) {
     private val settingsFile = File(directory, "settings.json").also {
         if (consented && !it.exists()) it.writeText("""{"consentVersion": ${Int.MAX_VALUE}}""")
@@ -205,7 +207,7 @@ class TestApp(
     val network = FakeNetwork()
     val screen = FakeScreen()
     val speech = FakeSpeech()
-    val data = LocalData(context, directory, File(directory, "recordings"), KEY, io, clock::epochMs)
+    val data = LocalData(context, directory, File(directory, "recordings"), keys, io, clock::epochMs)
 
     /** 「この端末のデータを消す」を呼ばれた回数。 */
     var erased = 0
@@ -215,7 +217,7 @@ class TestApp(
         device = device,
         auth = auth,
         settings = DataStoreFactory.create(AppSettingsSerializer, scope = scope) { settingsFile },
-        keys = StreamKeyStore(File(directory, "stream-key"), KEY, io),
+        keys = StreamKeyStore(File(directory, "stream-key"), keys, io),
         assets = AssetStore(context, File(directory, "assets"), data.studio, io),
         data = data,
         remote = RemoteConfigRepository(

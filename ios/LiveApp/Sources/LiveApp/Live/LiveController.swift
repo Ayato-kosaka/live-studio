@@ -53,6 +53,8 @@ public actor LiveController {
     enum Timing {
         static let restartDelayMs: Int64 = 3_000
         static let maxRestartDelayMs: Int64 = 30_000
+        /// 送り直しは、前の接続が相手に残っているだけのことが多いので、長くは待たない。
+        static let maxResendDelayMs: Int64 = 10_000
         /// 作り直しが効いたと見てよい長さ。
         static let steadyMs: Int64 = 10_000
         static let heatEverySec = 10
@@ -64,7 +66,8 @@ public actor LiveController {
         static let recordEveryMs: Int64 = 1_000
         static let completeAttempts = 3
         static let apiTimeoutMs: Int64 = 15_000
-        static let drainSlackMs: Int64 = 15_000
+        /// 溜めた分を送り終えるのを、溜めた長さのあと、どれだけ待つか。
+        static let drainSlackMs: Int64 = 60_000
         /// 端末の時計と YouTube の時計のずれとして見込む分。
         static let clockSlackMs: Int64 = 10_000
     }
@@ -120,7 +123,6 @@ public actor LiveController {
     var jobs: [Task<Void, Never>] = []
     private(set) var preparedFor: EngineConfig?
     private var ignoreSuggestion = false
-    private var usageApplied = false
     private var previewWanted = false
     /// 準備の画面を開いているあいだに、選んだ画質が使えないと分かった。
     private var lowered = false
@@ -343,6 +345,7 @@ public actor LiveController {
         if status.value.camera.torch { changeCamera { $0.torch = false } }
     }
 
+    /// 提案のうち使うのは画質だけ。よく使う場面と補正（仕様5章）は、最後に使った設定を黙って上書きしてしまうので当てない。
     private func suggest(_ setting: AppSettings) async -> StartSuggestion {
         let decision = remote.value.decision
         let target = possible(setting.quality)
@@ -357,7 +360,6 @@ public actor LiveController {
             ))
         }
         suggested.send(result)
-        await applyUsage(result)
         return result
     }
 
@@ -370,19 +372,6 @@ public actor LiveController {
         if resolution == target.resolution, fps == target.fps { return target }
         let kbps = min(target.videoBitrateKbps, AppSettings.defaultBitrateKbps(resolution, fps: fps))
         return (try? QualityTarget(resolution: resolution, fps: fps, videoBitrateKbps: kbps)) ?? QualityTarget()
-    }
-
-    /// よく使う場面と効果を、アプリを開いて最初の準備のときだけ初期値にする。そのあとに選んだものは上書きしない。
-    private func applyUsage(_ suggestion: StartSuggestion) async {
-        if usageApplied { return }
-        usageApplied = true
-        guard suggestion.reasons.contains(.usage) else { return }
-        if let id = suggestion.sceneId {
-            await scenes.update { all in
-                all.scenes.first { $0.id == id }?.orientation == all.active?.orientation ? all.switching(to: id) : all
-            }
-        }
-        if let effects = suggestion.effects { await settings.save { $0.effects = effects } }
     }
 
     // MARK: 開始と終了
