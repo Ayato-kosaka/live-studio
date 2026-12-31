@@ -206,6 +206,17 @@ internal class FrontInset(
         }
     }
 
+    /** 利用者が「確かめ直す」を押した。前の結果を捨てて、準備の画面で初めて置いたときと同じに試す。 */
+    fun recheck(nowMs: Long) {
+        if (wish.pip == null || wish.live) return
+        measuredShotMs = shotMs
+        store.profile = null
+        provisional = null
+        demoted = false
+        retried = false
+        stage = aim(nowMs)
+    }
+
     fun onFrame(facing: CameraFacing, timestampNs: Long, skipped: Int, nowMs: Long) {
         lastFrameMs[facing] = nowMs
         val isMain = facing == main
@@ -245,7 +256,7 @@ internal class FrontInset(
             is Checking -> stage = nextWay(now, nowMs)
             is Moving -> when {
                 !isMain -> pipLost(nowMs)
-                now.joined && nowMs - now.sinceMs < JOIN_WINDOW_MS -> demote()
+                now.joined && nowMs - now.sinceMs < JOIN_WINDOW_MS -> demote(mainStopped = true)
                 // 電話やほかのアプリに、両方とも取り上げられた。主が戻っても、しばらくは主だけにする。
                 else -> stage = Photo(PhotoReason.TROUBLE, nowMs + BOTH_LOST_WAIT_MS)
             }
@@ -281,6 +292,9 @@ internal class FrontInset(
     // --- 決める ---
 
     private fun blocked(): PhotoReason? = when {
+        // 1倍に戻しても冷めても動かないので、広い絵や熱のせいにしない。
+        demoted -> PhotoReason.TROUBLE
+        profile?.together == false -> PhotoReason.DEVICE
         wish.wide -> PhotoReason.WIDE
         !wish.thermal.allows(OptionalLoad.SECOND_CAMERA) -> PhotoReason.HEAT
         else -> null
@@ -292,14 +306,13 @@ internal class FrontInset(
         val reason = blocked()
         return when {
             reason != null -> photo(Photo(reason), nowMs)
-            demoted -> photo(Photo(PhotoReason.TROUBLE), nowMs)
             known?.together == true ->
                 if (!wish.live && main !in known.rates) {
                     check(known.joins, nowMs)
                 } else {
                     Moving(known, nowMs, joined = known.joins && !mainReopens && isFlowing(main, nowMs))
                 }
-            known != null || wish.live -> photo(Photo(PhotoReason.DEVICE), nowMs)
+            wish.live -> photo(Photo(PhotoReason.UNPROVEN), nowMs)
             else -> check(joins = !declared, nowMs)
         }
     }
@@ -355,7 +368,7 @@ internal class FrontInset(
     /** 確かめの途中で配信が始まった。両方届いていたら、そのまま使う。結果は残さず、次の準備で確かめ直す。 */
     private fun keepUnproven(now: Checking, nowMs: Long): Stage {
         val facing = main
-        if (now.readyAtMs == null || facing == null) return photo(Photo(PhotoReason.DEVICE), nowMs)
+        if (now.readyAtMs == null || facing == null) return photo(Photo(PhotoReason.UNPROVEN), nowMs)
         val using = PairProfile(together = true, joins = now.joins, rates = mapOf(facing to now.rate))
         provisional = using
         return Moving(using, nowMs, joined = false)
@@ -371,7 +384,7 @@ internal class FrontInset(
         when {
             now.joined && nowMs - now.sinceMs < JOIN_WINDOW_MS && silentMs(main) >= JOIN_STALL_MS -> {
                 restartMain = true
-                demote()
+                demote(mainStopped = true)
             }
             silentMs(main) >= CHANGE_GRACE_MS -> stage = Photo(PhotoReason.TROUBLE, nowMs + BOTH_LOST_WAIT_MS)
             silentMs(wish.pip) >= if (changing) CHANGE_GRACE_MS else PIP_STALL_MS -> pipLost(nowMs)
@@ -384,15 +397,16 @@ internal class FrontInset(
 
     /** 1回だけ開き直し、だめならこの配信のあいだは写真にする。 */
     private fun pipLost(nowMs: Long) {
-        if (retried) return demote()
+        // 主は映り続けていたので、端末の失敗には数えない（電話やほかのアプリに取られただけのことがある）。
+        if (retried) return demote(mainStopped = false)
         retried = true
         stage = Photo(PhotoReason.TROUBLE, nowMs + RETRY_MS)
     }
 
     /** 小窓をすぐ閉じて、この配信のあいだは試さない。ここで写真を撮りにいくと、止まったばかりの主をまた閉じるので、撮らない。 */
-    private fun demote() {
+    private fun demote(mainStopped: Boolean) {
         demoted = true
-        store.profile?.let {
+        if (mainStopped) store.profile?.let {
             val failures = it.failures + 1
             store.profile = it.copy(failures = failures, together = it.together && failures < MAX_FAILURES)
         }

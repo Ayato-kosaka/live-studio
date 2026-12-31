@@ -765,6 +765,8 @@ class LiveController(
                 sendingRest = false,
             )
         }
+        // 広い絵のまま次の準備に戻ると、もう1つのカメラの小窓が動かない。
+        changeCamera { it.copy(zoom = 1f) }
         pushAudio()
     }
 
@@ -1157,6 +1159,9 @@ class LiveController(
 
     /** 小窓の写真を撮り直す・動く映像に戻す。 */
     fun refreshInset() = engine.refreshInset()
+
+    /** この端末で前後のカメラを同時に使えるかを、確かめ直す。準備の画面だけ。 */
+    fun recheckInset() = engine.recheckInset()
 
     fun setExposure(ev: Float) = changeCamera { it.copy(exposureEv = ev) }
 

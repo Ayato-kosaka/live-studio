@@ -266,6 +266,10 @@ class DefaultLiveEngine internal constructor(
         video?.refreshInset()
     }
 
+    override fun recheckInset() {
+        video?.recheckInset()
+    }
+
     override fun applyQuality(quality: QualityState) = synchronized(lock) {
         change { copy(quality = quality) }
         audio?.allowsNoiseReduction = quality.thermalLevel.allows(OptionalLoad.NOISE_REDUCTION)

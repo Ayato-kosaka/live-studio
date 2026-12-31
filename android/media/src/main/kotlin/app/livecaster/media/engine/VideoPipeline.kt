@@ -307,6 +307,11 @@ internal class VideoPipeline(
         followInset()
     }
 
+    fun recheckInset() = post {
+        inset.recheck(clock.monotonicMs())
+        followInset()
+    }
+
     fun attachPreview(surface: Surface, width: Int, height: Int) = post {
         dropPreview()
         if (width <= 0 || height <= 0 || !surface.isValid) return@post

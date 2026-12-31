@@ -579,6 +579,19 @@ class LiveControllerTest {
         assertEquals("default", app.graph.scenes.collection.value.activeSceneId)
     }
 
+    /** 0.6倍のまま次の準備に戻ると、小窓が写真のままになる。 */
+    @Test
+    fun 配信を終えたら倍率を1倍に戻す() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.controller.setZoom(0.5f)
+        runCurrent()
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertEquals(1f, app.status.camera.zoom)
+        assertEquals(1f, app.parts.engine.camera.zoom)
+    }
+
     @Test
     fun releasesTheCameraInTheBackgroundOnlyWhenNotLive() = runTest {
         val app = app()

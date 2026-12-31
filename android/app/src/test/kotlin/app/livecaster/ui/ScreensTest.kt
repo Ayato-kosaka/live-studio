@@ -364,6 +364,47 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         assertEquals(PipShape.ROUND, pip.shape(Orientation.PORTRAIT))
     }
 
+    /** 小窓が写真になったら、板を開かなくても理由と直す操作が分かる。広角は、準備でも配信中でも1xで抜けられる。 */
+    @Test
+    fun insetNotices() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        val engine = app.parts.engine
+        model.changeScenes { it.withScene(it.active.withPip(true)) }
+        rule.waitForIdle()
+        fun photo(reason: PhotoReason) {
+            engine.inset.value = InsetState(InsetMode.PHOTO, reason, photoAtMs = app.parts.clock.monotonicMs(), shotMs = 1_380)
+            rule.waitForIdle()
+        }
+        fun widens() {
+            press("0.5x")
+            assertEquals(0.5f, engine.camera.zoom)
+            photo(PhotoReason.WIDE)
+            rule.onNodeWithText("広く写しているので、小窓は写真です", substring = true).assertExists()
+            press("1xに戻す")
+            assertEquals(1f, engine.camera.zoom)
+        }
+        widens()
+        shot("36c-inset-wide")
+        // 文字を大きくしても、知らせが倍率のボタンを隠さない。
+        val notice = rule.onNodeWithText("広く写しているので、小窓は写真です", substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(rule.onNodeWithText("0.5x").fetchSemanticsNode().boundsInRoot.bottom <= notice.top)
+        photo(PhotoReason.DEVICE)
+        press("確かめ直す")
+        assertEquals(1, engine.insetRechecks)
+
+        app.controllerStart()
+        widens()
+        photo(PhotoReason.UNPROVEN)
+        rule.onNodeWithText("次は、配信を始める前に小窓を入れてください", substring = true).assertExists()
+        shot("36d-inset-unproven")
+        photo(PhotoReason.TROUBLE)
+        rule.onNodeWithText("約1.4秒", substring = true).assertExists()
+        press("撮り直す")
+        assertEquals(1, engine.insetRefreshes)
+        photo(PhotoReason.DEVICE)
+        rule.onNodeWithText("確かめ直す").assertDoesNotExist()
+    }
+
     /** 「補正前を見る」から、選んであるものを押し直しても、映像の補正が戻る。 */
     @Test
     fun comparingThenChoosingTheSameAgain() {

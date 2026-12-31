@@ -64,6 +64,11 @@ private class Phone(
         follow()
     }
 
+    fun recheck() {
+        inset.recheck(nowMs)
+        follow()
+    }
+
     private fun follow() {
         val plan = inset.plan
         if (inset.takeRestartMain()) {
@@ -223,7 +228,8 @@ class FrontInsetTest {
         phone.wish(front.copy(live = true))
         assertEquals(InsetMode.SHOOTING, phone.state.mode)
         phone.run(5_000)
-        assertEquals(PhotoReason.DEVICE, phone.state.reason)
+        // 使えない端末とは分けて伝える。
+        assertEquals(PhotoReason.UNPROVEN, phone.state.reason)
         assertNull(phone.store.profile)
         phone.wish(front)
         assertEquals(InsetMode.CHECKING, phone.state.mode)
@@ -249,7 +255,7 @@ class FrontInsetTest {
         phone.run(200)
         phone.wish(front.copy(live = true))
         phone.run(5_000)
-        assertEquals(InsetMode.PHOTO, phone.state.mode)
+        assertEquals(InsetMode.PHOTO to PhotoReason.UNPROVEN, phone.state.mode to phone.state.reason)
     }
 
     // --- 入れ替え ---
@@ -356,6 +362,55 @@ class FrontInsetTest {
         // 配信が終われば、また試す。
         phone.wish(front)
         assertEquals(InsetMode.MOVING, phone.state.mode)
+    }
+
+    @Test
+    fun 小窓だけが何度途切れても写真の端末にはしない() {
+        val phone = working().settled()
+        repeat(3) {
+            phone.wish(front.copy(live = true))
+            phone.run(10_000)
+            phone.lose(FRONT)
+            phone.run(10_000)
+            phone.lose(FRONT)
+            phone.run(10_000)
+            assertEquals(PhotoReason.TROUBLE, phone.state.reason)
+            phone.wish(front)
+            assertEquals(InsetMode.MOVING, phone.state.mode)
+            phone.run(2_000)
+        }
+        assertEquals(works, phone.store.profile)
+    }
+
+    @Test
+    fun 写真の端末と残っていても準備の画面から確かめ直せる() {
+        val phone = Phone(MemoryPairStore(alternates)).settled()
+        phone.wish(front.copy(live = true))
+        phone.run(5_000)
+        phone.recheck()
+        // 配信中には試さない。
+        assertEquals(InsetMode.PHOTO to PhotoReason.DEVICE, phone.state.mode to phone.state.reason)
+        phone.wish(front)
+        phone.run(3_000)
+        assertEquals(PhotoReason.DEVICE, phone.state.reason)
+        phone.recheck()
+        assertEquals(InsetMode.CHECKING, phone.state.mode)
+        phone.run(5_000)
+        assertEquals(InsetMode.MOVING, phone.state.mode)
+        assertEquals(true, phone.store.profile?.together)
+    }
+
+    /** 1倍に戻しても冷めても動かない端末に、「戻すと動きます」と言わない。 */
+    @Test
+    fun 同時に使えない端末では広い絵や熱を理由にしない() {
+        val phone = Phone(MemoryPairStore(alternates)).settled()
+        val live = front.copy(live = true)
+        phone.wish(live)
+        phone.run(5_000)
+        for (next in listOf(live.copy(wide = true), live, live.copy(thermal = ThermalLevel.HOT), live)) {
+            phone.wish(next)
+            assertEquals(InsetMode.PHOTO to PhotoReason.DEVICE, phone.state.mode to phone.state.reason)
+        }
     }
 
     @Test

@@ -60,6 +60,7 @@ import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.device.DeviceState
 import app.livecaster.input.showsFeed
+import app.livecaster.live.HeatCut
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.media.CameraCapabilities
@@ -380,6 +381,8 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         if (device.batteryPercent != null && device.batteryPercent <= 10 && device.charging != true) {
             add { NoticeBar("電池が残り${device.batteryPercent}%です。充電してください。", icon = AppIcons.BatteryStd) }
         }
+        // 熱で写真になったことは、熱の知らせの文に入っている。
+        if (HeatCut.INSET !in status.heat) insetNotice(status)?.let { add { InsetNoticeBar(model, it) } }
     }
     notices.take(2).forEach { it() }
 }
@@ -422,7 +425,7 @@ private fun LiveControls(model: AppViewModel, status: LiveStatus, sideways: Bool
 
 /** 倍率を1回で選ぶ。細かくは映像を2本の指で広げる。 */
 @Composable
-private fun ZoomSteps(camera: CameraCapabilities, zoom: Float, onZoom: (Float) -> Unit, modifier: Modifier) {
+fun ZoomSteps(camera: CameraCapabilities, zoom: Float, onZoom: (Float) -> Unit, modifier: Modifier) {
     // 1倍より広いところは、カメラごとに違う。いちばん広いところを出す。
     val steps = listOfNotNull(camera.minZoom.takeIf { it < 0.95f }) + listOf(1f, 2f, 4f).filter { it <= camera.maxZoom }
     if (steps.size < 2) return
