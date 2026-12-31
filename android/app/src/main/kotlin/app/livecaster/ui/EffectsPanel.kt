@@ -38,6 +38,7 @@ import app.livecaster.core.scene.SkinCare
 import app.livecaster.live.Stage
 import app.livecaster.media.EffectCatalog
 import app.livecaster.media.EffectChoice
+import app.livecaster.media.InsetMode
 import app.livecaster.store.AppSettings
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -127,7 +128,9 @@ fun EffectsPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit
     fun show(next: EffectSettings, save: Boolean) {
         effects = next
         comparing = false
-        if (save) model.setEffects(next) else model.controller.showEffects(next)
+        // 前と同じものを選び直したときは、保存しても何も流れない。「補正前」を見せたままにしないよう、必ず映像へ渡す。
+        model.controller.showEffects(next)
+        if (save) model.setEffects(next)
     }
     fun compare(on: Boolean) {
         comparing = on
@@ -149,6 +152,9 @@ fun EffectsPanel(model: AppViewModel, settings: AppSettings, onClose: () -> Unit
             null
         },
     ) {
+        if (status.inset.mode != InsetMode.OFF) {
+            Text("補正は、前のカメラの顔に掛かります", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
+        }
         ScrollingRow {
             EffectTab.entries.forEach { TabLabel(it.label, selected = it == tab) { tab = it } }
         }

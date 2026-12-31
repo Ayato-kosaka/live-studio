@@ -7,11 +7,11 @@ import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
 import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
-import app.livecaster.core.control.ThermalStatus
 import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityConfig
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
+import app.livecaster.core.control.ThermalStatus
 import app.livecaster.core.metrics.MarkKind
 import app.livecaster.core.profile.StartSuggestion
 import app.livecaster.core.profile.SuggestionReason
@@ -20,6 +20,7 @@ import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Frame
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
+import app.livecaster.core.scene.Scene
 import app.livecaster.core.scene.addLayer
 import app.livecaster.core.youtube.Broadcast
 import app.livecaster.core.youtube.BroadcastStatus
@@ -46,6 +47,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -559,6 +561,22 @@ class LiveControllerTest {
         app.controller.useOwnSettings()
         runCurrent()
         assertEquals(Resolution.P1080, app.parts.engine.quality?.resolution)
+    }
+
+    /** 補正なしで3回、補正ありで1回配信したあとの提案は「補正なし」と「前によく使った場面」になる。それで上書きしない。 */
+    @Test
+    fun よく使う設定の提案があっても_最後に使った補正と場面のまま開く() = runTest {
+        val app = app()
+        val chosen = EffectSettings(smoothing = 0.6f)
+        app.change { it.copy(effects = chosen) }
+        app.graph.scenes.update { it.withScene(Scene("old", "前の場面", Orientation.PORTRAIT)) }
+        app.parts.personalizer.suggestion =
+            StartSuggestion(QualityConfig(), sceneId = "old", effects = EffectSettings(), reasons = setOf(SuggestionReason.USAGE))
+        app.controller.openPreview()
+        runCurrent()
+        assertEquals(chosen, app.graph.settings.data.first().effects)
+        assertEquals(chosen, app.parts.engine.effects)
+        assertEquals("default", app.graph.scenes.collection.value.activeSceneId)
     }
 
     @Test

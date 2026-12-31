@@ -362,6 +362,29 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         assertEquals(PipShape.ROUND, pip.shape(Orientation.PORTRAIT))
     }
 
+    /** 「補正前を見る」から、選んであるものを押し直しても、映像の補正が戻る。 */
+    @Test
+    fun comparingThenChoosingTheSameAgain() {
+        val (app, model) = launchApp()
+        press("補正")
+        rule.waitForIdle()
+        reach("愛らしく")
+        rule.waitForIdle()
+        val chosen = app.parts.engine.effects
+        assertTrue(!chosen.isNeutral)
+        press("補正前を見る")
+        rule.waitForIdle()
+        assertTrue(app.parts.engine.effects.isNeutral)
+        reach("愛らしく")
+        rule.waitForIdle()
+        assertEquals(chosen, app.parts.engine.effects)
+        rule.onNodeWithText("前のカメラの顔", substring = true).assertDoesNotExist()
+        model.changeScenes { it.withScene(it.active.withPip(true)) }
+        rule.waitForIdle()
+        rule.onNodeWithText("補正は、前のカメラの顔に掛かります").assertExists()
+        shot("05-effects-inset")
+    }
+
     /** 準備では軽く押すと入れ替え、引くと動く。 */
     @Test
     fun insetByFinger() {
