@@ -9,6 +9,8 @@
 | 出荷用（release） | 19,673,733 バイト（約 19.7 MB） | 増えた分は、顔の検出の部品（CPU 2種類）・モデル・飾りの絵。R8 とリソースの削減あり。**デバッグ用の鍵で署名**（ストアには出せない。端末で確かめるため） |
 | 開発用（debug） | 72,221,268 バイト（約 72.2 MB） | 削減なし |
 
+2026-12-31 の結合後（ログインの設定を渡さない版）は、出荷用 19,902,424 バイト、開発用 71,371,723 バイト。
+
 場所は `android/app/build/outputs/apk/` の `release/app-release.apk` と `debug/app-debug.apk`。
 Google ログイン（`livecaster.googleSignIn`）と API キー（`livecaster.youtubeApiKey`）を渡して作ったので、**ログインと、公開の配信のコメントが入っている**。渡さない版は、配信キーで配信する版になる。
 顔のモデル2つは圧縮されずに入り、R8 のあとも、端末の部品（JNI）が名前で探す `org.tensorflow.lite.*` は元の名前のまま残っている（対応表で確認）。
@@ -32,6 +34,7 @@ Google ログイン（`livecaster.googleSignIn`）と API キー（`livecaster.y
 | `ACCESS_LOCAL_NETWORK` | 外部カメラ（F-17）とリモコン（F-19）。Android 17 から、使うときに尋ねる |
 | `POST_NOTIFICATIONS` | 配信中の通知 |
 | `WAKE_LOCK` | 画面を消しているあいだも送り続ける |
+| `RECEIVE_BOOT_COMPLETED` | 期限の過ぎた記録を消す1日1回の予定を、端末を起動し直したあとも続ける |
 | `MODIFY_AUDIO_SETTINGS` | 選んだ Bluetooth のマイクにつなぐ（F-29）。許可の画面は出ない |
 | `app.livecaster.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX が自動で足す、アプリの中だけの権限。利用者には出ない |
 
