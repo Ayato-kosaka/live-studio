@@ -22,9 +22,10 @@ final class ScreenTourTests: LiveCase {
         see(app.navigationBars["予約した配信"])
         shoot("画面-予約した配信")
         press(app.buttons["予約を作る"])
-        see(app.buttons["予約する"])
+        see(app.navigationBars["予約する"])
+        see(app.buttons["この日時で予約する"])
         shoot("画面-予約を作る")
-        press(app.buttons["閉じる"])
+        back(app)
         back(app)
 
         press(app.buttons["補正"])
@@ -59,20 +60,47 @@ final class ScreenTourTests: LiveCase {
         see(app.navigationBars["設定"])
         shoot("画面-設定")
         for (row, title) in [
-            ("素材", "素材"), ("リモコンとして使う", "リモコン"), ("過去の配信", "過去の配信"), ("お知らせ", "お知らせ"), ("要望を送る", "要望を送る"),
-            ("使っている部品", "使っている部品"), ("プライバシーポリシー", "プライバシーポリシー"), ("利用規約", "利用規約"),
-            ("許可の取り消し方", "許可の取り消し方"),
+            ("持つ手", "持つ手"), ("コメントの字", "見え方"), ("画質", "画質"), ("過去の配信", "これまでの配信"), ("素材", "素材"), ("お知らせ", "お知らせ"),
+            ("要望を送る", "要望を送る"), ("リモコンとして使う", "リモコン"), ("使っている部品", "使っている部品"),
         ] {
-            let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-            // 長い一覧なので、見えるところまで送る。
-            for _ in 0..<6 where !button.exists || !button.isHittable { app.swipeUp(velocity: .slow) }
-            press(button)
-            see(app.navigationBars[title])
-            shoot("画面-\(row)")
+            reach(app, row, in: "設定", title)
             back(app)
             see(app.navigationBars["設定"])
         }
+        let rules = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "規約と許可")).firstMatch
+        reach(app, rules)
+        see(app.navigationBars["規約と許可"])
+        shoot("画面-規約と許可")
+        for title in ["プライバシーポリシー", "利用規約", "許可の取り消し方"] {
+            reach(app, title, in: "規約と許可", title)
+            back(app)
+            see(app.navigationBars["規約と許可"])
+        }
+        back(app)
+        see(app.navigationBars["設定"])
         shoot("画面-設定の下")
+    }
+
+    /// 名前が `row` で始まる行を押し、題が `title` の画面が開くのを見る。
+    private func reach(_ app: XCUIApplication, _ row: String, in screen: String, _ title: String) {
+        // 前に押した行より上にあることもあるので、いちばん上から探す。
+        let button = app.navigationBars[screen].exists ? app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch : app.buttons[row]
+        if !button.exists || !button.isHittable { for _ in 0..<3 { app.swipeDown(velocity: .fast) } }
+        reach(app, button)
+        see(app.navigationBars[title])
+        shoot("画面-\(row)")
+    }
+
+    /// 持つ手と前後の切り替え方は、選んだとおりに残る。
+    func testTheHandIsRemembered() throws {
+        let app = try launch(signedInTo: connectToStand())
+        press(app.buttons["設定"])
+        press(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "持つ手")).firstMatch)
+        see(app.navigationBars["持つ手"])
+        press(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "左手")).firstMatch)
+        back(app)
+        see(app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "持つ手", "左手")).firstMatch)
+        shoot("画面-設定-左手")
     }
 
     /// 場面を編集し、貼り付けを足す。向きを横にする。
@@ -85,12 +113,16 @@ final class ScreenTourTests: LiveCase {
         back(app)
         press(app.buttons["場面"])
         press(app.buttons["編集"])
-        press(app.buttons["文字"])
+        press(app.buttons["画面に足す"])
+        see(app.navigationBars["画面に足す"])
+        shoot("画面-画面に足す")
+        reach(app, app.buttons["文字"])
         see(app.buttons["手前へ"])
         shoot("編集-文字")
         // 見取り図の何も無い所を押すと、選ぶのをやめて一覧に戻る。
         deselect(app)
-        press(app.buttons["QRコード"])
+        press(app.buttons["画面に足す"])
+        reach(app, app.buttons["QRコード"])
         let content = app.textFields["URL か文字"].exists ? app.textFields["URL か文字"] : app.textViews["URL か文字"]
         see(content)
         content.tap()
@@ -98,8 +130,15 @@ final class ScreenTourTests: LiveCase {
         shoot("編集-QRコード")
         press(app.buttons["決める"])
         see(app.buttons["手前へ"])
-        deselect(app)
-        press(app.buttons["お絵描き"])
+        press(app.buttons["ここに置く"])
+        press(app.buttons["画面に足す"])
+        reach(app, app.buttons["シール"])
+        press(app.buttons["はれのシール"])
+        see(app.buttons["ここに置く"])
+        shoot("編集-シール")
+        press(app.buttons["外す"])
+        press(app.buttons["画面に足す"])
+        reach(app, app.buttons["お絵描き"])
         see(app.buttons["描き終える"])
         let canvas = text(app, "場面の見取り図")
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.7))
@@ -171,7 +210,7 @@ final class ScreenTourTests: LiveCase {
     /// 何も選んでいない状態に戻す。
     private func deselect(_ app: XCUIApplication) {
         text(app, "場面の見取り図").coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.97)).tap()
-        see(app.buttons["お絵描き"])
+        see(app.buttons["画面に足す"])
     }
 }
 
@@ -217,6 +256,13 @@ final class WhileLiveTests: LiveCase {
         shoot("配信中-題と公開範囲")
         press(app.buttons["閉じる"])
         press(app.buttons["ほか"])
+        press(app.buttons["コメントの一覧"])
+        press(app.buttons["コメントの管理"])
+        see(app.navigationBars["コメントの管理"])
+        shoot("配信中-コメントの管理")
+        back(app)
+        back(app)
+        press(app.buttons["ほか"])
         press(app.buttons["演出"])
         shoot("配信中-演出")
         press(app.buttons["笑い"])
@@ -238,6 +284,15 @@ final class WhileLiveTests: LiveCase {
         see(app.buttons["終了"])
         press(app.buttons["終了"])
         press(app.buttons["endBroadcast"])
-        see(app.navigationBars["配信のまとめ"])
+        see(app.buttons["画像で保存"])
+        shoot("まとめ")
+        reach(app, app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "くわしく")).firstMatch)
+        see(app.navigationBars["くわしい数字"])
+        shoot("まとめ-くわしい数字")
+        back(app)
+        press(app.buttons["画像で保存"])
+        see(app.navigationBars["画像で保存"])
+        see(text(app, "台紙"))
+        shoot("まとめ-画像で保存")
     }
 }

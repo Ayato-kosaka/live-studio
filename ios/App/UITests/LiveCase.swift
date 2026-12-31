@@ -28,6 +28,12 @@ class LiveCase: XCTestCase {
             shoot("最初-同意")
             agree.tap()
         }
+        // 持つ手。選ばずに進めば右手のまま。
+        let hand = app.buttons["右手で使う"]
+        if hand.waitForExistence(timeout: 5) {
+            shoot("最初-持つ手")
+            hand.tap()
+        }
         // カメラとマイクの許可。2度目からは出ない。
         let ask = app.buttons["許可する"]
         if ask.waitForExistence(timeout: 10) {
@@ -52,6 +58,12 @@ class LiveCase: XCTestCase {
     func press(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         see(element, file: file, line: line)
         element.firstMatch.tap()
+    }
+
+    /// 長い一覧の中の物を、見えるところまで送ってから押す。
+    func reach(_ app: XCUIApplication, _ button: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<8 where !button.exists || !button.isHittable { app.swipeUp(velocity: .slow) }
+        press(button, file: file, line: line)
     }
 
     func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () throws -> Bool) throws {

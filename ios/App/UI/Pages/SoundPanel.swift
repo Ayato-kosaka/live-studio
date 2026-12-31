@@ -32,16 +32,37 @@ struct SoundPanel: View {
     private var microphones: some View {
         if model.isOn(.externalMic), model.microphones.count > 1 || model.settings.microphoneId != nil {
             let used = model.microphones.first { $0.id == model.settings.microphoneId } ?? model.microphones.first(where: \.isBuiltIn)
-            Text("使うマイク").textStyle(.note).frame(maxWidth: .infinity, alignment: .leading)
-            FlowLayout {
+            VStack(spacing: 0) {
                 ForEach(model.microphones) { microphone in
-                    ChoiceChip(title: microphone.isBuiltIn ? "端末のマイク" : microphone.name, selected: microphone == used) {
-                        model.change { $0.microphoneId = microphone.isBuiltIn ? nil : microphone.id }
-                    }
+                    MicrophoneRow(microphone: microphone, selected: microphone == used) { model.change { $0.microphoneId = microphone.isBuiltIn ? nil : microphone.id } }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// どのマイクか、形で分かるようにする。名前は機器が名乗るもので、型番のことが多い。
+private struct MicrophoneRow: View {
+    let microphone: AudioInput
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                ArtImage(microphone.isBuiltIn ? .micPhone : .micWireless).frame(width: 58, height: 58)
+                Text(microphone.isBuiltIn ? "端末のマイク" : microphone.name).textStyle(.row).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+                if selected { Done(text: "使っています") }
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, Space.edge)
+            .frame(minHeight: 72)
+            .background(selected ? Paint.sunk : .clear)
+            .contentShape(.rect)
+            .groove()
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -71,35 +92,56 @@ private struct BgmSection: View {
 
     var body: some View {
         let tracks = model.settings.bgm?.assetIds ?? []
-        LabeledAction(label: "BGM", value: tracks.isEmpty ? "流していません" : "\(tracks.count)曲を順に流しています") {
-            if !tracks.isEmpty { SecondaryButton(title: "止める") { model.change { $0.bgm = nil } } }
-            SecondaryButton(title: tracks.isEmpty ? "曲を選ぶ" : "足す") { choosing = true }
+        PageSection("音楽", kind: .row, color: .text)
+        Group {
+            if tracks.isEmpty {
+                Note(text: "流していません。端末に入っている曲を、順に流せます。").frame(maxWidth: .infinity, alignment: .leading)
+                SecondaryButton(title: "曲を選ぶ", icon: .music) { choosing = true }
+            } else {
+                playing(tracks)
+                if tracks.count > 1 { VStack(spacing: 0) { ForEach(Array(tracks.enumerated()), id: \.element) { index, id in track(id, index) } } }
+                SecondaryButton(title: "足す", icon: .add) { choosing = true }
+            }
         }
         .panel(isPresented: $choosing, dim: true) { AssetPicker(kinds: [.audio]) { model.addBgm($0.id) } }
         if let bgm = model.settings.bgm {
-            ForEach(Array(tracks.enumerated()), id: \.element) { index, id in track(id, index) }
-            LabeledSlider(label: "BGM の音量", value: bgm.volume, text: percentText) { next in
+            LabeledSlider(label: "音楽の大きさ", value: bgm.volume, text: percentText) { next in
                 let next = (next * 20).rounded() / 20
                 if next != bgm.volume { model.change { $0.bgm?.volume = next } }
             }
             SwitchRow(title: "くり返す", isOn: bgm.loop) { on in model.change { $0.bgm?.loop = on } }
-            SwitchRow(title: "話しているあいだは小さくする", isOn: bgm.duckWhileSpeaking) { on in model.change { $0.bgm?.duckWhileSpeaking = on } }
+            SwitchRow(title: "話しているあいだは小さくする", note: "声が入ると下がり、黙ると戻ります", isOn: bgm.duckWhileSpeaking) { on in model.change { $0.bgm?.duckWhileSpeaking = on } }
         }
+        Note(text: "市販の曲を流すと、YouTube で動画が止められたり、広告の収入が権利者に渡ったりすることがあります。").frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func name(_ id: String) -> String { model.assets.first { $0.id == id }?.displayName ?? "見つからない素材" }
+
+    private func playing(_ tracks: [String]) -> some View {
+        HStack(spacing: 0) {
+            LineIcon(.music, size: 34).foregroundStyle(Paint.yellow).frame(width: 76).frame(minHeight: 76, maxHeight: .infinity).background(Paint.ink)
+            VStack(alignment: .leading, spacing: 0) {
+                Words(tracks.count > 1 ? "\(tracks.count)曲を順に流しています" : name(tracks[0]), .row).lineLimit(2)
+                if tracks.count == 1 { Text("流しています").textStyle(.note) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            SecondaryButton(title: "止める") { model.change { $0.bgm = nil } }.fixedSize().padding(.trailing, 10)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Paint.yellow)
+        .onYellow()
     }
 
     private func track(_ id: String, _ index: Int) -> some View {
-        let name = model.assets.first { $0.id == id }?.displayName ?? "見つからない素材"
-        return HStack(spacing: 4) {
+        let name = name(id)
+        return HStack(spacing: 0) {
             LineIcon(.music).foregroundStyle(Paint.text2)
-            Text(name).textStyle(.note).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Button { model.change { $0.bgm?.assetIds.swapAt(index, index - 1) } } label: {
-                LineIcon(.up).frame(width: 44, height: 44).contentShape(.rect)
-            }
-            .disabled(index == 0)
-            .accessibilityLabel("\(name)を先にする")
-            Button { model.removeBgm(id) } label: { LineIcon(.close).frame(width: 44, height: 44).contentShape(.rect) }
-                .accessibilityLabel("\(name)を外す")
+            Text(name).textStyle(.label).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 10)
+            PageIcon(icon: .up, label: "\(name)を先にする") { model.change { $0.bgm?.assetIds.swapAt(index, index - 1) } }.disabled(index == 0)
+            PageIcon(icon: .close, label: "\(name)を外す") { model.removeBgm(id) }
         }
-        .buttonStyle(PressStyle())
+        .groove()
     }
 }

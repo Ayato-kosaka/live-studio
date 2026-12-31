@@ -37,47 +37,32 @@ struct PermissionScreen: View {
     @State private var refused = Permissions.refused
 
     var body: some View {
-        VStack(spacing: 16) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Text("配信に使うものを\n許可してください").textStyle(.title).accessibilityAddTraits(.isHeader)
-                    row(.camera, "カメラ", "配信を始めると、映した映像を YouTube へ送ります。アプリを離れると、待機の絵に替わります")
-                    row(.mic, "マイク", "声とまわりの音を、映像と一緒に YouTube へ送ります。アプリを離れても、配信を終えるまで続きます")
-                    if refused { NoticeBar(text: "端末の設定で、カメラとマイクを許可してください。", tone: .info) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 60)
+        GuideStep(step: 1, title: "配信に使う物を\n許可してください", button: refused ? "端末の設定を開く" : "許可する", artShare: 0.42, onButton: ask) {
+            // 絵の円の上には題が来るので、下の縁にそろえる。
+            GeometryReader { space in
+                ArtImage(.permission).frame(height: space.size.height * 0.76).frame(width: space.size.width, height: space.size.height, alignment: .bottom)
             }
-            PrimaryButton(title: refused ? "端末の設定を開く" : "許可する") {
-                if refused {
-                    if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
-                } else {
-                    Task {
-                        await Permissions.request()
-                        refused = Permissions.refused
-                        onChanged()
-                    }
-                }
-            }
+        } content: {
+            if refused { NoticeBar(text: "端末の設定で、カメラとマイクを許可してください。", tone: .info).padding(.horizontal, Space.edge).padding(.vertical, 6) }
+            fact(.camera, "カメラ", "配信を始めると、映した映像を YouTube へ送ります。アプリを離れると、待機の絵に替わります", .video)
+            fact(.mic, "マイク", "声とまわりの音を、映像と一緒に YouTube へ送ります。アプリを離れても、配信を終えるまで続きます", .audio)
+            PageNote("顔の補正は、この端末の中で行います。設定・配信の記録・録画も、この端末の中に残します。")
         }
-        .frame(maxWidth: 480)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Paint.panel.ignoresSafeArea())
-        .onPanel()
     }
 
-    private func row(_ icon: AppIcon, _ title: String, _ note: String) -> some View {
-        HStack(spacing: 16) {
-            LineIcon(icon)
-                .frame(width: 48, height: 48)
-                .background(Paint.sunk, in: .button)
-            VStack(alignment: .leading) {
-                Text(title).textStyle(.row)
-                Text(note).textStyle(.note).foregroundStyle(Paint.text2)
+    private func fact(_ icon: AppIcon, _ title: String, _ note: String, _ kind: AVMediaType) -> some View {
+        Fact(icon: icon, title: title, note: note) { if AVCaptureDevice.authorizationStatus(for: kind) == .authorized { Done(text: "済み") } }.groove()
+    }
+
+    private func ask() {
+        if refused {
+            if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+        } else {
+            Task {
+                await Permissions.request()
+                refused = Permissions.refused
+                onChanged()
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }

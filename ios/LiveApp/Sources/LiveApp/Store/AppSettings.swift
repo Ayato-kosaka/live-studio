@@ -85,6 +85,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var fillPreview = false
     /// 左手で持つ。下のボタンと、盤面を閉じる札を左へ寄せる。
     public var leftHanded = false
+    /// 映像を2回触って、カメラの前後を切り替える。片手では、左上のボタンに届きにくいため。
+    public var doubleTapFlips = false
+    /// 持つ手を、初回の案内で選んだ。
+    public var handChosen = false
     public var panelLight = PanelLight.auto
     public var autoRecord = false
     public var recordSplitMinutes = 15
@@ -126,6 +130,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         standbyImageId = try c.decodeIfPresent(String.self, forKey: .standbyImageId)
         fillPreview = try c.value(.fillPreview, or: false)
         leftHanded = try c.value(.leftHanded, or: false)
+        doubleTapFlips = try c.value(.doubleTapFlips, or: false)
+        handChosen = try c.value(.handChosen, or: false)
         panelLight = try c.value(.panelLight, or: .auto)
         autoRecord = try c.value(.autoRecord, or: false)
         recordSplitMinutes = max(try c.value(.recordSplitMinutes, or: 15), 1)
@@ -165,7 +171,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public static let keyFrameSeconds = [1, 2, 3]
     public static let splitMinutes = [5, 15, 30, 60]
     public static let dimMinutes = [0, 1, 3, 10]
-    public static let commentScales: [Float] = [0.85, 1, 1.25, 1.5]
 }
 
 /// 設定の持ち主。画面と配信の進行の両方が、ここの同じ値を見る。

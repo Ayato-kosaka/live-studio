@@ -59,8 +59,8 @@ extension AppModel {
 
     public func selectScene(_ id: String) { changeScenes { $0.switching(to: id) } }
 
-    public func addScene(name: String, orientation: Orientation) {
-        let scene = Scene(id: newId(), name: String(name.prefix(maxSceneName)), orientation: orientation)
+    /// 足して、そのまま編集を開く。
+    public func addScene(_ scene: Scene) {
         Task {
             guard case .rejected = await services.scenes.update({ $0.withScene(scene) }) else { return edit(scene) }
             say("これ以上は置けません")
@@ -117,6 +117,9 @@ extension AppModel {
         draft = nil
         if path.last == .sceneEditor { back() }
     }
+
+    /// 足す物を選ぶ画面から、編集に戻る。
+    public func backToEditor() { path = path.lastIndex(of: .sceneEditor).map { Array(path[...$0]) } ?? path }
 
     /// 描いた線をいまの場面に足す（F-23）。描く場所が無ければ作る。
     /// `stroke` の点は、映像の全体に対する割合。

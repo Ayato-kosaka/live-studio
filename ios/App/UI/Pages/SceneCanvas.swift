@@ -16,7 +16,7 @@ struct SceneCanvas: View {
                     // 隠してあるものも、選んでいるあいだは薄く出す。
                     if layer.visible || layer.id == selectedId {
                         let frame = layer.frame
-                        LayerSketch(layer: layer, shortSide: min(width, height))
+                        LayerSketch(layer: layer, shortSide: min(width, height), view: view)
                             .frame(width: CGFloat(frame.width) * width, height: CGFloat(frame.height) * height, alignment: .topLeading)
                             // 全面のものは、外へ広げると枠が切れて見えなくなる。
                             .markFrame(layer.id == selectedId, out: frame == .full ? 0 : 4)
@@ -31,18 +31,23 @@ struct SceneCanvas: View {
         .clipped()
         .onVideo()
     }
+
+    /// 場面ごとに決まった景色。並べたときに、どれも同じ絵に見えないようにする。
+    private var view: Art { [Art.viewBeach, .viewTram, .viewPath][scene.id.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF } % 3] }
 }
 
 private struct LayerSketch: View {
     let layer: Layer
     let shortSide: CGFloat
+    let view: Art
 
     var body: some View {
         switch layer {
-        case .camera: camera(0x3A4C5A, 0x1B262E, .camera, 0.16)
+        // どのカメラの映像が入る所かが分かればよいので、後ろは景色、前は人の形で代える。
+        case .camera(let camera): if camera.facing == .front { SelfSketch() } else { Color.clear.overlay { ArtImage(view, mode: .fill) }.clipped() }
         case .cameraPip(let pip):
-            camera(0x7B8D99, 0x46555F, .person, 0.12)
-                .clipShape(RoundedCorners(ratio: CGFloat(pip.cornerRadius)))
+            let shape = RoundedCorners(ratio: CGFloat(pip.cornerRadius))
+            SelfSketch().clipShape(shape).overlay { shape.stroke(Paint.white, lineWidth: 1) }
         case .image(let image): AssetImage(id: image.assetId, pixels: 720).scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
         case .text(let text): SketchText(text: text.text, style: text.style, shortSide: shortSide)
         case .clock(let clock): SketchText(text: clockPreview(clock), style: clock.style, shortSide: shortSide)
@@ -63,10 +68,25 @@ private struct LayerSketch: View {
                 .overlay { RoundedRectangle.button.stroke(Paint.text.opacity(0.6)) }
         }
     }
+}
 
-    private func camera(_ top: UInt32, _ bottom: UInt32, _ icon: AppIcon, _ size: CGFloat) -> some View {
-        LinearGradient(colors: [Color(hex: top), Color(hex: bottom)], startPoint: .top, endPoint: .bottom)
-            .overlay { LineIcon(icon, size: shortSide * size).foregroundStyle(.white.opacity(0.4)) }
+/// 前のカメラの代わり。
+private struct SelfSketch: View {
+    var body: some View {
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                Gradient(colors: [Color(hex: 0xC9D4CC), Color(hex: 0x8FA39B)]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)
+            ))
+            let unit = min(size.width, size.height * 0.75)
+            let (x, y) = (size.width / 2, size.height * 0.46)
+            func oval(_ left: CGFloat, _ top: CGFloat, _ width: CGFloat, _ height: CGFloat, _ color: Color) {
+                context.fill(Path(ellipseIn: CGRect(x: left, y: top, width: unit * width, height: unit * height)), with: .color(color))
+            }
+            oval(x - unit * 0.42, size.height - unit * 0.42, 0.84, 0.9, StudioTokens.ink)
+            context.fill(Path(CGRect(x: x - unit * 0.08, y: y, width: unit * 0.16, height: max(size.height - unit * 0.36 - y, 0))), with: .color(Color(hex: 0xE9C7A8)))
+            oval(x - unit * 0.225, y - unit * 0.33, 0.45, 0.52, Color(hex: 0x2B2A2A))
+            oval(x - unit * 0.17, y - unit * 0.2, 0.34, 0.42, Color(hex: 0xF1D3B6))
+        }
     }
 }
 
@@ -94,7 +114,7 @@ struct StrokesView: View {
     }
 }
 
-private struct QrView: View {
+struct QrView: View {
     let qr: Layer.Qr
 
     @State private var picture: CGImage?

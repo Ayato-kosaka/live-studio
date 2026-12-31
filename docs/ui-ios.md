@@ -48,6 +48,19 @@
 
 見た目の一覧は、CI の成果物 `ios-e2e` の `parts/` に、昼・夜・映像の上・大きい文字の4枚で出る（`Tests/PartsTests.swift`）。部品を変えたら4枚とも見る。
 
+映像の無い画面だけで使う部品は、`Pages/Heads.swift` に置く。
+
+| 使う所 | 部品 |
+|---|---|
+| 題と中身を縦に送る画面 | `ScrollPage(title:yellow:)`。`yellow` は、すぐ下に黄の頭を置く画面だけ |
+| 頭（絵と、ひとこと） | `Head`。中身を変えたいときは `HeadPlace`。絵は、大きい文字では自分で縮む |
+| まだ中身の無い画面 | `EmptyPage`。全面を黄にし、次の一手を下に1つだけ置く |
+| まとまりと説明 | `PageSection`・`PageNote`・`Fact`（絵・題・説明の行）・`LinkRow`（外へ開く行） |
+| 大きい数字と題 | `BigNumber`・`BigTitle` |
+| 人 | `Avatar`。頭文字の四角は、いつも正方形 |
+
+この画面たちの一覧は、同じ成果物の `parts/pages/` に出る（`Tests/PagesTests.swift`）。iPhone 11 Pro・SE の大きさ・横向き・夜・文字のおよそ130%と200%・縦に長い1枚の7通り。画面を足したら、`PagesTests.pages` に1行足す。
+
 ## 絵（`Art` と `AppIcon`）
 
 - **押す所は線の絵（`AppIcon`）、見る所は切り貼りの絵（`Art`）。** 線の絵は `LineIcon(.mic)`、切り貼りの絵は `ArtImage(.gift1)` で出す。切り貼りの絵を、押す所・字・コメントに重ねない。

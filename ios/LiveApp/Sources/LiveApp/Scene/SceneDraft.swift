@@ -10,6 +10,8 @@ public struct SceneDraft: Equatable, Sendable {
 
     public private(set) var scene: Scene
     public private(set) var selectedId: String?
+    /// お絵描きの途中。ほかの物は、指で動かさない。
+    public var drawing = false
 
     public var canUndo: Bool { !past.isEmpty }
     public var isChanged: Bool { scene != original }

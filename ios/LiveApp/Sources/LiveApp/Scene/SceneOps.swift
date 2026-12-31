@@ -95,7 +95,7 @@ extension Scene {
 struct TooManyStrokes: Error {}
 
 extension Scene {
-    /// (`x`, `y`) にあるいちばん手前のもの。全面に敷いて固定したカメラと、固定したお絵描きは選ばない。`aspect` は幅÷高さ。
+    /// (`x`, `y`) にあるいちばん手前のもの。固定したカメラ・お絵描き・画面いっぱいの絵は選ばない。`aspect` は幅÷高さ。
     public func layerId(atX x: Float, y: Float, aspect: Float) -> String? {
         // 細いものでも指で触れるように、最小の幅を持たせる。
         let touch: Float = 0.03
@@ -104,7 +104,7 @@ extension Scene {
             if layer.locked {
                 switch layer {
                 case .camera, .drawing: return false
-                default: break
+                default: if layer.isWholePicture { return false }
                 }
             }
             let frame = layer.frame

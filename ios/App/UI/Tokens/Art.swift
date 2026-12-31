@@ -32,6 +32,13 @@ enum Art: String, CaseIterable, Sendable {
     case skyNoon = "sky_noon"
     case skyEvening = "sky_evening"
     case skyNight = "sky_night"
+    // 端末の画面と、場面の見取り図の中に見せる景色。色のある写真は、その枠の中だけに置く
+    case viewHarbor = "view_harbor"
+    case viewCanal = "view_canal"
+    case viewRain = "view_rain"
+    case viewBeach = "view_beach"
+    case viewTram = "view_tram"
+    case viewPath = "view_path"
     // 配信の状態
     case call
     case refused
@@ -52,6 +59,8 @@ enum Art: String, CaseIterable, Sendable {
     case micEarphone = "mic_earphone"
     case armband
     case cast
+    /// 2台の端末を並べて持つ
+    case duo
     case clock
     case horn
     case noRecord = "no_record"

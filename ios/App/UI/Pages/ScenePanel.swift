@@ -9,16 +9,17 @@ struct ScenePanel: View {
     let onClose: () -> Void
 
     @Environment(AppModel.self) private var model
+    @TextScale private var scale
 
     var body: some View {
         let scenes = model.scenes
         BottomPanel(title: "場面", onClose: onClose) {
-            FlowLayout {
-                ForEach(scenes.scenes.filter { $0.orientation == scenes.active?.orientation }, id: \.id) { scene in
-                    ChoiceChip(title: scene.name, selected: scene.id == scenes.activeSceneId) { model.selectScene(scene.id) }
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(scenes.scenes.filter { $0.orientation == scenes.active?.orientation }, id: \.id) { choice($0) }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollIndicators(.hidden)
             if model.isOn(.dualCamera) {
                 let together = model.capabilities.frontAndBackTogether
                 SwitchRow(
@@ -39,5 +40,21 @@ struct ScenePanel: View {
                 }
             }
         }
+    }
+
+    private func choice(_ scene: LiveScene) -> some View {
+        let on = scene.id == model.scenes.activeSceneId
+        return Button { model.selectScene(scene.id) } label: {
+            VStack(spacing: 2) {
+                SceneCanvas(scene: scene).padding(5).overlay { if on { Rectangle().strokeBorder(Paint.text, lineWidth: Space.selected) } }
+                Text(scene.name).textStyle(.label).lineLimit(2).multilineTextAlignment(.center)
+            }
+            .frame(width: (scene.orientation == .portrait ? 78 : 136) * min(max(scale, 1), 1.5))
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(scene.name)
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
 }

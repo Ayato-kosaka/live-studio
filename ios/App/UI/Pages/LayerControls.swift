@@ -25,13 +25,7 @@ struct LayerControls: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            LineIcon(layer.icon)
-            Text(layer.label).textStyle(.row).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Button { model.draft?.select(nil) } label: { LineIcon(.close).frame(width: 44, height: 44).contentShape(.rect) }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("選ぶのをやめる")
-        }
+        Text(model.name(of: layer)).textStyle(.heading).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
         .panel(item: $entering, dim: true) { what in
             switch what {
             case .widget: WidgetPanel { url in edit { if case .widget(var widget) = $0 { widget.url = url; $0 = .widget(widget) } } }
@@ -91,8 +85,8 @@ struct LayerControls: View {
             ToolButton(icon: layer.visible ? .eye : .eyeOff, label: layer.visible ? "表示中" : "非表示") {
                 model.draft?.change { try $0.settingVisible(layer.id, !layer.visible) }
             }
-            ToolButton(icon: .delete, label: "消す") { model.draft?.change { $0.removingLayer(layer.id) } }.disabled(isCamera)
         }
+        .background(Paint.sunk)
     }
 
     /// 種類ごとの設定。
@@ -105,6 +99,7 @@ struct LayerControls: View {
             }), prompt: hint("文字"), axis: .vertical)
             .lineLimit(1...4)
             .field()
+            TagChoice(style: text.style) { style in edit { $0.style = style } }
             if model.isOn(.motion) {
                 Text("動き").textStyle(.note).frame(maxWidth: .infinity, alignment: .leading)
                 Choice(options: TextMotion.allCases, selected: text.motion, label: \.label) { motion in
@@ -194,7 +189,7 @@ struct LayerControls: View {
                 }
                 Button {
                     // 空の並びは場面の決まりに合わないので、最後の1つは貼り付けごと消してもらう。
-                    guard playlist.assetIds.count > 1 else { return model.say("最後の1つは「消す」で外せます") }
+                    guard playlist.assetIds.count > 1 else { return model.say("最後の1つは、下の「外す」で外せます") }
                     edit { if case .playlist(var list) = $0 { list.assetIds.remove(at: index); $0 = .playlist(list) } }
                 } label: { LineIcon(.close).frame(width: 44, height: 44).contentShape(.rect) }
                     .accessibilityLabel("外す")
@@ -260,6 +255,64 @@ private struct Places: View {
             }
         }
     }
+}
+
+/// 文字の札。よく使う色の組み合わせを、1回で選ぶ。細かい色は、下で1つずつ変えられる。
+private enum TextTag: CaseIterable {
+    case edge, paper, ink, yellow
+
+    /// 字の色・ふち・下地。
+    var look: (label: String, color: String, outline: String?, ground: String?) {
+        switch self {
+        case .edge: ("ふち", "#FFFFFFFF", "#FF000000", nil)
+        case .paper: ("紙", "#FF111111", nil, "#FFF7F1E8")
+        case .ink: ("墨", "#FFFFFFFF", nil, "#FF12171A")
+        case .yellow: ("黄", "#FF111111", nil, "#FFFFCB1F")
+        }
+    }
+}
+
+private struct TagChoice: View {
+    let style: TextStyle
+    let onPick: (TextStyle) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) { ForEach(TextTag.allCases, id: \.self) { choice($0.look) } }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(Paint.sunk)
+    }
+
+    private func choice(_ look: (label: String, color: String, outline: String?, ground: String?)) -> some View {
+        let on = same(style.color, look.color) && same(style.outlineColor, look.outline) && same(style.backgroundColor, look.ground)
+        return Button {
+            var next = style
+            (next.color, next.outlineColor, next.backgroundColor) = (look.color, look.outline, look.ground)
+            onPick(next)
+        } label: {
+            VStack(spacing: 5) {
+                let edge = look.outline.map { Color(argb: $0) } ?? .clear
+                Text("街")
+                    .font(.custom(TextFont.bold, fixedSize: 17))
+                    .foregroundStyle(Color(argb: look.color))
+                    .shadow(color: edge, radius: 0, x: 1.2, y: 1.2)
+                    .shadow(color: edge, radius: 0, x: -1.2, y: -1.2)
+                    .frame(width: 54, height: 30)
+                    .background(look.ground.map { Color(argb: $0) } ?? Color(hex: 0x7D8B86))
+                Text(look.label).textStyle(.label)
+            }
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { if on { Rectangle().strokeBorder(Paint.text, lineWidth: Space.outline) } }
+            .overlay(alignment: .top) { if on { SelectedMark() } }
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("文字の札 \(look.label)")
+        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func same(_ one: String?, _ other: String?) -> Bool { one?.uppercased() == other?.uppercased() }
 }
 
 struct LayerColor: Identifiable {

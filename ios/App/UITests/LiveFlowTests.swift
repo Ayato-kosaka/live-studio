@@ -64,7 +64,7 @@ final class LiveFlowTests: LiveCase {
         see(app.buttons["endBroadcast"])
         shoot("流れ-終える前")
         press(app.buttons["endBroadcast"])
-        see(app.navigationBars["配信のまとめ"])
+        see(app.buttons["画像で保存"])
         see(text(app, title))
         XCTAssertEqual(try stand.state().statuses, ["complete"])
         check(try stand.report())

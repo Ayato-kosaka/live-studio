@@ -57,11 +57,20 @@ struct RootView: View {
         case .restrictions: RestrictionsScreen()
         case .scenes: ScenesScreen()
         case .sceneEditor: SceneEditorScreen()
+        case .parts: PartsScreen()
+        case .stickers: StickersScreen()
+        case .frames: FramesScreen()
+        case .opening(let id): OpeningScreen(sceneId: id)
         case .assets: AssetsScreen()
         case .settings: SettingsScreen()
+        case .quality: QualityScreen()
+        case .handSettings: HandSettingsScreen()
+        case .lookSettings: LookSettingsScreen()
+        case .rules: RulesScreen()
         case .notices: NoticesScreen()
         case .feedback: FeedbackScreen()
         case .reservations: ReservationsScreen()
+        case .plan: PlanScreen()
         case .setup: SetupScreen()
         case .externalCamera: ExternalCameraScreen()
         case .screenShare: ScreenShareScreen()
@@ -69,6 +78,8 @@ struct RootView: View {
         case .companionRemote: CompanionRemoteScreen()
         case .recaps: RecapsScreen()
         case .recap(let id): RecapScreen(id: id)
+        case .recapNumbers(let id): RecapNumbersScreen(id: id)
+        case .recapImage(let id): RecapImageScreen(id: id)
         case .licenses: LicensesScreen()
         case .legal(let document): LegalScreen(document: document)
         case .revoke: RevokeScreen()
@@ -104,6 +115,8 @@ private struct HomeScreen: View {
             Color.black.ignoresSafeArea()
             if !model.hasConsented {
                 ConsentScreen()
+            } else if !allowed, !model.settings.handChosen {
+                HandScreen()
             } else if !allowed {
                 PermissionScreen(onChanged: onPermission)
             } else if model.status.stage == .preparing {

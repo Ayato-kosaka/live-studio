@@ -6,7 +6,7 @@ import SwiftUI
 struct SceneEditorScreen: View {
     @Environment(AppModel.self) private var model
     @State private var leaving = false
-    @State private var pen: DrawingPen?
+    @State private var pen = DrawingPen()
 
     var body: some View {
         if let draft = model.draft {
@@ -16,14 +16,12 @@ struct SceneEditorScreen: View {
                     let sideways = space.size.width > space.size.height
                     let layout = sideways ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
                     layout {
-                        EditorCanvas(scene: draft.scene, selectedId: draft.selectedId, pen: pen)
+                        EditorCanvas(scene: draft.scene, selectedId: draft.selectedId, pen: draft.drawing ? pen : nil)
                             .padding(.horizontal, 16)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 10)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        ScrollView { VStack(spacing: 14) { controls(draft) }.padding(.horizontal, 20).padding(.vertical, 16) }
-                            .scrollDismissesKeyboard(.interactively)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Paint.panel)
+                            .background(Paint.ink)
+                        controls(draft)
                     }
                 }
             }
@@ -37,31 +35,57 @@ struct SceneEditorScreen: View {
     }
 
     private func header(_ draft: SceneDraft) -> some View {
-        HStack(spacing: 4) {
-            Button { if draft.isChanged { leaving = true } else { model.closeEditor() } } label: { LineIcon(.close).frame(width: 44, height: 44) }
-                .accessibilityLabel("編集をやめる")
-            Text(draft.scene.name).textStyle(.row).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            Button { model.draft?.undo() } label: { LineIcon(.undo).frame(width: 44, height: 44) }
-                .disabled(!draft.canUndo)
-                .accessibilityLabel("元に戻す")
-            Button("保存") { model.saveDraft() }.textStyle(.row).frame(minWidth: 60, minHeight: 44).disabled(!draft.isChanged)
+        HStack(spacing: 0) {
+            PageIcon(icon: .close, label: "編集をやめる") { if draft.isChanged { leaving = true } else { model.closeEditor() } }
+            Text(draft.scene.name).textStyle(.heading).lineLimit(1).padding(.leading, 2).frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+            PageIcon(icon: .undo, label: "元に戻す") { model.draft?.undo() }.disabled(!draft.canUndo)
+            PrimaryButton(title: "保存") { model.saveDraft() }.fixedSize().disabled(!draft.isChanged).padding(.horizontal, 8)
         }
-        .foregroundStyle(Paint.text)
-        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
+        .groove()
     }
 
-    @ViewBuilder
     private func controls(_ draft: SceneDraft) -> some View {
-        if let drawing = draft.scene.drawing, pen != nil {
-            PenControls(
-                pen: Binding(get: { pen ?? DrawingPen() }, set: { pen = $0 }), hasStrokes: !drawing.strokes.isEmpty,
-                undo: { edit(drawing) { _ = $0.popLast() } }, clear: { edit(drawing) { $0 = [] } }, done: { pen = nil }
-            )
-        } else if let selected = draft.selected {
-            LayerControls(layer: selected) { pen = DrawingPen() }
-        } else {
-            LayerList(scene: draft.scene) { pen = DrawingPen() }
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: draft.selected == nil && !draft.drawing ? 0 : 14) {
+                    if draft.drawing, let drawing = draft.scene.drawing {
+                        PenControls(
+                            pen: $pen, hasStrokes: !drawing.strokes.isEmpty,
+                            undo: { edit(drawing) { _ = $0.popLast() } }, clear: { edit(drawing) { $0 = [] } }, done: { model.draft?.drawing = false }
+                        )
+                    } else if let selected = draft.selected {
+                        LayerControls(layer: selected) { model.draft?.drawing = true }
+                    } else {
+                        LayerList(scene: draft.scene)
+                    }
+                }
+                .padding(.horizontal, Space.edge)
+                .padding(.vertical, 12)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollCue()
+            if !draft.drawing { actions(draft) }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Paint.panel)
+    }
+
+    /// 次にすることを、いつも下に置く。
+    private func actions(_ draft: SceneDraft) -> some View {
+        HStack(spacing: Space.button) {
+            if let selected = draft.selected {
+                if case .camera = selected {} else {
+                    SecondaryButton(title: "外す", icon: .delete) { model.draft?.change { $0.removingLayer(selected.id) } }
+                }
+                PrimaryButton(title: "ここに置く") { model.draft?.select(nil) }
+            } else {
+                PrimaryButton(title: "画面に足す", icon: .add) { model.open(.parts) }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Space.edge)
+        .padding(.vertical, 10)
     }
 
     private func edit(_ drawing: Layer.Drawing, _ change: @escaping (inout [Stroke]) -> Void) {
@@ -172,138 +196,60 @@ private struct EditorCanvas: View {
     }
 }
 
-/// 何も選んでいないとき。足すものと、重なりの順（手前が上）。
+/// 何も選んでいないとき。重なりの順（手前が上）。
 private struct LayerList: View {
     let scene: LiveScene
-    let onDraw: () -> Void
 
     @Environment(AppModel.self) private var model
-    @State private var picking: Picking?
-    @State private var materials = false
-    @State private var entering: Entering?
-
-    private struct Picking: Identifiable {
-        let kinds: [AssetKind]
-        var id: String { kinds.map(\.rawValue).joined() }
-    }
-
-    fileprivate enum Entering: String, Identifiable {
-        case widget
-        case qr
-        var id: String { rawValue }
-    }
 
     var body: some View {
-        SectionTitle(title: "足す")
-            .panel(item: $picking, dim: true) { AssetPicker(kinds: $0.kinds, onPick: place) }
-            .panel(item: $entering, dim: true) { what in
-                switch what {
-                case .widget: WidgetPanel { add(NewLayers.widget($0, scene.orientation)) }
-                case .qr: QrPanel(initial: "") { add(NewLayers.qr($0, scene.orientation)) }
-                }
-            }
-        FlowLayout { addButtons }.frame(maxWidth: .infinity, alignment: .leading)
-        if materials {
-            FlowLayout {
-                ForEach(model.remote.materials) { material in
-                    ChoiceChip(title: material.name, selected: false) {
-                        materials = false
-                        Task { if let asset = await model.addMaterial(material) { place(asset) } }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 2) {
+            Text("重なりと場所").textStyle(.heading).accessibilityAddTraits(.isHeader)
+            Words("上にある物ほど、手前に映ります。押すと直せます。", .note).foregroundStyle(Paint.text2)
         }
-        SectionTitle(title: "重なり（上が手前）")
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 8)
         ForEach(scene.layers.reversed(), id: \.id) { row($0) }
     }
 
-    @ViewBuilder
-    private var addButtons: some View {
-        button("文字", .text) { add(NewLayers.text("文字")) }
-        button("画像", .image) { picking = Picking(kinds: [.image, .animation]) }
-        if model.isOn(.playlist), scene.playlist == nil { button("動画・曲", .playlist) { picking = Picking(kinds: [.video, .audio]) } }
-        if !model.assets.isEmpty { button("素材から", .library) { picking = Picking(kinds: AssetKind.allCases) } }
-        if !model.remote.materials.isEmpty { button("配布の素材", .spark) { materials.toggle() } }
-        if model.isOn(.qr) { button("QRコード", .qrCode) { entering = .qr } }
-        if model.isOn(.drawing) {
-            button("お絵描き", .draw) {
-                if scene.drawing == nil { add(NewLayers.drawing()) }
-                if model.draft?.scene.drawing != nil { onDraw() }
-            }
-        }
-        button("時計", .clock) { add(NewLayers.clock(scene.orientation)) }
-        if model.canSignIn || model.canReadPublicChat {
-            if scene.pinnedComment == nil { button("固定コメント", .pin) { add(NewLayers.pinnedComment(scene.orientation)) } }
-            if model.isOn(.commentOverlay), scene.comments == nil { button("流れるコメント", .comment) { add(NewLayers.comments(scene.orientation)) } }
-            if scene.alert == nil { button("投げ銭の通知", .heart) { add(NewLayers.alert(scene.orientation)) } }
-        }
-        if model.isOn(.widget) {
-            button("ウィジェット", .web) {
-                let count = scene.layers.count { if case .widget = $0 { true } else { false } }
-                if count >= SceneCodec.maxWidgets { model.say("ウィジェットは\(SceneCodec.maxWidgets)枚までです") } else { entering = .widget }
-            }
-        }
-        if model.isOn(.captions), model.capabilities.captions, scene.captions == nil {
-            button("字幕", .captions) { Task { if await Permissions.requestSpeech() { add(NewLayers.captions(scene.orientation)) } else { model.say("端末の設定で、音声認識を許可してください") } } }
-        }
-        if model.isOn(.externalCamera), !has(.externalCamera) { button("外部カメラ", .camera) { add(NewLayers.feed(.externalCamera, scene.orientation)) } }
-        if model.isOn(.screenShare), !has(.screen) { button("この端末の画面", .portrait) { add(NewLayers.feed(.screen, scene.orientation)) } }
-        if model.capabilities.frontAndBackTogether, model.isOn(.dualCamera), scene.pip == nil {
-            button("もう1つのカメラ", .inset) { model.draft?.change { try $0.withPip(true) } }
-        }
-    }
-
-    private func button(_ title: String, _ icon: AppIcon, _ action: @escaping () -> Void) -> some View {
-        SecondaryButton(title: title, icon: icon, action: action).fixedSize()
-    }
-
-    private func has(_ source: FeedSource) -> Bool { scene.layers.contains { if case .feed(let feed) = $0 { feed.source == source } else { false } } }
-
-    private func add(_ layer: Layer) { if model.draft?.add(layer) == false { model.say("これ以上は置けません") } }
-
-    private func place(_ asset: Asset) {
-        switch asset.kind {
-        case .image, .animation:
-            Task {
-                let ratio = await model.services.assets.resolve(asset.id).asyncMap(Pictures.ratio) ?? 1
-                add(NewLayers.image(asset.id, ratio: ratio, scene.orientation))
-            }
-        case .video, .audio:
-            guard model.isOn(.playlist) else { return model.say("いまは使えません") }
-            guard let playlist = model.draft?.scene.playlist else { return add(NewLayers.playlist([asset.id], scene.orientation)) }
-            guard playlist.assetIds.count < SceneCodec.maxPlaylistItems else { return model.say("これ以上は足せません") }
-            model.draft?.change { try $0.updatingLayer(playlist.id) { layer in
-                guard case .playlist(var playlist) = layer else { return }
-                playlist.assetIds.append(asset.id)
-                layer = .playlist(playlist)
-            } }
-            model.draft?.select(playlist.id)
-        }
-    }
-
     private func row(_ layer: Layer) -> some View {
-        HStack(spacing: 14) {
+        let name = model.name(of: layer)
+        return HStack(spacing: 0) {
             Button { model.draft?.select(layer.id) } label: {
-                HStack(spacing: 14) {
-                    LineIcon(layer.icon).foregroundStyle(Paint.text2).frame(width: 26)
-                    Text(layer.label)
-                        .foregroundStyle(layer.visible ? Paint.text : .text2)
-                        .lineLimit(1)
+                HStack(spacing: 12) {
+                    picture(layer).frame(width: 40, height: 40).background(Paint.ink).clipped()
+                    Text(name).textStyle(.row).foregroundStyle(layer.visible ? Paint.text : .text2).lineLimit(2).multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if layer.locked { LineIcon(.lock, size: 16, label: "動かないようにしています").foregroundStyle(Paint.text2) }
+                    if layer.locked { LineIcon(.lock, size: 18, label: "動かないようにしています").foregroundStyle(Paint.text2) }
                 }
-                .frame(minHeight: 48)
+                .frame(minHeight: Space.row)
                 .contentShape(.rect)
             }
             .buttonStyle(PressStyle())
             .accessibilityHint("選ぶ")
-            Button { model.draft?.change { try $0.settingVisible(layer.id, !layer.visible) } } label: {
-                LineIcon(layer.visible ? .eye : .eyeOff).frame(width: 44, height: 44).contentShape(.rect)
+            PageIcon(icon: layer.visible ? .eye : .eyeOff, label: layer.visible ? "\(name)を隠す" : "\(name)を出す") {
+                model.draft?.change { try $0.settingVisible(layer.id, !layer.visible) }
             }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel(layer.visible ? "\(layer.label)を隠す" : "\(layer.label)を出す")
         }
+        .groove()
+    }
+
+    /// 映る物が絵なら、その絵を出す。
+    @ViewBuilder
+    private func picture(_ layer: Layer) -> some View {
+        switch layer {
+        case .image(let image): AssetImage(id: image.assetId, pixels: 200).scaledToFit()
+        case .camera(let camera): SceneCanvas(scene: LiveScene(id: scene.id, name: "", layers: [.camera(Layer.Camera(id: "sample", facing: camera.facing))])).scaledToFill()
+        default: LineIcon(layer.icon, size: 24).foregroundStyle(Paint.white)
+        }
+    }
+}
+
+extension AppModel {
+    /// 一覧に出す名前。画像は、取り込んだときの名前で見分ける。
+    func name(of layer: Layer) -> String {
+        guard case .image(let image) = layer, let asset = assets.first(where: { $0.id == image.assetId }) else { return layer.label }
+        return asset.displayName
     }
 }
 

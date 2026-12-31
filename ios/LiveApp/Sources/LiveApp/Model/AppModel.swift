@@ -9,18 +9,33 @@ public enum Screen: Hashable, Sendable {
     case restrictions
     case scenes
     case sceneEditor
+    /// 編集中の場面に足す物を選ぶ。
+    case parts
+    case stickers
+    case frames
+    /// 始まりに流す場面と、その長さ。渡すのは場面の番号。
+    case opening(String)
     case assets
     case settings
+    case quality
+    case handSettings
+    case lookSettings
+    /// 規約と、許可の取り消し方の入口。
+    case rules
     case notices
     case feedback
     case recaps
     case reservations
+    /// 予約を作る。
+    case plan
     case setup
     case externalCamera
     case screenShare
     case companion
     case companionRemote
     case recap(String)
+    case recapNumbers(String)
+    case recapImage(String)
     case licenses
     case legal(LegalDocument)
     case revoke

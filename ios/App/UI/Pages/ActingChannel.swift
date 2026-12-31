@@ -11,9 +11,10 @@ struct ActingChannel: View {
 
     var body: some View {
         HStack {
-            Note(text: model.actingText(on: broadcastTitle))
+            Note(text: model.actingText(on: broadcastTitle)).frame(maxWidth: .infinity, alignment: .leading)
             if model.account.channel == nil, !model.account.loading {
-                Button("読み直す") { model.refreshAccount() }.textStyle(.note).frame(minHeight: 44)
+                Button { model.refreshAccount() } label: { Text("読み直す").textStyle(.button).underline().frame(minWidth: Space.touch, minHeight: Space.touch).contentShape(.rect) }
+                    .buttonStyle(PressStyle())
             }
         }
     }
@@ -26,11 +27,12 @@ struct ChannelLink: View {
     var body: some View {
         Link(destination: OfficialPages.channel(author.channelId)) {
             HStack(spacing: 6) {
-                Text(author.displayName).underline().multilineTextAlignment(.leading)
+                Text(author.displayName).textStyle(.row).underline().multilineTextAlignment(.leading)
                 LineIcon(.openLink, size: 16)
             }
             .foregroundStyle(Paint.text)
-            .frame(minHeight: 44)
+            .frame(minHeight: Space.touch)
+            .contentShape(.rect)
         }
         .accessibilityHint("YouTube でチャンネルを開きます")
     }

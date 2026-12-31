@@ -2,37 +2,36 @@ import LiveApp
 import LiveCore
 import SwiftUI
 
-struct LegalRow: View {
-    let title: String
-    let icon: AppIcon
+/// 規約とプライバシーポリシーの行。
+struct DocumentRows: View {
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: 12) {
-            LineIcon(icon).foregroundStyle(Paint.text2).frame(width: 26)
-            Text(title).foregroundStyle(Paint.text).frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(minHeight: 48)
-        .contentShape(.rect)
+        ForEach(LegalDocument.allCases, id: \.self) { document in SettingRow(title: document.title, icon: .document) { model.open(.legal(document)) } }
     }
 }
 
 struct OfficialLinks: View {
     var body: some View {
-        Link(destination: OfficialPages.youtubeTerms) { LegalRow(title: "YouTube の利用規約", icon: .openLink) }
-        Link(destination: OfficialPages.googlePrivacy) { LegalRow(title: "Google のプライバシーポリシー", icon: .openLink) }
+        LinkRow(title: "YouTube の利用規約", url: OfficialPages.youtubeTerms)
+        LinkRow(title: "Google のプライバシーポリシー", url: OfficialPages.googlePrivacy)
     }
 }
 
-/// 設定の「このアプリ」に並べる、規約とプライバシーと、許可の取り消し方。
-struct LegalRows: View {
+/// 規約と、預けた許可の行き先。何を受け取らないかを先に言う。
+struct RulesScreen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        ForEach(LegalDocument.allCases, id: \.self) { document in
-            Button { model.open(.legal(document)) } label: { LegalRow(title: document.title, icon: .document) }
+        ScrollPage(title: "規約と許可") {
+            Head(title: "映像も声もコメントも、\nわたしたちは受け取りません", note: "この端末から YouTube へ、直接届きます。設定と記録と録画は、この端末の中だけに残ります。")
+            PageSection("読む")
+            DocumentRows()
+            OfficialLinks()
+            PageSection("取り消す")
+            SettingRow(title: "許可の取り消し方", note: "YouTube の操作・カメラ・マイク・規約への同意", icon: .key) { model.open(.revoke) }
+            if model.canSignIn || model.canReadPublicChat { DevelopedWithYouTube().padding(.top, 24) }
         }
-        OfficialLinks()
-        Button { model.open(.revoke) } label: { LegalRow(title: "許可の取り消し方", icon: .key) }
     }
 }
 
@@ -45,9 +44,9 @@ struct LegalScreen: View {
     var body: some View {
         let legal = model.services.legal
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: 12) {
                 if let url = legal.url(document) {
-                    Link(destination: url) { SecondaryLabel(title: "公開のページを開く", icon: .openLink) }
+                    Link(destination: url) { SecondaryLabel(title: "公開のページを開く", icon: .openLink) }.padding(Space.edge)
                 } else {
                     NoticeBar(text: "公開前の案です。【 】は公開までに決まります。", tone: .info)
                 }
@@ -55,18 +54,23 @@ struct LegalScreen: View {
                     if block.kind != .title { text(block) }
                 }
             }
-            .padding(20)
+            .padding(.bottom, 28)
+            .frame(maxWidth: pageWidth)
+            .frame(maxWidth: .infinity)
         }
+        .scrollCue()
         .page(document.title)
+        .environment(\.rowEdge, Space.edge)
     }
 
     @ViewBuilder
     private func text(_ block: LegalBlock) -> some View {
-        let line = Text(attributed(block)).frame(maxWidth: .infinity, alignment: .leading)
+        let line = Text(attributed(block)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Space.edge)
         switch block.kind {
-        case .title, .heading: line.textStyle(.title).padding(.top, 14).accessibilityAddTraits(.isHeader)
-        case .subheading: line.textStyle(.row).padding(.top, 6)
-        case .text, .item: line.textStyle(.note)
+        case .title, .heading: PageSection(block.spans.map(\.text).joined(), kind: .heading, color: .text).padding(.bottom, 2)
+        case .subheading: line.textStyle(.row).padding(.top, 8).accessibilityAddTraits(.isHeader)
+        case .text: line.textStyle(.body)
+        case .item: line.textStyle(.body).padding(.leading, 10)
         }
     }
 
@@ -90,23 +94,17 @@ struct RevokeScreen: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                if model.canSignIn {
-                    SectionTitle(title: "YouTube の操作")
-                    Note(text: "「設定」の「YouTube からログアウト」で、このアプリへの許可も取り消し、この端末に残した YouTube の題・URL・数も消します。Google の設定からも、いつでも取り消せます。")
-                    Link(destination: OfficialPages.googlePermissions) { SecondaryLabel(title: "Google の設定を開く", icon: .openLink) }
-                }
-                SectionTitle(title: "カメラ・マイクなど").padding(.top, 12)
-                Note(text: "端末の設定で取り消せます。カメラとマイクの許可が無いと、配信できません。")
-                if let settings = URL(string: UIApplication.openSettingsURLString) {
-                    Link(destination: settings) { SecondaryLabel(title: "端末の設定を開く", icon: .openLink) }
-                }
-                SectionTitle(title: "プライバシーポリシーと利用規約への同意").padding(.top, 12)
-                Note(text: "ログアウトしてからアプリを削除すると、取り下げられます。端末の中のデータを消しても、YouTube にある配信とコメントは消えません。YouTube のアプリか YouTube Studio で消してください。")
+        ScrollPage(title: "許可の取り消し方") {
+            if model.canSignIn {
+                PageSection("YouTube の操作")
+                PageNote("「設定」の「YouTube からログアウト」で、このアプリへの許可も取り消し、この端末に残した YouTube の題・URL・数も消します。Google の設定からも、いつでも取り消せます。")
+                LinkRow(title: "Google の設定を開く", url: OfficialPages.googlePermissions, icon: .openLink)
             }
-            .padding(20)
+            PageSection("カメラ・マイクなど")
+            PageNote("端末の設定で取り消せます。カメラとマイクの許可が無いと、配信できません。")
+            if let settings = URL(string: UIApplication.openSettingsURLString) { LinkRow(title: "端末の設定を開く", url: settings, icon: .openLink) }
+            PageSection("プライバシーポリシーと利用規約への同意")
+            PageNote("ログアウトしてからアプリを削除すると、取り下げられます。端末の中のデータを消しても、YouTube にある配信とコメントは消えません。YouTube のアプリか YouTube Studio で消してください。")
         }
-        .page("許可の取り消し方")
     }
 }

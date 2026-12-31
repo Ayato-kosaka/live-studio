@@ -7,16 +7,7 @@ public func orientationText(_ orientation: Orientation) -> String { orientation 
 /// 配信を遅らせる長さ（設定の選択肢）。
 public func delayText(seconds: Int) -> String { seconds == 0 ? "しない" : seconds % 60 == 0 ? "\(seconds / 60)分" : "\(seconds)秒" }
 
-public func dimText(minutes: Int) -> String { minutes == 0 ? "しない" : "操作しないまま\(minutes)分" }
-
-public func scaleText(_ scale: Float) -> String {
-    switch scale {
-    case ..<1: "小さめ"
-    case 1: "ふつう"
-    case ..<1.5: "大きめ"
-    default: "とても大きい"
-    }
-}
+public func dimText(minutes: Int) -> String { minutes == 0 ? "しない" : "\(minutes)分後" }
 
 public func zoomText(_ zoom: Float) -> String {
     let tenths = Int((zoom * 10).rounded())
@@ -117,12 +108,6 @@ public func isWidgetURL(_ text: String) -> Bool {
 
 // MARK: まとめ
 
-public func stabilityText(_ summary: SessionSummary) -> String {
-    summary.disconnects == 0
-        ? "一度も途切れませんでした"
-        : "途切れた回数 \(summary.disconnects)・合わせて\(durationText(ms: summary.disconnectedMs))"
-}
-
 public struct RecapFact: Equatable, Sendable, Identifiable {
     public let label: String
     public let value: String
@@ -148,6 +133,9 @@ public func recapFacts(_ summary: SessionSummary) -> [RecapFact] {
         let dropped = summary.droppedByEncoder + summary.droppedByNetwork
         facts.append(RecapFact(label: "平均のコマ数", value: "\(tenths / 10).\(tenths % 10)", note: dropped > 0 ? "落としたコマ \(countText(dropped))" : nil))
     }
+    facts.append(
+        RecapFact(label: "途切れ", value: "\(summary.disconnects)回", note: summary.disconnects > 0 ? "合わせて\(durationText(ms: summary.disconnectedMs))" : nil)
+    )
     if let used = summary.batteryPercentUsed, used > 0 {
         facts.append(RecapFact(label: "使った電池", value: "\(used)%"))
     }
@@ -178,9 +166,9 @@ public func supportText(_ totals: SupportTotals) -> String? {
 
 public func latencyText(_ latency: Latency) -> String {
     switch latency {
-    case .normal: "通常"
-    case .low: "低い"
-    case .ultraLow: "とても低い"
+    case .normal: "ふつう"
+    case .low: "短い"
+    case .ultraLow: "とても短い"
     }
 }
 

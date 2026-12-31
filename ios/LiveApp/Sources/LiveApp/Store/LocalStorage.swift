@@ -13,7 +13,7 @@ public struct LiveFiles: Sendable {
     var sessions: URL { directory.appendingPathComponent("sessions") }
     public var recordings: URL { directory.appendingPathComponent("recordings") }
     /// 渡すために書き出したもの。中に YouTube の数が入りうるので、記録と一緒に消す。
-    var exports: URL { directory.appendingPathComponent("exports") }
+    public var exports: URL { directory.appendingPathComponent("exports") }
 
     /// ほかのアプリから受け取った動画を、素材に取り込むまで置く場所。取り込む途中で落ちると残る。
     public static func incoming(pathExtension: String) -> URL {
