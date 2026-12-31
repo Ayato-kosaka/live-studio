@@ -96,9 +96,26 @@ public func insetNotice(_ status: LiveStatus) -> ScreenNotice? {
     return ScreenNotice(text: "端末が熱いため、小窓を\(how)います。冷めたら動く映像に戻します。", tone: .info, icon: .heat)
 }
 
+/// もう見て、閉じた知らせ。
+public struct SeenNotices: Equatable, Sendable {
+    /// 熱の知らせの文。落とす物が変われば、もう一度知らせる。
+    public var heat: String?
+    /// 電池の段（`batteryAlert`）。もっと減ったら、もう一度知らせる。
+    public var battery: Int?
+    /// カメラを切っていることを、映像の場所に大きく出している。
+    public var camera = false
+
+    public init(heat: String? = nil, battery: Int? = nil, camera: Bool = false) {
+        self.heat = heat
+        self.battery = battery
+        self.camera = camera
+    }
+}
+
 /// 配信中の知らせ。いちばん先に知らせることから2つまで。
 public func liveNotices(
-    status: LiveStatus, device: DeviceState, chat: ChatConnection?, scene: Scene? = nil, externalCamera: ExternalCameraState = .off
+    status: LiveStatus, device: DeviceState, chat: ChatConnection?, scene: Scene? = nil, externalCamera: ExternalCameraState = .off,
+    seen: SeenNotices = SeenNotices()
 ) -> [ScreenNotice] {
     guard status.stage == .live else { return [] }
     var notices: [ScreenNotice] = []
@@ -121,7 +138,7 @@ public func liveNotices(
         notices.append(ScreenNotice(text: "オープニングを流しています", tone: .info, icon: .playlist, action: .skipOpening, untilMs: end))
     }
     if status.camera.off {
-        notices.append(.hiddenCamera)
+        if !seen.camera { notices.append(.hiddenCamera) }
     } else if status.problems.contains(.cameraBusy) || status.problems.contains(.camera) {
         notices.append(ScreenNotice(text: "ほかのアプリがカメラを使っています。閉じると映像が戻ります。", icon: .cameraOff))
     }
@@ -142,7 +159,7 @@ public func liveNotices(
         ))
     }
     if let quality = status.quality, status.publish.isLive {
-        if let text = status.heatText { notices.append(ScreenNotice(text: text, icon: .heat)) }
+        if let text = status.heatText, text != seen.heat { notices.append(ScreenNotice(text: text, icon: .heat)) }
         if quality.limits.contains(.network) {
             notices.append(ScreenNotice(text: "回線が細いので、画質を下げています。", icon: .signal))
         }
@@ -162,7 +179,7 @@ public func liveNotices(
     if status.bgmFailed { notices.append(ScreenNotice(text: "BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon: .music)) }
     if status.captions == .unavailable { notices.append(ScreenNotice(text: "字幕を出せません。声は配信に入っています。", icon: .captions)) }
     if status.apiProblem { notices.append(ScreenNotice(text: "YouTube に反映できませんでした。", action: .dismissProblem)) }
-    if let percent = device.batteryPercent, percent <= 10, device.charging != true {
+    if let percent = device.batteryPercent, let level = batteryAlert(device), level < seen.battery ?? 100 {
         notices.append(ScreenNotice(text: "電池が残り\(percent)%です。充電してください。", icon: .battery))
     }
     return Array(notices.prefix(2))

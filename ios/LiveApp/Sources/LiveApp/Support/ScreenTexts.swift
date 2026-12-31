@@ -69,7 +69,7 @@ extension SpamReason {
 
 extension ChatAuthor {
     public var role: String? {
-        if isOwner { "配信者" } else if isModerator { "モデレーター" } else if isMember { "メンバー" } else { nil }
+        if isOwner { "配信者" } else if isModerator { "管理" } else if isMember { "メンバー" } else { nil }
     }
 }
 

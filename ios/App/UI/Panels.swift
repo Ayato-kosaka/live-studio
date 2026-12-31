@@ -10,6 +10,7 @@ struct PanelContent: View {
     @Binding var panel: PanelKind?
     /// 配信中だけ渡す。
     var startDrawing: (() -> Void)?
+    var desk: MoreDesk?
 
     private func close() { panel = nil }
 
@@ -18,12 +19,12 @@ struct PanelContent: View {
         case .destination: DestinationPanel(onClose: close)
         case .scenes: ScenePanel(onClose: close)
         case .effects: EffectsPanel(onClose: close)
-        case .more: MorePanel(panel: $panel, startDrawing: startDrawing)
+        case .more: MorePanel(panel: $panel, startDrawing: startDrawing, desk: desk)
         case .camera: CameraPanel(onClose: close)
         case .sound: SoundPanel(onClose: close)
         case .reactions: ReactionPanel(onClose: close)
         case .ads: AdsPanel(onClose: close)
-        case .status: StatusPanel(onClose: close)
+        case .status: StatusPanel(onTitle: { panel = .broadcast }, onClose: close)
         case .end: EndPanel(onClose: close)
         case .broadcast: BroadcastPanel(onClose: close)
         case .publicChat: PublicChatPanel(onClose: close)

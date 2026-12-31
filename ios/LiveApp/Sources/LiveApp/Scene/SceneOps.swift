@@ -223,9 +223,9 @@ extension SceneCollection {
 /// 新しく置くときの場所。人の顔と、YouTube の画面に重なる端を避ける。
 public enum NewLayers {
     static func pipFrame(_ orientation: Orientation) -> Frame {
-        // どちらも画面の上では縦横 3:4 に見える。
+        // どちらも画面の上では縦横 3:4 に見える。配信中の画面の、上のボタンの下に収まるところ。
         orientation == .portrait
-            ? Frame(x: 0.66, y: 0.09, width: 0.3, height: 0.225) : Frame(x: 0.8, y: 0.05, width: 0.17, height: 0.4)
+            ? Frame(x: 0.65, y: 0.13, width: 0.22, height: 0.165) : Frame(x: 0.775, y: 0.18, width: 0.12, height: 0.2845)
     }
 
     public static func text(_ text: String) -> Layer {

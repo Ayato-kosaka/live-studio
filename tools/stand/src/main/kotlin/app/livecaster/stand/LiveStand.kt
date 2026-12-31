@@ -38,7 +38,7 @@ data class StandOptions(
  * |---|---|
  * | `GET /state` | つなぐ先・認可・配信枠の状態 |
  * | `POST /comment?author=&text=` | いちばん新しい配信枠にコメントを1件 |
- * | `POST /support?author=&text=` | 同じく投げ銭を1件 |
+ * | `POST /support?author=&text=&yen=` | 同じく投げ銭を1件（額は、書かなければ500円） |
  * | `POST /down`・`POST /up` | 映像の回線を切る・戻す |
  * | `GET /report` | 受けた映像を ffprobe と ffmpeg で調べた結果。終えてから呼ぶ |
  */
@@ -79,7 +79,8 @@ class LiveStand(private val options: StandOptions) : AutoCloseable {
         "GET /state" -> state()
         "POST /comment" -> post(exchange) { id, author, text -> ChatEvent.Text(id, System.currentTimeMillis(), author, text) }
         "POST /support" -> post(exchange) { id, author, text ->
-            ChatEvent.SuperChat(id, System.currentTimeMillis(), author, ChatAmount(500_000_000, "JPY", "￥500"), text = text, tier = 2)
+            val yen = exchange.query["yen"]?.toLong() ?: 500
+            ChatEvent.SuperChat(id, System.currentTimeMillis(), author, ChatAmount(yen * 1_000_000, "JPY", "￥%,d".format(yen)), text = text, tier = 2)
         }
         "POST /down" -> OK.also { rtmp.down() }
         "POST /up" -> OK.also { rtmp.up() }

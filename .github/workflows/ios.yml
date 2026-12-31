@@ -29,6 +29,10 @@ on:
         description: 画面の試験をこの組だけにする（LiveFlowTests など。空なら全部）
         type: string
         default: ""
+      device:
+        description: シミュレーターの機種（iPhone SE (3rd generation) など）
+        type: string
+        default: "iPhone 11 Pro"
 
 permissions:
   contents: read
@@ -107,6 +111,7 @@ jobs:
       - name: 組み立て・部品の試験・E2E
         env:
           ONLY: ${{ inputs.only }}
+          DEVICE: ${{ inputs.device }}
         run: tools/e2e-ios.sh
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

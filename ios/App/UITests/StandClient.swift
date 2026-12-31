@@ -32,7 +32,7 @@ struct StandClient {
     func state() throws -> State { try call("GET", "state") }
     func report() throws -> Report { try call("GET", "report") }
     func comment(_ author: String, _ text: String) throws { _ = try call("POST", "comment", ["author": author, "text": text]) as Answer }
-    func support(_ author: String, _ text: String) throws { _ = try call("POST", "support", ["author": author, "text": text]) as Answer }
+    func support(_ author: String, _ text: String, yen: Int = 500) throws { _ = try call("POST", "support", ["author": author, "text": text, "yen": "\(yen)"]) as Answer }
     /// 映像の回線を切って、つなげなくする。
     func down() throws { _ = try call("POST", "down") as Answer }
     func up() throws { _ = try call("POST", "up") as Answer }

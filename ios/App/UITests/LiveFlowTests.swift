@@ -24,8 +24,11 @@ final class LiveFlowTests: LiveCase {
         shoot("流れ-配信先")
         press(app.buttons["決める"])
         press(app.buttons["配信を始める"])
-        see(app.buttons["終了"])
+        see(text(app, "配信が始まります"))
+        shoot("流れ-始まるまで")
+        see(app.descendants(matching: .any)["tally"])
         try until("映像が届いて、配信枠が始まる") { try stand.state().receiving && stand.state().statuses == ["live"] }
+        press(app.buttons["わかりました"])
 
         // コメントを読み、1件を配信に固定する。
         try until("コメントを読み始める") {
@@ -34,15 +37,15 @@ final class LiveFlowTests: LiveCase {
         }
         try stand.support("視聴者B", "応援しています")
         shoot("流れ-配信中")
-        press(app.buttons["ほか"])
-        press(app.buttons["コメントの一覧"])
+        pressLive(app, "コメント")
+        see(app.buttons["コメントを書く"])
         see(text(app, "応援しています"))
         shoot("画面-コメントの一覧")
-        press(text(app, comment))
+        press(app.buttons.matching(identifier: "comment").matching(NSPredicate(format: "label CONTAINS %@", comment)).firstMatch)
         shoot("流れ-コメントの操作")
         press(app.buttons["配信に固定する"])
-        press(app.navigationBars.buttons.element(boundBy: 0))
-        see(app.buttons["終了"])
+        pressLive(app, "両方")
+        see(text(app, "固定中"))
         shoot("流れ-固定したあと")
 
         // 回線が切れても配信枠は終わらず、同じ枠に戻る。
@@ -60,8 +63,7 @@ final class LiveFlowTests: LiveCase {
         sendForAWhile()
 
         // 終えて、まとめを見る。
-        press(app.buttons["終了"])
-        see(app.buttons["endBroadcast"])
+        finish(app)
         shoot("流れ-終える前")
         press(app.buttons["endBroadcast"])
         see(app.navigationBars["配信のまとめ"])

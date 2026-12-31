@@ -5,7 +5,6 @@ import LiveStream
 import Observation
 
 public enum Screen: Hashable, Sendable {
-    case comments
     case restrictions
     case scenes
     case sceneEditor
@@ -92,6 +91,8 @@ public final class AppModel {
     public private(set) var profile: StreamProfile?
     /// 編集中の場面。画面の向きが変わっても失わないように、ここに持つ。
     public var draft: SceneDraft?
+    /// 配信中の画面が覚えておくこと。
+    public let live: LiveDesk
 
     /// 別の端末から操作される側と、操作する側（F-19）。使えない版では nil。
     @ObservationIgnored public private(set) lazy var desk = services.companion.map {
@@ -105,6 +106,7 @@ public final class AppModel {
         self.services = services
         let (controller, parts) = (services.controller, services.parts)
         moderation = parts.liveApi.flatMap { api in parts.chat.map { Moderation(api: api, hub: $0, clock: parts.clock) } }
+        live = LiveDesk(clock: parts.clock)
         status = controller.status.value
         device = services.device.state.value
         settings = services.settings.value
@@ -141,7 +143,10 @@ public final class AppModel {
         mirror(parts.engine.externalCamera) { $0.externalCamera = $1 }
         if let chat = parts.chat {
             mirror(chat.state) { $0.chat = $1 }
-            mirror(chat.display) { $0.comments = $1.events }
+            mirror(chat.display) {
+                $0.comments = $1.events
+                $0.live.received($1.events)
+            }
             mirror(chat.pinned) { $0.pinned = $1 }
             mirror(chat.hidden) { $0.hidden = $1 }
         }
@@ -191,6 +196,8 @@ public final class AppModel {
             // 隠した人は、配信が終わったら忘れる。
             hidden.forEach(show)
             moderators = nil
+            live.reset()
+            change { $0.thanked = Thanked() }
         }
         if status.notRecorded, !before.notRecorded { say("配信の記録を保存できません。配信は続いています。") }
         if let id = status.finishedRecapId, id != before.finishedRecapId {

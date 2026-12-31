@@ -51,6 +51,16 @@ struct NoticeTests {
         #expect(liveNotices(status: onAir { $0.mutedByCall = true }, device: online, chat: nil).map(\.icon) == [.call])
     }
 
+    @Test func aClosedNoticeComesBackWhenItGetsWorse() {
+        var device = online
+        device.batteryPercent = 18
+        let say = { (seen: SeenNotices) in liveNotices(status: onAir { $0.camera.off = true }, device: device, chat: nil, seen: seen).map(\.icon) }
+        #expect(say(SeenNotices()) == [.cameraOff, .battery])
+        #expect(say(SeenNotices(battery: 20, camera: true)).isEmpty)
+        device.batteryPercent = 10
+        #expect(say(SeenNotices(battery: 20, camera: true)) == [.battery])
+    }
+
     @Test func anEndedBroadcastOffersToEnd() {
         let status = onAir { $0.broadcast = Broadcast(id: "b", title: "題", privacy: .public, status: .complete) }
         #expect(liveNotices(status: status, device: online, chat: nil).first?.action == .end)

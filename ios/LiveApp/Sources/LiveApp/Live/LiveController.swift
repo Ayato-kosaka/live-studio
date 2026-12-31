@@ -977,6 +977,9 @@ public actor LiveController {
         )
     }
 
+    /// ここまでの移り変わり。配信していなければ nil。
+    public func insights() -> SessionInsights? { notes?.insights.snapshot() }
+
     /// 読むコメント。配信キーだけの配信でも、公開の配信の URL を入れてあれば読める。
     func wantedChat() -> String? {
         let status = status.value

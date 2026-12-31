@@ -19,8 +19,14 @@ struct CommentPanel: View {
     var body: some View {
         if let author = event.author {
             BottomPanel(title: "コメント", onClose: onClose) {
-                ChannelLink(author: author).frame(maxWidth: .infinity, alignment: .leading)
-                Text(event.shortText).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 10) {
+                    ChannelLink(author: author)
+                    if let role = author.role { Text(role).textStyle(.label) }
+                    Text(timeText(epochMs: event.publishedAtMs)).textStyle(.label).foregroundStyle(Paint.text2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Words([event.headline, event.body.allSatisfy(\.isWhitespace) ? nil : event.body].compactMap(\.self).joined(separator: "\n"), .heading).frame(maxWidth: .infinity, alignment: .leading)
+                LogoBand()
                 let isPinned = model.pinned?.dedupeKey == event.dedupeKey
                 PrimaryButton(title: isPinned ? "固定を外す" : "配信に固定する", icon: .pin) {
                     if isPinned { model.unpin() } else { model.pin(event) }

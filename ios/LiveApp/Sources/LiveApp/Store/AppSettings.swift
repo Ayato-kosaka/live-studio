@@ -82,9 +82,16 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// カメラを隠しているあいだと、アプリを離れているあいだに出す絵。nil なら `standbyText`。
     public var standbyImageId: String?
     /// 手元の映りを、空いているところいっぱいに広げる。配信に出る絵は変わらない。
-    public var fillPreview = false
+    /// 前の版の既定の「全体」が `fillPreview` の名前で残っているので、名前を替えて読み直す。
+    private var largePreview = true
+    public var fillPreview: Bool {
+        get { largePreview }
+        set { largePreview = newValue }
+    }
     /// 左手で持つ。下のボタンと、盤面を閉じる札を左へ寄せる。
     public var leftHanded = false
+    /// 映像を2回触って、カメラの前後を切り替える。片手では、左上のボタンに届きにくいため。
+    public var doubleTapFlips = false
     public var panelLight = PanelLight.auto
     public var autoRecord = false
     public var recordSplitMinutes = 15
@@ -100,6 +107,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var delaySec = 0
     /// 外部カメラ（F-17）を待ち受ける。
     public var externalCamera = false
+    /// 配信中の映像を横に引けることを、もう伝えた。
+    public var swipeShown = false
+    /// お礼を言った投げ銭・加入。
+    public var thanked = Thanked()
 
     public static let standbyText = "しばらくお待ちください"
 
@@ -124,8 +135,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         microphoneId = try c.decodeIfPresent(String.self, forKey: .microphoneId)
         noiseReduction = try c.value(.noiseReduction, or: false)
         standbyImageId = try c.decodeIfPresent(String.self, forKey: .standbyImageId)
-        fillPreview = try c.value(.fillPreview, or: false)
+        largePreview = try c.value(.largePreview, or: true)
         leftHanded = try c.value(.leftHanded, or: false)
+        doubleTapFlips = try c.value(.doubleTapFlips, or: false)
         panelLight = try c.value(.panelLight, or: .auto)
         autoRecord = try c.value(.autoRecord, or: false)
         recordSplitMinutes = max(try c.value(.recordSplitMinutes, or: 15), 1)
@@ -137,6 +149,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         thumbnailAssetId = try c.decodeIfPresent(String.self, forKey: .thumbnailAssetId)
         delaySec = try c.value(.delaySec, or: 0)
         externalCamera = try c.value(.externalCamera, or: false)
+        swipeShown = try c.value(.swipeShown, or: false)
+        thanked = try c.value(.thanked, or: Thanked())
     }
 
     /// YouTube のおすすめの範囲に合わせた、解像度・コマ数ごとの既定。

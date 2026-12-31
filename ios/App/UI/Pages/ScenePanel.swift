@@ -22,7 +22,7 @@ struct ScenePanel: View {
             if model.isOn(.dualCamera) {
                 let together = model.capabilities.frontAndBackTogether
                 SwitchRow(
-                    title: "もう1つのカメラを小窓で映す", note: together ? nil : "この端末では使えません。「切替」で前と後ろを入れ替えられます",
+                    title: "もう1つのカメラを小窓で映す", note: together ? nil : "この端末では使えません。「前後」で前と後ろを入れ替えられます",
                     isOn: together && scenes.active?.pip?.visible == true
                 ) { on in model.changeScenes { try $0.changingActive { try $0.withPip(on) } } }
                     .disabled(!together)

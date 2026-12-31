@@ -53,7 +53,6 @@ struct RootView: View {
     @ViewBuilder
     private func destination(_ screen: AppScreen) -> some View {
         switch screen {
-        case .comments: CommentsScreen()
         case .restrictions: RestrictionsScreen()
         case .scenes: ScenesScreen()
         case .sceneEditor: SceneEditorScreen()
