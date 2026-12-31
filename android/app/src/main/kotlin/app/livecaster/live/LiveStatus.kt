@@ -118,6 +118,8 @@ data class LiveStatus(
     val finishedRecapId: String? = null,
     /** 題の変更・終了などで、YouTube に届かなかった操作がある。 */
     val apiProblem: Boolean = false,
+    /** コメントを読めないまま、しばらくやり直しが続いている。 */
+    val chatStalled: Boolean = false,
 ) {
     /** いま読めるコメント欄。 */
     val chatId: String? get() = broadcast?.liveChatId ?: publicLive?.liveChatId

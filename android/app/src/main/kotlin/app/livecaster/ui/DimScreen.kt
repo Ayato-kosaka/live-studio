@@ -93,7 +93,7 @@ fun DimScreen(model: AppViewModel, status: LiveStatus, device: DeviceState, onWa
             }
             val lines = listOfNotNull(
                 if (connected) null else "つなぎ直しています",
-                if ((status.problems - EngineFailure.FEED).isEmpty()) null else "カメラかマイクが止まっています",
+                if ((status.problems - setOf(EngineFailure.FEED, EngineFailure.FACE)).isEmpty()) null else "カメラかマイクが止まっています",
                 status.heatText(),
             )
             lines.forEach {

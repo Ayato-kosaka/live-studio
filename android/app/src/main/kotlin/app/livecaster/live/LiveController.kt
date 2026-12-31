@@ -680,6 +680,13 @@ class LiveController(
             }.distinctUntilChanged().collect { id -> if (id != null) chat.start(id) else chat.stop() }
         }
         live.jobs.launch {
+            // 1回のやり直しはすぐ直ることが多いので、続いたときだけ知らせる。
+            chat.state.map { it.connection == ChatConnection.RETRYING }.distinctUntilChanged().collectLatest { retrying ->
+                if (retrying) delay(CHAT_STALLED_MS)
+                current.update { it.copy(chatStalled = retrying) }
+            }
+        }
+        live.jobs.launch {
             chat.state.map { it.connection }.distinctUntilChanged().collect {
                 if (it == ChatConnection.QUOTA_EXHAUSTED || it == ChatConnection.AUTH_REQUIRED) {
                     live.mark(MarkKind.CHAT_STOPPED, it.name)
@@ -763,6 +770,7 @@ class LiveController(
                 finishedRecapId = recapId,
                 apiProblem = false,
                 sendingRest = false,
+                chatStalled = false,
             )
         }
         // 広い絵のまま次の準備に戻ると、もう1つのカメラの小窓が動かない。
@@ -1284,7 +1292,7 @@ class LiveController(
         EngineFailure.CAMERA_BUSY, EngineFailure.CAMERA -> StartFailure.CAMERA
         EngineFailure.MICROPHONE -> StartFailure.MICROPHONE
         EngineFailure.ENCODER, EngineFailure.GPU -> StartFailure.ENCODER
-        EngineFailure.FEED, null -> StartFailure.OTHER
+        EngineFailure.FEED, EngineFailure.FACE, null -> StartFailure.OTHER
     }
 
     private fun PublishFailure.toStartFailure(): StartFailure = when (this) {
@@ -1322,6 +1330,9 @@ class LiveController(
         /** 送り直しは、前の接続が相手に残っているだけのことが多いので、長くは待たない。 */
         const val MAX_RESEND_DELAY_MS = 10_000L
         const val HEAT_EVERY_SEC = 10L
+
+        /** コメントのやり直しがこれだけ続いたら、画面に知らせる。 */
+        const val CHAT_STALLED_MS = 30_000L
 
         /** メモリの測定は重いので、毎秒は測らない。 */
         const val LOAD_EVERY_SEC = 10L

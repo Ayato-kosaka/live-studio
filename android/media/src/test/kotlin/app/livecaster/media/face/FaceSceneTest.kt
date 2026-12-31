@@ -512,6 +512,46 @@ class FaceSceneTest {
         compositor.close()
     }
 
+    /** 1回の失敗であきらめず、数秒おいて1回だけ開き直す。それでもだめなら、止まったと知らせる。 */
+    @Test
+    fun 検出が失敗したら数秒おいて1回だけ開き直す() {
+        val texture = FaceLab.load(gl, image("front"))
+        val plain = DrawItem.Camera(texture, Geometry.FLIP_Y, SourceShape(720, 1280, followsDevice = false), 0, Frame.FULL, 1f)
+        val shape = EffectSettings(shape = FaceShape(slim = 1f))
+        val tape = FaceTape.open("front")
+
+        /** [failures] 回だけ開けない端末で、[seconds] 秒映す。 */
+        class Run(failures: Int, seconds: Int) {
+            var opened = 0
+            var stoppedAt: Int? = null
+            var corrected = false
+
+            init {
+                val compositor = Compositor(gl)
+                val nets = { if (++opened <= failures) error("開けない") else tape }
+                val desk = FaceDesk(gl, compositor, openNets = nets, work = { Here(mutableListOf()) })
+                for (n in 0 until seconds * 30) {
+                    val look = checkNotNull(desk.plan(shape, FaceLab.COOL, n * 33L))
+                    corrected = desk.put(plain, look, n * 33_333_333L + 1).face != null
+                    if (desk.failed && stoppedAt == null) stoppedAt = n / 30
+                    if (n == 30) assertEquals(1, opened, "すぐには開き直さない")
+                }
+                // 補正を全部切ったら、止まったという知らせも下ろす。
+                desk.plan(EffectSettings(), FaceLab.COOL, seconds * 1_000L)
+                assertEquals(false, desk.failed)
+                desk.close()
+                compositor.close()
+            }
+        }
+        val recovered = Run(failures = 1, seconds = 6)
+        assertEquals(2, recovered.opened)
+        assertNull(recovered.stoppedAt)
+        assertTrue(recovered.corrected, "開き直したら、また補正が掛かる")
+        val gone = Run(failures = Int.MAX_VALUE, seconds = 20)
+        assertEquals(2, gone.opened)
+        assertTrue(gone.stoppedAt in 2..5, "${gone.stoppedAt}")
+    }
+
     /** 顔の絵と点に触る部品に、外へ送る・書き残すための命令が入り込んだら気づく。 */
     @Test
     fun 顔に触る部品は送信も保存もしない() {

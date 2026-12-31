@@ -367,7 +367,8 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         when (chat?.connection) {
             ChatConnection.QUOTA_EXHAUSTED -> add { NoticeBar("今日はコメントをこれ以上読めません。配信は続いています。", icon = AppIcons.Chat) }
             ChatConnection.AUTH_REQUIRED -> add { NoticeBar("コメントを読めません。配信のあとにログインし直してください。", icon = AppIcons.Chat) }
-            else -> Unit
+            // 送信も切れているあいだは、上のつなぎ直しの知らせだけにする。
+            else -> if (status.publish is PublishState.Live) status.chatStalledText()?.let { add { NoticeBar(it, tone = NoticeTone.INFO, icon = AppIcons.Chat) } }
         }
         if (status.bgmFailed) {
             add { NoticeBar("BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon = AppIcons.MusicNote) }
@@ -380,6 +381,10 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         }
         if (device.batteryPercent != null && device.batteryPercent <= 10 && device.charging != true) {
             add { NoticeBar("電池が残り${device.batteryPercent}%です。充電してください。", icon = AppIcons.BatteryStd) }
+        }
+        // 次の2つは配信のあいだ出続けることがあるので、ほかの知らせを押しのけないよう最後に置く。
+        if (EngineFailure.FACE in status.problems) {
+            add { NoticeBar("${FACE_FAILED}配信は続いています。", icon = AppIcons.FaceRetouchingNatural) }
         }
         // 熱で写真になったことは、熱の知らせの文に入っている。
         if (HeatCut.INSET !in status.heat) insetNotice(status)?.let { add { InsetNoticeBar(model, it) } }

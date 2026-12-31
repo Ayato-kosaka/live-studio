@@ -47,6 +47,9 @@ enum class EngineFailure {
 
     /** 外からの映像（[LiveEngine.setFeed]）が届いていない。カメラの配信は続いている。 */
     FEED,
+
+    /** 顔を探すモデルを動かせない。顔の補正だけが掛からず、配信は続いている。 */
+    FACE,
 }
 
 sealed interface EngineState {

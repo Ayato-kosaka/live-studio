@@ -35,6 +35,7 @@ import app.livecaster.core.Clock
 import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
+import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.companion.CompanionClient
 import app.livecaster.core.companion.CompanionCommand
@@ -468,6 +469,37 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         heat(ThermalStatus.SEVERE)
         shot("22c-heat")
         everywhere("本体が熱いので、24コマに下げ、メイク・肌の補正を止めています。")
+    }
+
+    /** コメントを読めないまま続いたら、古い一覧が残っていても分かる。 */
+    @Test
+    fun stalledComments() {
+        val (app, model) = liveWithComments()
+        val chat = app.parts.chat!!
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.RETRYING)
+        rule.waitForIdle()
+        rule.onNodeWithText("コメントを読み直しています", substring = true).assertDoesNotExist()
+        pass(minutes = 1)
+        rule.onNodeWithText("コメントを読み直しています。配信は続いています。").assertExists()
+        model.open(Screen.Comments)
+        rule.waitForIdle()
+        rule.onNodeWithText("コメントを読み直しています。配信は続いています。").assertExists()
+        shot("23b-stalled")
+    }
+
+    /** 顔の補正を動かせない端末では、準備でも配信中でもそう言う。カメラやマイクの不具合とは書かない。 */
+    @Test
+    fun faceModelFailed() {
+        val (app, _) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        val text = "この端末で顔の補正を動かせませんでした"
+        app.parts.engine.problems.value = EngineProblems(setOf(EngineFailure.FACE))
+        rule.waitForIdle()
+        rule.onNodeWithText(text, substring = true).assertExists()
+        app.controllerStart()
+        rule.onNodeWithText(text, substring = true).assertExists()
+        press("省電力")
+        rule.waitForIdle()
+        rule.onNodeWithText("カメラかマイクが止まっています").assertDoesNotExist()
     }
 
     /** 準備では軽く押すと入れ替え、引くと動く。 */

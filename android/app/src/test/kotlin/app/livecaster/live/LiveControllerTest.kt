@@ -593,6 +593,39 @@ class LiveControllerTest {
     }
 
     @Test
+    fun コメントのやり直しが30秒続いたら知らせ_読めたら消す() = runTest {
+        val app = app(signIn = true)
+        liveWithAccount(app)
+        val chat = checkNotNull(app.parts.chat)
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.RETRYING)
+        advanceTimeBy(29_000)
+        assertFalse(app.status.chatStalled)
+        advanceTimeBy(2_000)
+        assertTrue(app.status.chatStalled)
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.LIVE)
+        runCurrent()
+        assertFalse(app.status.chatStalled)
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.RETRYING)
+        advanceTimeBy(31_000)
+        assertTrue(app.status.chatStalled)
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertFalse(app.status.chatStalled)
+    }
+
+    /** 顔を探すモデルが動かないことを、配信の記録に残す。 */
+    @Test
+    fun 顔の補正を動かせなければ記録に残す() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.engine.problems.value = EngineProblems(setOf(EngineFailure.FACE))
+        advanceTimeBy(2_100)
+        assertTrue(EngineFailure.FACE in app.status.problems)
+        val marks = app.parts.sessionLogs.logs.values.single().marks
+        assertEquals(1, marks.count { it.kind == MarkKind.ERROR && it.detail == "FACE" })
+    }
+
+    @Test
     fun releasesTheCameraInTheBackgroundOnlyWhenNotLive() = runTest {
         val app = app()
         app.controller.openPreview()

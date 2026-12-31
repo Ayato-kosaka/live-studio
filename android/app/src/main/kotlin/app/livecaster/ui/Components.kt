@@ -198,6 +198,9 @@ fun Pill(
 
 enum class NoticeTone { INFO, WARNING, DANGER }
 
+/** 顔を探すモデルを動かせないとき。色あいとフィルターは効くので、「補正」とだけは書かない。 */
+const val FACE_FAILED = "この端末で顔の補正を動かせませんでした。"
+
 /** 起きていることと、次の一手。読み上げにも、出たときに伝える。 */
 @Composable
 fun NoticeBar(

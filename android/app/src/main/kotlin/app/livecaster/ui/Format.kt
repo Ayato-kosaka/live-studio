@@ -8,6 +8,7 @@ import app.livecaster.core.youtube.Privacy
 import app.livecaster.live.HeatCut
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.StartFailure
+import app.livecaster.stream.PublishState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -141,3 +142,9 @@ fun LiveStatus.heatText(): String? {
     return parts.joinToString("、", prefix = cause, postfix = "ています。") { it.first + it.second }
 }
 
+/** コメントのやり直しが続いているとき。送信も切れていたら、「配信は続いています」とは書かない。 */
+fun LiveStatus.chatStalledText(): String? = when {
+    !chatStalled -> null
+    publish is PublishState.Live -> "コメントを読み直しています。配信は続いています。"
+    else -> "コメントを読み直しています。"
+}

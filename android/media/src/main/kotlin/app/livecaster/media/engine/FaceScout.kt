@@ -68,9 +68,14 @@ internal class FaceScout(
     @Volatile
     private var busy = false
 
-    /** モデルを開けない端末では、顔の補正だけをあきらめて配信を続ける。 */
+    /** 開き直してもモデルを動かせなかった。顔の補正だけをあきらめて、配信は続ける。 */
     @Volatile
-    private var broken = false
+    var broken = false
+        private set
+
+    /** モデルが失敗したコマの時刻。[REOPEN_NS] たったら、1回だけ開き直す。 */
+    @Volatile
+    private var failedAtNs: Long? = null
     private var lastNs = Long.MIN_VALUE
     private var lastSearchNs = Long.MIN_VALUE
 
@@ -101,7 +106,8 @@ internal class FaceScout(
         // 速く動いているあいだだけ、倍の回数で追う。
         val rate = if (tracker.hurried) perSec * 2 else perSec
         val due = lastNs == Long.MIN_VALUE || atNs - lastNs >= 1_000_000_000L / rate - SLACK_NS
-        if (due && !broken && reading == null) shoot(item, painter, space, atNs, key)
+        val resting = failedAtNs?.let { atNs - it in 0 until REOPEN_NS } == true
+        if (due && !broken && !resting && reading == null) shoot(item, painter, space, atNs, key)
         return tracker.frame(atNs)
     }
 
@@ -146,14 +152,27 @@ internal class FaceScout(
                 val ready = reader ?: FaceReader(openNets().also { nets = it }).also { reader = it }
                 reports.set(ready.read(job, into))
             } catch (e: RuntimeException) {
-                work.failed("顔を探せない", e)
-                broken = true
+                failed("顔を探せない", e, job.atNs)
             } catch (e: LinkageError) {
-                work.failed("顔を探す部品を読めない", e)
-                broken = true
+                failed("顔を探す部品を読めない", e, job.atNs)
             } finally {
                 busy = false
             }
+        }
+    }
+
+    private fun failed(message: String, cause: Throwable, atNs: Long) {
+        work.failed(message, cause)
+        // 2度目であきらめる。開き直しをくり返すと、配信の重荷になる。
+        broken = failedAtNs != null
+        failedAtNs = atNs
+        reader = null
+        val old = nets
+        nets = null
+        try {
+            old?.close()
+        } catch (e: RuntimeException) {
+            work.failed("顔を探す部品を閉じられない", e)
         }
     }
 
@@ -175,6 +194,9 @@ internal class FaceScout(
 
         /** 顔が映っているあいだ、ほかの顔を探す間隔。 */
         const val SEARCH_NS = 700_000_000L
+
+        /** 失敗してから開き直すまで。 */
+        const val REOPEN_NS = 3_000_000_000L
 
         /** コマの間隔の揺れで1コマ見送らないように。 */
         const val SLACK_NS = 8_000_000L

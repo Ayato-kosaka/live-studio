@@ -29,6 +29,9 @@ internal class FaceDesk(
     /** 検出の一式を持っているか。 */
     val active: Boolean get() = scout != null
 
+    /** 開き直しても、顔を探すモデルを動かせなかった。 */
+    val failed: Boolean get() = scout?.broken == true
+
     /** このコマの補正。使わなければ null で、持っていたものも返す。 */
     fun plan(settings: EffectSettings, quality: QualityState, nowMs: Long): FaceLook? {
         val look = budget.next(settings, quality, nowMs)

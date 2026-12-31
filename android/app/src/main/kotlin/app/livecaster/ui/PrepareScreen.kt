@@ -203,6 +203,7 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
                 EngineFailure.PERMISSION -> "カメラとマイクを許可してください。"
                 EngineFailure.ENCODER, EngineFailure.GPU -> "映像を作れません。解像度を下げてください。"
                 EngineFailure.FEED -> "外からの映像が届いていません。"
+                EngineFailure.FACE -> FACE_FAILED
             },
             tone = NoticeTone.DANGER,
             action = "もう一度",
@@ -229,6 +230,7 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
         }
     }
     insetNotice(status)?.let { InsetNoticeBar(model, it) }
+    if (EngineFailure.FACE in status.problems) NoticeBar(FACE_FAILED, icon = AppIcons.FaceRetouchingNatural)
 }
 
 /** どこへ・どの名前で配信するか。 */
