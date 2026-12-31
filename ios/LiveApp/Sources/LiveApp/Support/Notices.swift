@@ -36,17 +36,22 @@ public struct ScreenNotice: Equatable, Sendable {
         }
     }
 
+    /// 知らせの頭に付ける絵。形は画面の側が持つ。
+    public enum Icon: CaseIterable, Sendable {
+        case warning, cameraOff, micOff, signalOff, signal, battery, heat, storage, call
+        case auto, wait, playlist, screen, comment, music, captions
+    }
+
     public let text: String
     public var tone = NoticeTone.warning
-    /// SF Symbols の名前。
-    public var icon = "exclamationmark.triangle.fill"
+    public var icon = Icon.warning
     public var action: Action?
     /// 起きてからの時間を後ろに足す。単調時計。
     public var sinceMs: Int64?
     /// この時刻までの残りを後ろに足す。単調時計。
     public var untilMs: Int64?
 
-    static let hiddenCamera = ScreenNotice(text: "カメラを隠しています。", tone: .info, icon: "video.slash.fill", action: .showCamera)
+    static let hiddenCamera = ScreenNotice(text: "カメラを隠しています。", tone: .info, icon: .cameraOff, action: .showCamera)
 
     /// 時間を足した文。
     public func text(atMs nowMs: Int64) -> String {
@@ -62,13 +67,13 @@ public func prepareNotice(status: LiveStatus, device: DeviceState, settings: App
     }
     if status.camera.off { return .hiddenCamera }
     if status.problems.contains(.cameraBusy) { return ScreenNotice(text: "ほかのアプリがカメラを使っています。") }
-    if !device.online { return ScreenNotice(text: "回線がつながっていません。", icon: "wifi.slash") }
+    if !device.online { return ScreenNotice(text: "回線がつながっていません。", icon: .signalOff) }
     if let percent = device.batteryPercent, percent < 20, device.charging != true {
-        return ScreenNotice(text: "電池が残り\(percent)%です。充電しながらの配信をおすすめします。", icon: "battery.25percent")
+        return ScreenNotice(text: "電池が残り\(percent)%です。充電しながらの配信をおすすめします。", icon: .battery)
     }
     guard let suggestion, suggestion.config.target != settings.quality, suggestion.reasons.contains(where: { $0 != .usage }) else { return nil }
     let why = suggestion.reasons.contains(.heatHistory) ? "熱くなりにくい" : "途切れにくい"
-    return ScreenNotice(text: "\(why)\(qualityText(suggestion.config.target))で始めます。", tone: .info, icon: "sparkles", action: .useOwnSettings)
+    return ScreenNotice(text: "\(why)\(qualityText(suggestion.config.target))で始めます。", tone: .info, icon: .auto, action: .useOwnSettings)
 }
 
 extension EngineFailure {
@@ -88,7 +93,7 @@ extension EngineFailure {
 /// iPhone で小窓が写真になるのは、熱のときだけ（1倍より広い絵でも、前後を同時に使える）。冷めれば自分で戻るので、押す操作は無い。
 public func insetNotice(_ status: LiveStatus) -> ScreenNotice? {
     guard let how = status.heat.contains(.inset) ? "写真にして" : status.heat.contains(.insetHidden) ? "止めて" : nil else { return nil }
-    return ScreenNotice(text: "端末が熱いため、小窓を\(how)います。冷めたら動く映像に戻します。", tone: .info, icon: "thermometer.high")
+    return ScreenNotice(text: "端末が熱いため、小窓を\(how)います。冷めたら動く映像に戻します。", tone: .info, icon: .heat)
 }
 
 /// 配信中の知らせ。いちばん先に知らせることから2つまで。
@@ -101,45 +106,45 @@ public func liveNotices(
         notices.append(ScreenNotice(text: "この配信は YouTube で終わっています。", tone: .danger, action: .end))
     }
     if status.engine.isFailed || status.engine == .preparing {
-        notices.append(ScreenNotice(text: "映像が止まりました。立て直しています。", tone: .danger, icon: "video.slash.fill"))
+        notices.append(ScreenNotice(text: "映像が止まりました。立て直しています。", tone: .danger, icon: .cameraOff))
     } else if status.isHolding {
-        notices.append(ScreenNotice(text: "\(status.delayMs / 1_000)秒遅らせて送ります。届き始めるまでお待ちください。", tone: .info, icon: "timer"))
+        notices.append(ScreenNotice(text: "\(status.delayMs / 1_000)秒遅らせて送ります。届き始めるまでお待ちください。", tone: .info, icon: .wait))
     } else if status.publish == .failed(.rejected) {
         notices.append(ScreenNotice(text: "YouTube に断られました。別の端末で配信していないか確かめてください。", tone: .danger))
     } else if !status.publish.isLive {
         let lost: Int64? = if case .reconnecting(let lostAtMs, _, _, _) = status.publish { lostAtMs } else { nil }
         notices.append(ScreenNotice(
-            text: device.online ? "YouTube につなぎ直しています" : "圏外です。戻ったら自動でつなぎます", tone: .danger, icon: "wifi.slash", sinceMs: lost
+            text: device.online ? "YouTube につなぎ直しています" : "圏外です。戻ったら自動でつなぎます", tone: .danger, icon: .signalOff, sinceMs: lost
         ))
     }
     if let end = status.openingEndsAtMs {
-        notices.append(ScreenNotice(text: "オープニングを流しています", tone: .info, icon: "play.circle", action: .skipOpening, untilMs: end))
+        notices.append(ScreenNotice(text: "オープニングを流しています", tone: .info, icon: .playlist, action: .skipOpening, untilMs: end))
     }
     if status.camera.off {
         notices.append(.hiddenCamera)
     } else if status.problems.contains(.cameraBusy) || status.problems.contains(.camera) {
-        notices.append(ScreenNotice(text: "ほかのアプリがカメラを使っています。閉じると映像が戻ります。", icon: "video.slash.fill"))
+        notices.append(ScreenNotice(text: "ほかのアプリがカメラを使っています。閉じると映像が戻ります。", icon: .cameraOff))
     }
     if status.problems.contains(.feed), scene?.shows(.externalCamera) == true, case .waiting = externalCamera {
-        notices.append(ScreenNotice(text: "外部カメラの映像が届いていません。", icon: "video.slash.fill", action: .openExternalCamera))
+        notices.append(ScreenNotice(text: "外部カメラの映像が届いていません。", icon: .cameraOff, action: .openExternalCamera))
     } else if status.problems.contains(.feed), scene?.shows(.screen) == true {
-        notices.append(ScreenNotice(text: "画面はまだ映っていません。", tone: .info, icon: "iphone", action: .openScreenShare))
+        notices.append(ScreenNotice(text: "画面はまだ映っていません。", tone: .info, icon: .screen, action: .openScreenShare))
     }
     if status.mutedByCall, !status.micMuted {
-        notices.append(ScreenNotice(text: "通話中なので、マイクを切っています。", icon: "phone.fill"))
+        notices.append(ScreenNotice(text: "通話中なので、マイクを切っています。", icon: .call))
     } else if status.problems.contains(.microphone) {
-        notices.append(ScreenNotice(text: "ほかのアプリがマイクを使っています。声が配信に入っていません。", icon: "mic.slash.fill"))
+        notices.append(ScreenNotice(text: "ほかのアプリがマイクを使っています。声が配信に入っていません。", icon: .micOff))
     }
     if case .finished(_, let failure?) = status.recording {
         notices.append(ScreenNotice(
             text: failure == .noSpace ? "空き容量が少なく、録画を止めました。配信は続いています。" : "録画が止まりました。配信は続いています。",
-            icon: "externaldrive.badge.exclamationmark"
+            icon: .storage
         ))
     }
     if let quality = status.quality, status.publish.isLive {
-        if let text = status.heatText { notices.append(ScreenNotice(text: text, icon: "thermometer.high")) }
+        if let text = status.heatText { notices.append(ScreenNotice(text: text, icon: .heat)) }
         if quality.limits.contains(.network) {
-            notices.append(ScreenNotice(text: "回線が細いので、画質を下げています。", icon: "cellularbars"))
+            notices.append(ScreenNotice(text: "回線が細いので、画質を下げています。", icon: .signal))
         }
     }
     if !status.setupProblems.isEmpty {
@@ -149,16 +154,16 @@ public func liveNotices(
         notices.append(ScreenNotice(text: "選んだ画質を使えないので、下げて始めました。", action: .dismissLowered))
     }
     switch chat {
-    case .quotaExhausted: notices.append(ScreenNotice(text: "今日はコメントをこれ以上読めません。配信は続いています。", icon: "text.bubble"))
-    case .authRequired: notices.append(ScreenNotice(text: "コメントを読めません。配信のあとにログインし直してください。", icon: "text.bubble"))
+    case .quotaExhausted: notices.append(ScreenNotice(text: "今日はコメントをこれ以上読めません。配信は続いています。", icon: .comment))
+    case .authRequired: notices.append(ScreenNotice(text: "コメントを読めません。配信のあとにログインし直してください。", icon: .comment))
     // 送信も切れているあいだは、上のつなぎ直しの知らせだけにする。
-    default: if status.publish.isLive, let text = status.chatStalledText { notices.append(ScreenNotice(text: text, tone: .info, icon: "text.bubble")) }
+    default: if status.publish.isLive, let text = status.chatStalledText { notices.append(ScreenNotice(text: text, tone: .info, icon: .comment)) }
     }
-    if status.bgmFailed { notices.append(ScreenNotice(text: "BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon: "music.note")) }
-    if status.captions == .unavailable { notices.append(ScreenNotice(text: "字幕を出せません。声は配信に入っています。", icon: "captions.bubble")) }
+    if status.bgmFailed { notices.append(ScreenNotice(text: "BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon: .music)) }
+    if status.captions == .unavailable { notices.append(ScreenNotice(text: "字幕を出せません。声は配信に入っています。", icon: .captions)) }
     if status.apiProblem { notices.append(ScreenNotice(text: "YouTube に反映できませんでした。", action: .dismissProblem)) }
     if let percent = device.batteryPercent, percent <= 10, device.charging != true {
-        notices.append(ScreenNotice(text: "電池が残り\(percent)%です。充電してください。", icon: "battery.25percent"))
+        notices.append(ScreenNotice(text: "電池が残り\(percent)%です。充電してください。", icon: .battery))
     }
     return Array(notices.prefix(2))
 }

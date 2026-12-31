@@ -48,7 +48,7 @@ struct NoticeTests {
             $0.micMuted = true
         }
         #expect(liveNotices(status: muted, device: online, chat: nil).isEmpty)
-        #expect(liveNotices(status: onAir { $0.mutedByCall = true }, device: online, chat: nil).map(\.icon) == ["phone.fill"])
+        #expect(liveNotices(status: onAir { $0.mutedByCall = true }, device: online, chat: nil).map(\.icon) == [.call])
     }
 
     @Test func anEndedBroadcastOffersToEnd() {
@@ -60,7 +60,7 @@ struct NoticeTests {
         let settings = AppSettings()
         var status = LiveStatus()
         #expect(prepareNotice(status: status, device: online, settings: settings, suggestion: nil) == nil)
-        #expect(prepareNotice(status: status, device: DeviceState(), settings: settings, suggestion: nil)?.icon == "wifi.slash")
+        #expect(prepareNotice(status: status, device: DeviceState(), settings: settings, suggestion: nil)?.icon == .signalOff)
         status.engine = .failed(.cameraBusy)
         #expect(prepareNotice(status: status, device: DeviceState(), settings: settings, suggestion: nil)?.action == .retryPreview)
     }

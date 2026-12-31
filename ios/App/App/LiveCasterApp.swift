@@ -14,7 +14,7 @@ struct LiveCasterApp: App {
         let boot = boot
         return WindowGroup {
             ZStack {
-                Palette.background.ignoresSafeArea()
+                Color("LaunchBackground").ignoresSafeArea()
                 if let model = boot.model {
                     RootView()
                         .environment(model)
@@ -49,6 +49,11 @@ enum Housekeeping {
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
     private var allowed = UIInterfaceOrientationMask.portrait
+
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        PageBar.dress()
+        return true
+    }
 
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { allowed }
 

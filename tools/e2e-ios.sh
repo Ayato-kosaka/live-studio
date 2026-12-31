@@ -62,7 +62,7 @@ common=(-project ios/App/LiveCaster.xcodeproj -scheme LiveCaster -destination "p
 run build xcodebuild build-for-testing "${common[@]}"
 code=0
 # 部品の試験が落ちても、画面の試験の写真と録画は残す。
-run units xcodebuild test-without-building "${common[@]}" -resultBundlePath "$out/units.xcresult" \
+TEST_RUNNER_LC_PARTS="$PWD/$out/parts" run units xcodebuild test-without-building "${common[@]}" -resultBundlePath "$out/units.xcresult" \
   -only-testing:LiveCasterTests -only-testing:LiveMediaTests -only-testing:LiveFaceTests || code=$?
 
 # 時計と電波の表示をそろえ、画面写真を見比べられるようにする。

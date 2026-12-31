@@ -51,6 +51,11 @@ extension BroadcastSetup {
     static let standard = try! BroadcastSetup()
 }
 
+/// 指で直す盤面の明るさ。auto は、端末の明るい・暗いの設定に合わせる。
+public enum PanelLight: String, Codable, CaseIterable, Sendable {
+    case auto, day, night
+}
+
 /// 利用者が選んだこと。配信キーはここに入れない（`StreamKeyStore`）。
 public struct AppSettings: Codable, Equatable, Sendable {
     /// 同意した、プライバシーポリシーと利用規約の版。0 なら、まだ。
@@ -78,6 +83,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var standbyImageId: String?
     /// 手元の映りを、空いているところいっぱいに広げる。配信に出る絵は変わらない。
     public var fillPreview = false
+    /// 左手で持つ。下のボタンと、盤面を閉じる札を左へ寄せる。
+    public var leftHanded = false
+    public var panelLight = PanelLight.auto
     public var autoRecord = false
     public var recordSplitMinutes = 15
     public var showComments = true
@@ -117,6 +125,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         noiseReduction = try c.value(.noiseReduction, or: false)
         standbyImageId = try c.decodeIfPresent(String.self, forKey: .standbyImageId)
         fillPreview = try c.value(.fillPreview, or: false)
+        leftHanded = try c.value(.leftHanded, or: false)
+        panelLight = try c.value(.panelLight, or: .auto)
         autoRecord = try c.value(.autoRecord, or: false)
         recordSplitMinutes = max(try c.value(.recordSplitMinutes, or: 15), 1)
         showComments = try c.value(.showComments, or: true)

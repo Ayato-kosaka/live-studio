@@ -71,7 +71,14 @@ targets:
         CFBundleLocalizations: [ja]
         LSRequiresIPhoneOS: true
         UILaunchScreen: { UIColorName: LaunchBackground }
-        UIUserInterfaceStyle: Dark
+        # 上の帯のボタンを、浮いたガラスの丸にしない（iOS 26）。盤面と形がそろわず、映像の上では字が読みにくい。
+        UIDesignRequiresCompatibility: true
+        UIAppFonts:
+          - MPLUS1p-Medium.ttf
+          - MPLUS1p-Bold.ttf
+          - MPLUS1p-ExtraBold.ttf
+          - BarlowSemiCondensed-SemiBold.ttf
+          - BarlowSemiCondensed-Bold.ttf
         UIApplicationSceneManifest: { UIApplicationSupportsMultipleScenes: false }
         # 向きは、選んだ配信の向きに合わせてアプリが決める。
         UISupportedInterfaceOrientations:

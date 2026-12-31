@@ -1,6 +1,6 @@
 # 使っている部品
 
-使えるのは Apache-2.0・MIT・BSD（仕様8章）。部品を足したら、同じ変更でここに足す。版の正本は `android/gradle/libs.versions.toml`。
+使えるのは Apache-2.0・MIT・BSD（仕様8章）。書体は SIL Open Font License 1.1。部品を足したら、同じ変更でここに足す。版の正本は `android/gradle/libs.versions.toml`。
 
 ## Android アプリに入るもの
 
@@ -39,6 +39,10 @@ OS の部品のほかは、次だけ。版の正本は `tools/ios-parts.sh`。
 |---|---|---|
 | LiteRT（顔の点を取る推論。google-ai-edge/LiteRT-Swift の `TensorFlowLiteC`。中に XNNPACK・pthreadpool・cpuinfo・FlatBuffers などを含む） | 2.5.0 | Apache-2.0。中に **MPL-2.0 の Eigen** を含む（例外。下の注） |
 | MediaPipe のモデル2つと標準の顔 | Android と同じファイル | Apache-2.0 |
+| M PLUS 1p（文字の書体。Medium・Bold・ExtraBold） | 配布の npm 版 0.4.2 | SIL Open Font License 1.1（全文は `ios/App/Resources/Licenses/` に入れ、アプリと一緒に配る） |
+| Barlow Semi Condensed（数字の書体。SemiBold・Bold） | 同 0.4.1 | 同 |
+
+線のアイコン（`AppIcon.swift`）・切り貼りの絵（`Resources/Art`）・アプリの印は自作。
 
 Eigen は、LiteRT の実物の記号（`eigen_support.o` など）で入っていることを確かめた。変えずに使うだけなら、アプリのソースを出す義務は無く、Eigen の入手先を利用者に示すことが条件になる（https://gitlab.com/libeigen/eigen ）。**仕様8章の Apache-2.0・MIT・BSD から外れるので、公開の前に、使うことの承認が要る。**アプリの中の表示は、両 OS の「使っている部品」に、入手先と一緒に載せた。 Android の `libLiteRt.so` は記号が消してあり、同じものが入っているかは実物からは分からない。同じ版のソースから作られているので、同じ扱いにする。
 

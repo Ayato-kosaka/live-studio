@@ -47,6 +47,7 @@ struct UpgradeTests {
         #expect(settings.noiseReduction && settings.fillPreview && settings.autoRecord && settings.externalCamera)
         #expect(settings.recordSplitMinutes == 30 && settings.commentScale == 1.25 && settings.dimAfterMinutes == 3 && settings.readNotices == ["notice-1"])
         #expect(settings.mix.alert == 0.7 && settings.setup.description == "きょうの道のり")
+        #expect(!settings.leftHanded && settings.panelLight == .auto, "あとから足した設定は、初めの値になる")
         #expect(settings.consentVersion == 0, "同意は、まだ聞いていない")
         #expect(app.keys.hasKey.value && app.keys.load()?.value == "samp-lest-ream-key0-0001")
         #expect(app.keys.externalCameraKey().value == "samplecamera")

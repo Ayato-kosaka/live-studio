@@ -8,6 +8,18 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
     @State private var allowed = Permissions.cameraAndMicrophone
+    @State private var device = DeviceLight()
+
+    /// 映像を出している画面。昼の設定でも、時計や電池の字を白くする。
+    private var onVideo: Bool { model.path.isEmpty && model.hasConsented && allowed }
+
+    private var night: Bool {
+        switch model.settings.panelLight {
+        case .auto: device.dark
+        case .day: false
+        case .night: true
+        }
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -18,11 +30,15 @@ struct RootView: View {
                 .navigationDestination(for: AppScreen.self) { destination($0) }
         }
         .overlay(alignment: .top) { MessageView() }
-        .foregroundStyle(Palette.text)
-        .tint(Palette.accent)
-        .preferredColorScheme(.dark)
+        .textStyle(.body)
+        .tint(night ? SurfaceColors.night.text : SurfaceColors.day.text)
+        .onPanel()
+        .environment(\.night, night)
+        .environment(\.leftHanded, model.settings.leftHanded)
+        .preferredColorScheme(onVideo || night ? .dark : .light)
         .onChange(of: phase, initial: true) {
-            // 端末の設定から許可して戻ったときも、ここで分かる。
+            // 端末の設定から許可して戻ったときや、外観モードを変えて戻ったときも、ここで分かる。
+            device.read()
             allowed = Permissions.cameraAndMicrophone
             switch phase {
             case .active: model.onVisible(true, camera: allowed)
@@ -30,6 +46,7 @@ struct RootView: View {
             default: break
             }
         }
+        .onChange(of: onVideo) { device.read() }
         .onChange(of: allowed && model.hasConsented) { if allowed { model.openPreview() } }
     }
 
@@ -59,6 +76,21 @@ struct RootView: View {
     }
 }
 
+/// 端末の「外観モード」。`preferredColorScheme` を使うと、窓も場面（UIWindowScene）もその値に変わり、端末の側の値が読めなくなる。
+/// 変わらずに残るのは UIScreen の値だけで、これは変わっても知らせが来ないので、戻ったときと画面が替わったときに読み直す。
+@MainActor @Observable
+private final class DeviceLight {
+    private(set) var dark = false
+
+    init() { read() }
+
+    func read() {
+        guard let scene = UIApplication.shared.connectedScenes.lazy.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let now = scene.screen.traitCollection.userInterfaceStyle == .dark
+        if dark != now { dark = now }
+    }
+}
+
 private struct HomeScreen: View {
     let allowed: Bool
     let onPermission: () -> Void
@@ -81,83 +113,5 @@ private struct HomeScreen: View {
             }
         }
         .onChange(of: model.path.isEmpty, initial: true) { onTop = model.path.isEmpty }
-    }
-}
-
-enum Permissions {
-    static var cameraAndMicrophone: Bool {
-        AVCaptureDevice.authorizationStatus(for: .video) == .authorized && AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-    }
-
-    /// 一度断ると OS は尋ねる画面を出さなくなるので、端末の設定へ案内する。
-    static var refused: Bool {
-        [AVMediaType.video, .audio].contains { [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: $0)) }
-    }
-
-    static func request() async {
-        _ = await AVCaptureDevice.requestAccess(for: .video)
-        _ = await AVCaptureDevice.requestAccess(for: .audio)
-    }
-
-    /// 字幕のために話した言葉を読む許可。もう許してあれば、すぐ返る。
-    static func requestSpeech() async -> Bool {
-        if SFSpeechRecognizer.authorizationStatus() == .authorized { return true }
-        return await withCheckedContinuation { done in
-            // OS は別のスレッドから呼び返す。
-            SFSpeechRecognizer.requestAuthorization { @Sendable status in done.resume(returning: status == .authorized) }
-        }
-    }
-}
-
-/// カメラとマイクが使えるようになるまで出す。
-struct PermissionScreen: View {
-    let onChanged: () -> Void
-
-    @Environment(\.openURL) private var openURL
-    @State private var refused = Permissions.refused
-
-    var body: some View {
-        VStack(spacing: 16) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Text("配信に使うものを\n許可してください").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    row("video.fill", "カメラ", "配信を始めると、映した映像を YouTube へ送ります。アプリを離れると、待機の絵に替わります")
-                    row("mic.fill", "マイク", "声とまわりの音を、映像と一緒に YouTube へ送ります。アプリを離れても、配信を終えるまで続きます")
-                    if refused { NoticeBar(text: "端末の設定で、カメラとマイクを許可してください。", tone: .info) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 60)
-            }
-            PrimaryButton(title: refused ? "端末の設定を開く" : "許可する") {
-                if refused {
-                    if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
-                } else {
-                    Task {
-                        await Permissions.request()
-                        refused = Permissions.refused
-                        onChanged()
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: 480)
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .background(Palette.background.ignoresSafeArea())
-    }
-
-    private func row(_ icon: String, _ title: String, _ note: String) -> some View {
-        HStack(spacing: 16) {
-            Image(systemName: icon)
-                .foregroundStyle(Palette.accent)
-                .frame(width: 48, height: 48)
-                .background(Palette.surfaceHigh, in: .rect(cornerRadius: 16))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading) {
-                Text(title).font(.headline)
-                Text(note).font(.subheadline).foregroundStyle(Palette.textMuted)
-            }
-        }
-        .accessibilityElement(children: .combine)
     }
 }

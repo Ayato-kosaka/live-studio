@@ -86,20 +86,6 @@ extension ReactionKind {
         case .thanks: "感謝"
         }
     }
-
-    /// SF Symbols の名前。
-    public var symbol: String {
-        switch self {
-        case .laugh: "face.smiling"
-        case .surprise: "exclamationmark.2"
-        case .love: "heart.fill"
-        case .sad: "drop.fill"
-        case .angry: "flame.fill"
-        case .clap: "hands.clap.fill"
-        case .cheer: "flag.fill"
-        case .thanks: "gift.fill"
-        }
-    }
 }
 
 extension TextMotion {
@@ -113,28 +99,6 @@ extension TextMotion {
     }
 }
 
-extension Layer {
-    /// SF Symbols の名前。
-    public var symbol: String {
-        switch self {
-        case .camera: "video.fill"
-        case .cameraPip: "pip.fill"
-        case .image: "photo"
-        case .text: "textformat"
-        case .clock: "clock"
-        case .pinnedComment: "pin.fill"
-        case .alert: "heart.fill"
-        case .widget: "globe"
-        case .feed(let feed): feed.source == .screen ? "iphone" : "web.camera"
-        case .playlist: "play.rectangle.on.rectangle"
-        case .qr: "qrcode"
-        case .comments: "text.bubble"
-        case .captions: "captions.bubble"
-        case .drawing: "scribble"
-        }
-    }
-}
-
 extension AssetKind {
     public var label: String {
         switch self {
@@ -142,15 +106,6 @@ extension AssetKind {
         case .animation: "動く画像"
         case .video: "動画"
         case .audio: "音"
-        }
-    }
-
-    public var symbol: String {
-        switch self {
-        case .image: "photo"
-        case .animation: "photo.stack"
-        case .video: "film"
-        case .audio: "music.note"
         }
     }
 }
