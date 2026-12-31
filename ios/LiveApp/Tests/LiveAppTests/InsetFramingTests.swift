@@ -47,6 +47,19 @@ struct InsetFramingTests {
         #expect(near(frame.pipMoved(-9, 0).pipSnapped(.portrait).x, pipMargin))
     }
 
+    /// 読み上げの「左上へ」などと、大きさを初めに戻す操作。
+    @Test func theCornersAndTheFirstSizeAreReachable() throws {
+        for orientation in [Orientation.portrait, .landscape] {
+            let frame = try #require(scene(orientation).pip).frame
+            for (left, top) in [(true, true), (false, true), (true, false), (false, false)] {
+                let moved = frame.pipCornered(left: left, top: top, orientation)
+                #expect(isInside(moved) && moved.pipSnapped(orientation) == moved && moved.width == frame.width)
+                #expect((moved.x < 0.5 - moved.width / 2) == left && (moved.y < 0.5 - moved.height / 2) == top)
+            }
+            #expect(firstPipWidth(orientation) == frame.width)
+        }
+    }
+
     @Test func aLockedPipDoesNotMove() throws {
         var scene = try scene(.portrait)
         let id = try #require(scene.pip?.id)

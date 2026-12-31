@@ -15,7 +15,7 @@
 
 - 共用のファイルに要るのは、たいてい1行だけ: 画面を足す（`RootView.swift`）、盤面を足す（`Panels.swift`）、絵を足す（`Tokens/Art.swift`）、設定を足す（`LiveApp` の `Store/AppSettings.swift`。読む所にも1行）。**自分の枝で足してよいのはこの4つ**で、既にある行は変えない。並びの最後ではなく、近い物のとなりに足す（同じ場所に足して、ぶつかるのを避けるため）。
 - 部品の見た目や引数を変えたいときは、自分のフォルダに別の版を作らず、土台の持ち主に頼む。1つの画面でしか使わない部品は、自分のフォルダに `private` で置く。
-- 2人が使う物の持ち主: 左上の「設定・倍率・前後」（いまは `ZoomSteps`）と小窓（`InsetControls`。「場面」の盤面には `InsetSettings` を置くだけ）は B、マイク・表示の切り替え・知らせ・配信の状態の数字は A、素材を選ぶ板（`AssetPicker`）は C。お絵描きの道具（`PenControls`）は A、その色の丸（`Swatch`・`layerColors`）は C。
+- 2人が使う物の持ち主: 左上の「設定・倍率・前後」（`CameraBar`。倍率の窓だけなら `ZoomSteps`、くわしい目盛りは盤面の `.zoom`）と小窓（`InsetControls`。「場面」の盤面には `InsetSection` か `InsetSettings` を置くだけ）は B、マイク・表示の切り替え・知らせ・配信の状態の数字は A、素材を選ぶ板（`AssetPicker`）は C。お絵描きの道具（`PenControls`）は A、その色の丸（`Swatch`・`layerColors`）は C。
 - `xcodegen` がフォルダをまるごと読むので、ファイルを足しても `project.yml` は変えない。
 
 ## 色と字
@@ -38,7 +38,7 @@
 | 値を決める | `ValueDial`（大きい値つき）・`LabeledSlider`（一覧の中。1ずつの値は `step: 1`）・`Dial`（目盛りだけ）。目の刻みは `DialScale`。倍々に効く値（ISO・シャッター）は、対数にしてから渡す |
 | 選ぶ・入れる | `Choice`・`ChoiceChip`・`SwitchRow`。選んだ物の印は `SelectedMark`。映像や見取り図の上で囲む枠は `.markFrame()` |
 | 行と見出し | `SettingRow`・`SettingLabel`・`SectionTitle`・`.groove()`。画面の端まで続く一覧では `\.rowEdge` に `Space.edge` を渡す |
-| 下から出る盤面 | 中身は `BottomPanel`、出すのは `.panel(item:)`・`.panel(isPresented:)`。閉じる札は、持つ手の側に出る。**映像の無い画面と、一覧の行の中から開くときは `dim: true`**。OS の `.sheet` は使わない |
+| 下から出る盤面 | 中身は `BottomPanel`、出すのは `.panel(item:)`・`.panel(isPresented:)`。閉じる札は、持つ手の側に出る。中身を送っても見えている物は `footer:` に渡す。**映像の無い画面と、一覧の行の中から開くときは `dim: true`**。OS の `.sheet` は使わない |
 | 映像の無い画面 | `.page("題")`。上の帯の見た目は `PageBar`。いつも見えている下のボタンは `.footer { }`。下に続きがある印は `.scrollCue()` |
 | 知らせ・確認・空 | `NoticeBar`・`NoticeView`・`.confirm(…)`・`EmptyState`。文字を打つ小さい窓と、選択肢が2つある問い（準備の「前の配信が途中で止まっています」など）だけは OS の `.alert` |
 
@@ -54,6 +54,7 @@
 - SF Symbols は使わない（線の太さと角が合わない）。OS が描くメニューの中の `systemImage` だけは残してよい。画面の外（`LiveApp`）で決まる物の絵は、`Icons/IconNames.swift` で組にする。
 - 投げ銭は `giftArt(yen:)`。空の絵と空の帯は、`skyArt` と `skyColor` に**同じ時刻**を渡す。配信中の画面には、空の色を入れない。
 - 絵は Asset Catalog でなく、`Resources/Art` に webp のまま入れる。Android と同じファイルを使え、大きさも増えない。足すときは、ファイルを置いて `Art` に1行足す。`Art` にあってファイルに無い物は、試験が落ちて分かる。
+- 顔と色の列の見本（`face_*`）は、実在しない人の絵から切り出した 234×318 の webp で、Android と同じファイル。組み合わせ・メイク・色・つまみを足したら、見本も足し、つまみは `LiveApp` の `Scene/FaceItems.swift` の対応表に1行足す。足りないと `PrepareTests` が落ちて分かる。
 - 名前の入った絵・実在の人の写った絵は入れない。**1枚の絵を使うのは4画面まで。** 使わなかった絵は、3人の枝を合わせたあとに `Art` と一緒に消す。
 - アプリの名前は、`project.yml` の `CFBundleDisplayName` だけから出す。
 
@@ -75,6 +76,9 @@
 | 全員 | 切り抜きの縁は白の1種類 |
 
 - 映像を画面いっぱいに広げると、左右の端が手元で切れて見える。小窓が端に置いてあると、手元では欠けて見えることに気を付ける（配信には全部出る）。
+- 元の顔（`AppModel.showOriginal`）は手元の画だけに出る。配信と録画には、いつも補正した顔が出る。
+- 配信を始めるのは「引いて始める」（`StartLever`）。押しただけでは始まらない。試験では `pullToStart()` で引く。読み上げでは「配信を始める」のボタンになる。
+- 映像の上の盤面から、映像の場所に合わせて物を出すとき（半分ずつの境）は、`VideoPlace` の枠を使う。
 - 押せる物は 48pt 以上で、読み上げの名前を付ける。
 - 画面を押す試験（`ios/App/UITests`）は、ボタンの字と読み上げの名前で押す所を探す。字を変えたら、同じ変更で試験も直す。試験を飛ばさない。
 - 土台では、画面の並びを前のまま新しい部品に替えただけの所がある（設定・まとめの一覧など）。新しい並びにするのは、それぞれの持ち主。
