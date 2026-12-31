@@ -35,7 +35,8 @@ class LiveCase: XCTestCase {
             ask.tap()
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let yes = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["許可", "OK", "Allow"])).firstMatch
-            for _ in 0..<2 where yes.waitForExistence(timeout: 15) { yes.tap() }
+            // 窓が出てくる動きの途中に押すと、押したことにならない。窓が無くなるまで押す。
+            for turn in 0..<5 where yes.waitForExistence(timeout: turn < 2 ? 15 : 3) { yes.tap() }
         }
         return app
     }
