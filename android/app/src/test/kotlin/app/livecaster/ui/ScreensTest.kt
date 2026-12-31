@@ -779,7 +779,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("44-feedback")
         model.open(Screen.Licenses)
         shot("45-licenses")
-        rule.onNodeWithText("Eigen（LiteRT の中）").assertExists()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Eigen（LiteRT の中）"))
     }
 
     /** 枠の設定と予約（F-31）。 */
