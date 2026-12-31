@@ -91,6 +91,7 @@ fun CommentOverlay(model: AppViewModel, scale: Float, modifier: Modifier = Modif
             ) {
                 items(recent.asReversed(), key = { it.dedupeKey }) { OverlayLine(it, scale) }
             }
+            YouTubeLogo("コメントを開く", Modifier.background(Palette.Scrim, RoundedCornerShape(12.dp)), onOpen)
         }
         pinned?.let { event ->
             Pill(onClick = hub::unpin, onClickLabel = "固定を外す", color = Palette.Accent) {
@@ -185,6 +186,7 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
             bottom = if (status.publicLive == null) ({ Composer(model, enabled = canManage, broadcastTitle = status.broadcast?.title) }) else null,
         ) {
             Column(Modifier.fillMaxSize()) {
+                DevelopedWithYouTube(model)
                 Choice(filters, filter, { filter = it }, Modifier.padding(horizontal = 20.dp)) {
                     if (it == CommentFilter.SUSPECT && suspects.isNotEmpty()) "${it.label} ${suspects.size}" else it.label
                 }

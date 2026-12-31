@@ -14,7 +14,7 @@ struct ConsentScreen: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(again ? "プライバシーポリシーか\n利用規約が変わりました" : "使い始める前に\n確かめてください").font(.title.bold()).accessibilityAddTraits(.isHeader)
                     if again, !changes.isEmpty { point(changes) }
-                    point("カメラの映像とマイクの音を、この端末から YouTube へ送ります。アプリを離れても、配信を終えるまで送り続けます。")
+                    point("カメラの映像とマイクの音を、この端末から YouTube へ送ります。アプリを離れると、映像は待機の絵に替わり、マイクの音は配信を終えるまで送り続けます。")
                     point("YouTube の API を使います。ログインすると、あなたのチャンネルの配信とコメントを、このアプリから操作できます。")
                     point("設定・配信の記録・録画は、この端末の中に残します。コメントのうち、投げ銭とメンバー加入だけは28日残します。")
                     VStack(spacing: 0) {
@@ -78,15 +78,53 @@ struct LegalRows: View {
     }
 }
 
-/// 「developed with YouTube」のロゴ。決まりのとおり、形を変えず、余白を残し、押すと YouTube を開く。
+/// YouTube から受け取ったもの（コメント・配信枠・数）を出す画面に置く出所。押すと YouTube を開く。
 struct DevelopedWithYouTube: View {
     var body: some View {
-        Link(destination: OfficialPages.youtube) {
-            // 素材の中に余白がある。文字の高さは約22pt（決まりは20px以上）。
-            Image("DevelopedWithYouTube").resizable().scaledToFit().frame(width: 252, height: 90)
+        Link(destination: OfficialPages.youtube) { YouTubeLogo() }
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("developed with YouTube（YouTube を開く）")
+    }
+}
+
+/// 「developed with YouTube」のロゴ。決まりのとおり、形も色も変えない。まわりの余白も素材の中にある。文字の高さは約22pt（決まりは20px以上）。
+struct YouTubeLogo: View {
+    var body: some View { Image("DevelopedWithYouTube").resizable().scaledToFit().frame(width: 199, height: 42) }
+}
+
+/// YouTube へ送るボタンのそばに必ず出す注意（YouTube API の利用規約 9.1。文は変えられない）。押すと、その規約を開く。
+struct UploadNotice: View {
+    let button: String
+
+    var body: some View {
+        Link(destination: OfficialPages.youtubeMobileTerms) {
+            Text("「\(button)」を押すと、配信する内容が YouTube の利用規約（コミュニティ ガイドラインを含む。m.youtube.com/terms）に従っていると確約したことになります。ほかの人の著作権やプライバシーを侵害しないでください。")
+                .font(.caption)
+                .foregroundStyle(Palette.textMuted)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityLabel("developed with YouTube（YouTube を開く）")
+        .accessibilityHint("YouTube の利用規約を開く")
+    }
+}
+
+/// Google のログインのボタン。白い地・灰色の線・色の付いた「G」は、Google のブランドの決まり。
+struct GoogleSignInButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image("GoogleG").resizable().frame(width: 20, height: 20).accessibilityHidden(true)
+                Text("Google でログイン").font(.headline).foregroundStyle(Color(red: 31 / 255, green: 31 / 255, blue: 31 / 255))
+            }
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(.white, in: .rect(cornerRadius: 18))
+            .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(Color(red: 116 / 255, green: 119 / 255, blue: 117 / 255)) }
+            .contentShape(.rect(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
     }
 }
 

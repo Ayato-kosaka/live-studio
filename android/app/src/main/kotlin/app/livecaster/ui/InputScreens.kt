@@ -138,7 +138,7 @@ fun ScreenShareScreen(model: AppViewModel, status: LiveStatus) {
                 ConnectionLine(!state.hidden, if (state.hidden) "待機の絵を出しています" else "画面を映しています")
                 SwitchRow("画面を隠す", state.hidden, model.graph.screenShare::hide, description = "待機の絵に替え、端末の音も止めます", horizontalPadding = 0.dp)
             } else {
-                NoticeBar("通知や開いた画面も、そのまま配信に映ります。")
+                NoticeBar("この端末の画面を YouTube へ送ります。通知や開いた画面も、そのまま配信に映ります。")
                 SwitchRow("端末の音も入れる", settings.screenAudio, { on -> model.change { it.copy(screenAudio = on) } }, description = "録音を断っているアプリの音は入りません", horizontalPadding = 0.dp)
                 if (status.stage == Stage.LIVE) {
                     PrimaryButton("画面を映す", icon = AppIcons.StayCurrentPortrait, modifier = Modifier.fillMaxWidth(), onClick = {

@@ -63,7 +63,10 @@ fun RecapsScreen(model: AppViewModel) {
                     onClick = { model.open(Screen.RecapDetail(recap.id)) },
                 )
             }
-            if (others.isNotEmpty()) item { SectionTitle("YouTube にある配信") }
+            if (others.isNotEmpty()) item {
+                SectionTitle("YouTube にある配信")
+                DevelopedWithYouTube(model)
+            }
             items(others, key = { "youtube-${it.id}" }) { broadcast ->
                 SettingRow(
                     broadcast.title,
@@ -115,6 +118,7 @@ fun RecapScreen(model: AppViewModel, id: String) {
             recap.insights?.likes?.let {
                 Heading("YouTube の数字")
                 Facts(listOf(RecapFact("高評価", countText(it))))
+                DevelopedWithYouTube(model)
             }
             Heading("このアプリの数字", note = "この端末で測った値と、YouTube から受け取った分を数えた値です。YouTube の数字ではないので、YouTube Studio とは合わないことがあります。")
             Facts(facts(summary))

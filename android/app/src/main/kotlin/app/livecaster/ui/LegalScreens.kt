@@ -3,6 +3,7 @@ package app.livecaster.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -21,7 +23,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,8 +34,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -59,9 +66,9 @@ fun ConsentScreen(model: AppViewModel, agreedVersion: Int) {
                     modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() },
                 )
                 if (agreedVersion > 0 && legal.changes.isNotEmpty()) Point(legal.changes)
-                Point("カメラの映像とマイクの音を、この端末から YouTube へ送ります。配信中は、画面を消しても送り続けます。")
+                Point("カメラの映像とマイクの音を、この端末から YouTube へ送ります。画面を消しても、ほかのアプリを開いても、配信を終えるまで送り続けます。")
                 Point("YouTube の API を使います。ログインすると、あなたのチャンネルの配信とコメントを、このアプリから操作できます。")
-                Point("設定・配信の記録・録画は、この端末の中に残します。コメントは残しません。")
+                Point("設定・配信の記録・録画は、この端末の中に残します。コメントのうち、投げ銭とメンバー加入だけは28日残します。")
                 Column {
                     DocumentRows(model)
                     SettingRow("YouTube の利用規約", icon = AppIcons.OpenInNew, onClick = { open(OfficialPages.YOUTUBE_TERMS) })
@@ -100,18 +107,44 @@ fun LegalRows(model: AppViewModel) {
     SettingRow("許可の取り消し方", icon = AppIcons.Key, onClick = { model.open(Screen.Revoke) })
 }
 
-/** 「developed with YouTube」のロゴ。決まりのとおり、形を変えず、余白を残し、押すと YouTube を開く。 */
+/** YouTube から受け取ったもの（コメント・配信枠・数）を出す画面に置く出所。押すと YouTube を開く。 */
 @Composable
-fun DevelopedWithYouTube(model: AppViewModel) {
+fun DevelopedWithYouTube(model: AppViewModel, modifier: Modifier = Modifier) {
     val open = rememberLink(model)
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Image(
-            painterResource(R.drawable.developed_with_youtube),
-            contentDescription = "developed with YouTube（YouTube を開く）",
-            // 素材の中に余白がある。文字の高さは約22dp（決まりは20px以上）。
-            modifier = Modifier.size(width = 252.dp, height = 90.dp).clickable { open(OfficialPages.YOUTUBE) },
-        )
-    }
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { YouTubeLogo("YouTube を開く") { open(OfficialPages.YOUTUBE) } }
+}
+
+/** 「developed with YouTube」のロゴ。決まりのとおり、形も色も変えない。まわりの余白も素材の中にある。文字の高さは約22dp（決まりは20px以上）。 */
+@Composable
+fun YouTubeLogo(action: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Image(
+    painterResource(R.drawable.developed_with_youtube),
+    contentDescription = "developed with YouTube（$action）",
+    modifier = modifier.size(width = 199.dp, height = 42.dp).clickable(role = Role.Button, onClick = onClick),
+)
+
+/** YouTube へ送るボタンのそばに必ず出す注意（YouTube API の利用規約 9.1。文は変えられない）。押すと、その規約を開く。 */
+@Composable
+fun UploadNotice(model: AppViewModel, button: String) {
+    val open = rememberLink(model)
+    Text(
+        "「$button」を押すと、配信する内容が YouTube の利用規約（コミュニティ ガイドラインを含む。m.youtube.com/terms）に従っていると確約したことになります。ほかの人の著作権やプライバシーを侵害しないでください。",
+        style = MaterialTheme.typography.bodySmall,
+        color = Palette.TextMuted,
+        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "YouTube の利用規約を開く") { open(OfficialPages.YOUTUBE_MOBILE_TERMS) },
+    )
+}
+
+/** Google のログインのボタン。白い地・灰色の線・色の付いた「G」は、Google のブランドの決まり。 */
+@Composable
+fun GoogleSignInButton(onClick: () -> Unit, modifier: Modifier = Modifier) = Button(
+    onClick = onClick,
+    modifier = modifier.heightIn(min = 56.dp),
+    shape = RoundedCornerShape(18.dp),
+    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1F1F1F)),
+    border = BorderStroke(1.dp, Color(0xFF747775)),
+) {
+    Image(painterResource(R.drawable.google_g), contentDescription = null, modifier = Modifier.size(20.dp))
+    Text("Google でログイン", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 10.dp))
 }
 
 /** 本文を端末の中から読む。 */

@@ -146,8 +146,7 @@ private fun AccountSection(model: AppViewModel, settings: AppSettings, onClose: 
             style = MaterialTheme.typography.bodyMedium,
             color = Palette.TextMuted,
         )
-        PrimaryButton(
-            "Google でログイン",
+        GoogleSignInButton(
             onClick = { model.signIn { consent.launch(IntentSenderRequest.Builder(it).build()) } },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -165,6 +164,7 @@ private fun AccountSection(model: AppViewModel, settings: AppSettings, onClose: 
         SecondaryButton("切替", onClick = { model.switchAccount { consent.launch(IntentSenderRequest.Builder(it).build()) } })
         IconButton(onClick = model::refreshAccount) { Icon(AppIcons.Restore, contentDescription = "読み直す") }
     }
+    DevelopedWithYouTube(model)
     account.problem?.let { NoticeBar(it) }
     if (account.active.isNotEmpty()) {
         Text("いま配信中の枠", style = MaterialTheme.typography.labelLarge, color = Palette.Accent)

@@ -100,7 +100,7 @@ private struct AccountSection: View {
     var body: some View {
         if model.auth != .signedIn {
             Note(text: "ログインすると、題と公開範囲を決めて始められます。コメントもこのアプリで読めます。")
-            PrimaryButton(title: "Google でログイン") { model.signIn() }
+            GoogleSignInButton { model.signIn() }
         } else {
             HStack(spacing: 12) {
                 Image(systemName: "person.crop.circle").foregroundStyle(Palette.textMuted).accessibilityHidden(true)
@@ -111,6 +111,7 @@ private struct AccountSection: View {
                 Button { model.refreshAccount() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44) }
                     .accessibilityLabel("読み直す")
             }
+            DevelopedWithYouTube()
             if let problem = model.account.problem { NoticeBar(text: problem) }
             if !model.account.active.isEmpty { activeBroadcasts }
             TextField("題", text: $title)
@@ -494,6 +495,7 @@ private struct PublicChatPanel: View {
         Panel(title: "コメントを読む", onClose: onClose) {
             if let live = model.status.publicLive {
                 Text(live.title).frame(maxWidth: .infinity, alignment: .leading)
+                DevelopedWithYouTube()
                 Note(text: "この配信のコメントを読んでいます。")
                 SecondaryButton(title: "読むのをやめる") {
                     model.stopPublicChat()

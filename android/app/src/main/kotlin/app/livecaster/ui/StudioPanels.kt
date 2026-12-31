@@ -104,6 +104,7 @@ fun PublicChatPanel(model: AppViewModel, status: LiveStatus, onClose: () -> Unit
         val live = status.publicLive
         if (live != null) {
             Text(live.title, style = MaterialTheme.typography.bodyLarge)
+            DevelopedWithYouTube(model)
             Text("この配信のコメントを読んでいます。", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
             SecondaryButton("読むのをやめる", modifier = Modifier.fillMaxWidth(), onClick = {
                 model.controller.stopPublicChat()
@@ -202,6 +203,7 @@ fun RestrictionsScreen(model: AppViewModel, status: LiveStatus) {
             restrictions.forEach { RestrictedRow(model, it, onRelease = { model.release(it) }) }
             if (model.studio.isAvailable) {
                 SectionTitle("モデレーター")
+                DevelopedWithYouTube(model)
                 when {
                     moderators.items == null && moderators.loading -> Muted("読み込んでいます。")
                     moderators.failed -> Muted("モデレーターを読めませんでした。")

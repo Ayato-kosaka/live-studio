@@ -47,6 +47,8 @@ public struct Legal: Codable, Equatable, Sendable {
 public enum OfficialPages {
     public static let youtube = URL(string: "https://www.youtube.com/")!
     public static let youtubeTerms = URL(string: "https://www.youtube.com/t/terms")!
+    /// 端末から送るボタンのそばに出すよう、YouTube API の利用規約 9.1 が決めている URL。
+    public static let youtubeMobileTerms = URL(string: "https://m.youtube.com/terms")!
     public static let googlePrivacy = URL(string: "https://www.google.com/policies/privacy")!
     /// Google アカウントで、アプリへの許可を取り消すところ。
     public static let googlePermissions = URL(string: "https://security.google.com/settings/security/permissions")!

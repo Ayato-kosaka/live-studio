@@ -121,6 +121,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+private const val MADE_WITH_YOUTUBE = "developed with YouTube（YouTube を開く）"
+
 /** 小さめの端末の縦。画面写真は `-Pscreenshots` を付けたときだけ、`build/screenshots` に出る。 */
 @Config(qualifiers = "ja-w360dp-h740dp-xhdpi")
 class PortraitScreensTest : ScreensTest("portrait")
@@ -211,6 +213,8 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     fun consent() {
         val (app, model) = launchApp(signIn = true, consented = false)
         shot("00-consent")
+        // 28日残すものを「残さない」と言わない。
+        rule.onNodeWithText("投げ銭とメンバー加入だけは28日残します", substring = true).assertExists()
         assertEquals(null, model.account.value.channel, "同意の前には、チャンネルを読みに行かない")
         reach("プライバシーポリシー")
         rule.waitForIdle()
@@ -233,7 +237,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
         rule.onNodeWithText("Google のプライバシーポリシー").performScrollTo()
         shot("08-legal")
-        rule.onNodeWithContentDescription("developed with YouTube（YouTube を開く）").performScrollTo()
+        rule.onNodeWithContentDescription(MADE_WITH_YOUTUBE).performScrollTo()
         shot("08-logo")
         rule.onNodeWithText("許可の取り消し方").performScrollTo().performClick()
         shot("09-revoke")
@@ -274,8 +278,19 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         app.device.state.value = app.device.state.value.copy(batteryC = 41.5f, batteryPercent = 18, network = NetworkKind.CELLULAR, thermal = ThermalStatus.MODERATE)
         rule.waitForIdle()
         shot("10-account")
+        rule.onNodeWithText("コミュニティ ガイドライン", substring = true).assertDoesNotExist()
         press("配信先を決める")
         shot("11-destination")
+        rule.onNodeWithContentDescription(MADE_WITH_YOUTUBE).assertExists()
+    }
+
+    /** ログインして始めるときは、ボタンのそばに YouTube の規約の確約を出す。 */
+    @Test
+    fun readyWithAccount() {
+        launchApp(signIn = true) { change { it.copy(title = "川沿いを歩く", madeForKids = false) } }
+        rule.waitForIdle()
+        rule.onNodeWithText("コミュニティ ガイドライン", substring = true).assertExists()
+        shot("13-ready-account")
     }
 
     @Test
@@ -307,6 +322,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         val (app, model) = liveWithComments()
         rule.mainClock.advanceTimeBy(1_500)
         shot("20-live")
+        rule.onNodeWithContentDescription("developed with YouTube（コメントを開く）").assertExists()
         press("ほか")
         shot("21-more")
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -319,6 +335,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
         model.open(Screen.Comments)
         shot("23-comments")
+        rule.onNodeWithContentDescription(MADE_WITH_YOUTUBE).assertExists()
         rule.onNodeWithText("その橋の名前を知りたいです", substring = true).performScrollTo().performClick()
         shot("24-comment-menu")
     }
@@ -762,6 +779,7 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("44-feedback")
         model.open(Screen.Licenses)
         shot("45-licenses")
+        rule.onNodeWithText("Eigen（LiteRT の中）").assertExists()
     }
 
     /** 枠の設定と予約（F-31）。 */

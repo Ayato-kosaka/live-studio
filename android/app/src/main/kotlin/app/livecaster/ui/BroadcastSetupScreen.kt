@@ -212,6 +212,7 @@ fun PlannedScreen(model: AppViewModel) {
             items.isNullOrEmpty() -> EmptyState(StudioIcons.CalendarMonth, "予約はありません", body = "予約すると、始める前に視聴 URL を配れます。")
         }
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!items.isNullOrEmpty()) item { DevelopedWithYouTube(model) }
             items(items.orEmpty(), key = { it.id }) { broadcast ->
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp).background(Palette.Surface, RoundedCornerShape(18.dp)).padding(16.dp),
@@ -293,6 +294,7 @@ private fun PlanPanel(model: AppViewModel, settings: AppSettings, draft: PlanDra
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        UploadNotice(model, "予約する")
     }
     when (picking) {
         PlanPick.DATE -> PickDate(at, zone, onPick, onClose = { picking = null })

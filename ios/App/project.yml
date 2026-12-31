@@ -83,11 +83,11 @@ targets:
         UIBackgroundModes: [audio, fetch]
         BGTaskSchedulerPermittedIdentifiers: [$(LC_BUNDLE_ID).forget]
         NSSupportsLiveActivities: true
-        NSCameraUsageDescription: 配信に映像を映すために使います。
-        NSMicrophoneUsageDescription: 配信に声を入れるために使います。
-        NSSpeechRecognitionUsageDescription: 話した言葉を字幕にして、配信に出すために使います。
-        NSPhotoLibraryAddUsageDescription: 録画を写真に保存するために使います。
-        NSLocalNetworkUsageDescription: 同じ Wi-Fi の外部カメラとリモコンにつなぐために使います。
+        NSCameraUsageDescription: 配信を始めると、映した映像を YouTube へ送ります。録画を入れているときは、この端末にも残します。
+        NSMicrophoneUsageDescription: 配信を始めると、声とまわりの音を YouTube へ送ります。アプリを離れても、配信を終えるまで続きます。録画を入れているときは、この端末にも残します。
+        NSSpeechRecognitionUsageDescription: 話した言葉をこの端末の中で字幕にして、配信の映像に重ねます。声を字幕のためにほかへ送ることはありません。
+        NSPhotoLibraryAddUsageDescription: あなたが「写真に保存」を押したときに、配信の録画を写真に加えます。写真を読むことはありません。
+        NSLocalNetworkUsageDescription: 同じ Wi-Fi にある外部カメラの映像を受け取り、合言葉を入れたリモコンから配信を操作するために使います。
         # 暗号は OS のものだけを使う。申告の答えは docs/store/app-store.md 3章で確かめる。
         ITSAppUsesNonExemptEncryption: false
         # 平文の通信は同じ機械・同じ回線の中だけ。通しの試験の相手（tools/stand）につなぐため。

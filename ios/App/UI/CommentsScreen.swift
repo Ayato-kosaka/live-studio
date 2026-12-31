@@ -16,13 +16,16 @@ struct CommentOverlayView: View {
                         Text("コメント")
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 5) {
-                        ForEach(recent, id: \.dedupeKey) { CommentLineView(event: $0, scale: CGFloat(model.settings.commentScale)) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(recent, id: \.dedupeKey) { CommentLineView(event: $0, scale: CGFloat(model.settings.commentScale)) }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .clipped()
+                        // 上へ流れて消えていくところを、切れて見えないようにぼかす。
+                        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18)], startPoint: .top, endPoint: .bottom))
+                        YouTubeLogo().background(Palette.scrim, in: .rect(cornerRadius: 12))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .clipped()
-                    // 上へ流れて消えていくところを、切れて見えないようにぼかす。
-                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.18)], startPoint: .top, endPoint: .bottom))
                 }
             }
             .buttonStyle(.plain)
@@ -114,6 +117,7 @@ struct CommentsScreen: View {
         let events = events
         let reasons = Dictionary(model.suspects.map { ($0.event.id, $0.reason) }, uniquingKeysWith: { _, last in last })
         VStack(spacing: 10) {
+            DevelopedWithYouTube()
             Choice(options: filters, selected: filter, label: label) { filter = $0 }.padding(.horizontal, 20)
             if filter == .support, let totals = supportText(model.status.support) {
                 Text(totals).font(.subheadline).monospacedDigit().foregroundStyle(Palette.textMuted)
@@ -474,6 +478,7 @@ struct RestrictionsScreen: View {
                         }
                     }
                     SectionLabel(title: "モデレーター").padding(.top, 12)
+                    DevelopedWithYouTube()
                     if let moderators = model.moderators {
                         if moderators.isEmpty { Note(text: "まだいません。コメントを触ると、その人をモデレーターにできます。") }
                         ForEach(moderators) { moderator in

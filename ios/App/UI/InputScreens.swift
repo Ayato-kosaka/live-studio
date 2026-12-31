@@ -100,7 +100,7 @@ struct ScreenShareScreen: View {
         let placed = model.scenes.active?.shows(.screen) == true
         ScrollView {
             VStack(spacing: 16) {
-                NoticeBar(text: "通知や開いた画面も、そのまま配信に映ります。")
+                NoticeBar(text: "この端末の画面を YouTube へ送ります。通知や開いた画面も、そのまま配信に映ります。")
                 if !placed {
                     Note(text: "先に、画面を映す場所を場面に置きます。")
                     PrimaryButton(title: "いまの場面に入れる", icon: "plus") { model.showFeed(.screen) }

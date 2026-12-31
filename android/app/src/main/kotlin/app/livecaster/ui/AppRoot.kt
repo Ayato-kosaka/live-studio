@@ -158,8 +158,8 @@ fun PermissionScreen(onChanged: () -> Unit) {
                 modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
             ) {
                 Text("配信に使うものを\n許可してください", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-                PermissionRow(AppIcons.Videocam, "カメラ", "配信に映します")
-                PermissionRow(AppIcons.Mic, "マイク", "配信に声を入れます")
+                PermissionRow(AppIcons.Videocam, "カメラ", "配信を始めると、映した映像を YouTube へ送ります。画面を消しても、ほかのアプリを開いても、配信を終えるまで続きます")
+                PermissionRow(AppIcons.Mic, "マイク", "声とまわりの音を、映像と一緒に YouTube へ送ります")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     PermissionRow(AppIcons.Notifications, "通知", "配信中であることと、止まったことを知らせます")
                 }

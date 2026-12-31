@@ -121,8 +121,8 @@ struct PermissionScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Text("配信に使うものを\n許可してください").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                    row("video.fill", "カメラ", "配信に映します")
-                    row("mic.fill", "マイク", "配信に声を入れます")
+                    row("video.fill", "カメラ", "配信を始めると、映した映像を YouTube へ送ります。アプリを離れると、待機の絵に替わります")
+                    row("mic.fill", "マイク", "声とまわりの音を、映像と一緒に YouTube へ送ります。アプリを離れても、配信を終えるまで続きます")
                     if refused { NoticeBar(text: "端末の設定で、カメラとマイクを許可してください。", tone: .info) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

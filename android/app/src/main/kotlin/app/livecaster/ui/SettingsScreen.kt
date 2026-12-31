@@ -391,6 +391,9 @@ object OpenSource {
         Part("OkHttp・Okio", APACHE, "https://github.com/square/okhttp"),
         Part("AndroidX・Jetpack Compose・Room", APACHE, "https://github.com/androidx/androidx"),
         Part("Material Icons", APACHE, "https://github.com/google/material-design-icons"),
+        Part("LiteRT（顔の点を読む）", "$APACHE。中に Eigen を含む", "https://github.com/google-ai-edge/LiteRT"),
+        Part("Eigen（LiteRT の中）", "Mozilla Public License 2.0。変えずに使っています。ソースはここから", "https://gitlab.com/libeigen/eigen"),
+        Part("MediaPipe（顔のモデル）", APACHE, "https://github.com/google-ai-edge/mediapipe"),
         Part("Google Play 開発者サービス（ログイン）", "Android ソフトウェア開発キット ライセンス", "https://developer.android.com/studio/terms"),
     )
 }

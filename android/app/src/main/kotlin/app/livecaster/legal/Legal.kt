@@ -57,6 +57,9 @@ data class Legal(
 object OfficialPages {
     const val YOUTUBE = "https://www.youtube.com/"
     const val YOUTUBE_TERMS = "https://www.youtube.com/t/terms"
+
+    /** 端末から送るボタンのそばに出すよう、YouTube API の利用規約 9.1 が決めている URL。 */
+    const val YOUTUBE_MOBILE_TERMS = "https://m.youtube.com/terms"
     const val GOOGLE_PRIVACY = "https://www.google.com/policies/privacy"
 
     /** Google アカウントで、アプリへの許可を取り消すところ。 */

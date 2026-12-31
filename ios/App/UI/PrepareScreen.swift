@@ -49,6 +49,7 @@ struct PrepareScreen: View {
                     color: model.canStart ? Palette.live : Palette.accent
                 ) { if !model.start() { panel = .destination } }
                     .accessibilityIdentifier("start")
+                if model.canStart, model.destination == .account { UploadNotice(button: "配信を始める") }
             }
             .padding(sideways ? 10 : 14)
             .frame(width: sideways ? 280 : nil)

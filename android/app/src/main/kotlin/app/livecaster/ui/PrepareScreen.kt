@@ -114,6 +114,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
                         onClick = { if (!ready || !model.start()) panel = PanelKind.DESTINATION },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (ready && destination == Destination.ACCOUNT) UploadNotice(model, "配信を始める")
                 }
             },
         )

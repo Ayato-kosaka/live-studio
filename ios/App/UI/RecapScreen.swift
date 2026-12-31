@@ -23,6 +23,7 @@ struct RecapsScreen: View {
             if !others.isEmpty {
                 // この端末にまとめのあるものは、上の一覧だけに出す。
                 Section("YouTube にある配信") {
+                    DevelopedWithYouTube()
                     ForEach(others) { broadcast in
                         if let url = URL(string: broadcast.watchUrl) {
                             Link(destination: url) {
@@ -91,6 +92,7 @@ struct RecapScreen: View {
                     if let likes = recap.insights?.likes {
                         SectionLabel(title: "YouTube の数字").padding(.top, 6)
                         FactCard(fact: RecapFact(label: "高評価", value: countText(likes)))
+                        DevelopedWithYouTube()
                     }
                     SectionLabel(title: "このアプリの数字").padding(.top, 6)
                     Note(text: "この端末で測った値と、YouTube から受け取った分を数えた値です。YouTube の数字ではないので、YouTube Studio とは合わないことがあります。")

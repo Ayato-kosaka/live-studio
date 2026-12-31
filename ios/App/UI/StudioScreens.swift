@@ -112,7 +112,11 @@ struct ReservationsScreen: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 12) { ForEach(model.account.upcoming) { row($0) } }.padding(20)
+            LazyVStack(spacing: 12) {
+                if !model.account.upcoming.isEmpty { DevelopedWithYouTube() }
+                ForEach(model.account.upcoming) { row($0) }
+            }
+            .padding(20)
         }
         .overlay {
             if model.account.upcoming.isEmpty {
@@ -184,6 +188,7 @@ private struct ReservePanel: View {
                 }
             }
             .disabled(sending || title.allSatisfy(\.isWhitespace) || model.settings.madeForKids == nil || at <= .now)
+            UploadNotice(button: "予約する")
         }
         .onAppear {
             title = model.settings.title

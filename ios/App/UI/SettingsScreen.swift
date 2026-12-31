@@ -265,9 +265,29 @@ struct FeedbackScreen: View {
     }
 }
 
-/// アプリに入っている部品。正本は `NOTICE.md`。iPhone の版は、OS の部品と自分で書いたものだけでできている。
+/// アプリに入っている部品。正本は `NOTICE.md`。
 struct LicensesScreen: View {
+    private struct Part: Identifiable {
+        let name, license, url: String
+        var id: String { name }
+    }
+
+    private static let parts = [
+        Part(name: "LiteRT（顔の点を読む）", license: "Apache License 2.0。中に Eigen を含む", url: "https://github.com/google-ai-edge/LiteRT"),
+        Part(name: "Eigen（LiteRT の中）", license: "Mozilla Public License 2.0。変えずに使っています。ソースはここから", url: "https://gitlab.com/libeigen/eigen"),
+        Part(name: "MediaPipe（顔のモデル）", license: "Apache License 2.0", url: "https://github.com/google-ai-edge/mediapipe"),
+    ]
+
     var body: some View {
-        EmptyState(icon: "shippingbox", title: "外の部品は使っていません").frame(maxHeight: .infinity).page("使っている部品")
+        List(Self.parts) { part in
+            Link(destination: URL(string: part.url)!) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(part.name).foregroundStyle(Palette.text)
+                    Text(part.license).font(.subheadline).foregroundStyle(Palette.textMuted)
+                }
+            }
+            .listRowBackground(Palette.surface)
+        }
+        .page("使っている部品")
     }
 }

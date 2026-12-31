@@ -52,7 +52,7 @@
 | F-36 素材の一覧 | PRISM の63機能 | `ui/LibraryScreen` → `ui/AppViewModel` → `store/AssetStore`・data `StudioStore`・`scene/SceneEdits` | app `AssetStoreTest`・`SceneEditsTest`・`ScreensTest` | 実機待ち（写真・ファイルの選択画面からの取り込み） |
 | 端末のデータの期限と消去（仕様8章） | 審査（`docs/store/checklist.md` S-2・S-8） | `ui/SettingsScreen`・`CleanUpService`（1日1回）・`AppGraph.start` → `live/LiveController`（`forgetExpired`・`forgetAccount`・`forgetYouTube`）→ data `HistoryStore`、`AppGraph.eraseEverything` | data `HistoryStoreTest`・`SharedCaseTest`（`purge/`）・`SecretStoreTest`、app `LiveControllerTest`・`ScreensTest`（`erasing`）・`CleanUpServiceTest` | 実機待ち（1日1回の間隔・Keystore・OS による消去） |
 | 前の版からの上書き | 試用版の利用者 | `AppGraph.start` → `store/AppSettings`・`store/AssetStore`・data `StudioStore`・`HistoryImport`・`SecretStore` | app `UpgradeTest`（0.1.0・0.2.0 が書いた保存ファイル `testdata/upgrade/`） | 実機待ち（端末の Keystore で暗号にした配信キーと、APK の上書き） |
-| 規約への同意・本文・取り消し方・ロゴ | 審査（`docs/store/checklist.md` S-1・S-5） | `ui/LegalScreens` → `legal/Legal`・`AppGraph.consent` ← `legal/legal.json` | app `ScreensTest`（`consent`・`legalInSettings`）・`LaunchTest`、`docs/store/check.py` | 試験済み（公開のページの URL がまだ無い） |
+| 規約への同意・本文・取り消し方・YouTube の出所の表示・規約の確約・ログインのボタン | 審査（`docs/store/checklist.md` S-1・S-5・S-10〜S-15） | `ui/LegalScreens` → `legal/Legal`・`AppGraph.consent` ← `legal/legal.json` | app `ScreensTest`（`consent`・`legalInSettings`・`readyWithAccount`・`live`）・`LaunchTest`、`docs/store/check.py` | 試験済み（公開のページの URL がまだ無い） |
 
 PRISM の番号ごとの状態は `prism-coverage.md`。
 
@@ -177,7 +177,7 @@ Mac（Xcode 26.6）で組み立て、シミュレーター（iPhone 11 Pro・iOS
 | F-34 高評価・まとめの移り変わり | `UI/LiveScreen`・`UI/RecapScreen` → `Live/LiveController+Watching` → `Store/HistoryStore` | `StudioTests`・`LiveControllerTests`（落ちる前までの分が残る） | まとめの画面で確認 |
 | F-35 ログインなしのコメント | `UI/Panels` → `Live/LiveController` | `AppModelTests`・`LiveControllerTests` | 画面は未確認 |
 | F-36 素材 | `UI/AssetsScreen` → `Store/AssetLibrary` → LiveStore `Studio` | `PartsTests`、LiveStore `StudioTests` | 開くまで |
-| 規約への同意・本文・取り消し方・ロゴ | `UI/LegalScreens`・`UI/RootView` → `Model/AppModel+Policy`・`Legal/Legal` ← `legal/legal.json` | `PolicyTests` | 画面は未確認（本文のファイルが入ることも、Mac で確かめる） |
+| 規約への同意・本文・取り消し方・YouTube の出所の表示・規約の確約・ログインのボタン | `UI/LegalScreens`・`UI/RootView` → `Model/AppModel+Policy`・`Legal/Legal` ← `legal/legal.json` | `PolicyTests` | 画面は未確認（本文のファイルが入ることも、Mac で確かめる） |
 | ほかの担当の機能の、設定と操作（F-01・04・05・08・12・17・20〜22・25・27〜30） | `UI/LiveScreen`・`UI/Panels`・`UI/SoundPanel`・`UI/InputScreens`・`UI/SettingsScreen` → `Live/LiveController` → `LiveEngine` の口 | `LiveControllerTests`・`ScreenTextTests` | 設定の画面・小窓・消音・演出・省電力は画面で確認。ほかは開くまで |
 
 # 機能と、実装・試験の対応（iPhone の映像・音・送信）
