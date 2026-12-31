@@ -2,5 +2,5 @@
   "name": "新しすぎる形の設定は、まるごと使わない",
   "remote": {"version": 2, "revision": "r9", "disable": [{"feature": "WIDGET"}]},
   "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
-  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.85}, "widgetFps": 15, "revision": null, "ignored": ["version"]}
+  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.95}, "widgetFps": 15, "revision": null, "ignored": ["version"]}
 }

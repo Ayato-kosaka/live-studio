@@ -1992,7 +1992,7 @@
     {"index": 472, "state": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 2943, "widgetFps": 5, "beauty": "LIGHT", "preview": "FULL", "limits": ["THERMAL", "NETWORK"]}},
     {"index": 538, "state": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 4414, "widgetFps": 5, "beauty": "LIGHT", "preview": "FULL", "limits": ["THERMAL", "NETWORK"]}},
     {"index": 604, "state": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 5, "beauty": "LIGHT", "preview": "FULL", "limits": ["THERMAL"]}},
-    {"index": 770, "state": {"thermalLevel": "HOT", "resolution": "P1080", "fps": 24, "videoBitrateKbps": 6000, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL"]}},
+    {"index": 836, "state": {"thermalLevel": "HOT", "resolution": "P1080", "fps": 24, "videoBitrateKbps": 6000, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL"]}},
     {"index": 902, "state": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24, "videoBitrateKbps": 4000, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL"]}},
     {"index": 991, "state": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24, "videoBitrateKbps": 2000, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL", "NETWORK"]}},
     {"index": 993, "state": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24, "videoBitrateKbps": 1000, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL", "NETWORK"]}},
@@ -2002,7 +2002,7 @@
     {"index": 1258, "state": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24, "videoBitrateKbps": 2250, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL", "NETWORK"]}},
     {"index": 1324, "state": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24, "videoBitrateKbps": 3375, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL", "NETWORK"]}},
     {"index": 1390, "state": {"thermalLevel": "HOT", "resolution": "P720", "fps": 24, "videoBitrateKbps": 4000, "widgetFps": 2, "beauty": "OFF", "preview": "REDUCED", "limits": ["THERMAL", "NETWORK"]}},
-    {"index": 1518, "state": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 24, "videoBitrateKbps": 5062, "widgetFps": 5, "beauty": "LIGHT", "preview": "FULL", "limits": ["THERMAL", "NETWORK"]}},
+    {"index": 1463, "state": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 24, "videoBitrateKbps": 5062, "widgetFps": 5, "beauty": "LIGHT", "preview": "FULL", "limits": ["THERMAL", "NETWORK"]}},
     {"index": 1522, "state": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 5062, "widgetFps": 5, "beauty": "LIGHT", "preview": "FULL", "limits": ["THERMAL", "NETWORK"]}},
     {"index": 1588, "state": {"thermalLevel": "WARM", "resolution": "P1080", "fps": 30, "videoBitrateKbps": 6000, "widgetFps": 5, "beauty": "LIGHT", "preview": "FULL", "limits": ["THERMAL"]}}
   ]

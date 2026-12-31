@@ -2,5 +2,5 @@
   "name": "中身の無い設定でも、既定のまま",
   "remote": {"version": 1, "revision": "r0"},
   "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
-  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.85}, "widgetFps": 15, "revision": "r0", "ignored": []}
+  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.95}, "widgetFps": 15, "revision": "r0", "ignored": []}
 }

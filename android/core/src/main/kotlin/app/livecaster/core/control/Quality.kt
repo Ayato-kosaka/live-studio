@@ -51,10 +51,10 @@ data class ThermalThresholds(
     val criticalBatteryC: Float = 45f,
     val hysteresisC: Float = 1.5f,
     /**
-     * OS の熱の予測値。公式の目安に合わせる（0.85 が LIGHT、1.0 が SEVERE）。
+     * OS の熱の予測値。公式の目安に合わせる（0.95 が MODERATE、1.0 が SEVERE）。OS の段が NONE のあいだは使わない。
      * 1.0 を超えた先はどの段に当たるか決まっていないので、予測だけでは CRITICAL にしない。
      */
-    val warmHeadroom: Float = 0.85f,
+    val warmHeadroom: Float = 0.95f,
     val hotHeadroom: Float = 1.0f,
     val hysteresisHeadroom: Float = 0.1f,
 ) {

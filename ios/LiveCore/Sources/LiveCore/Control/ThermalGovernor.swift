@@ -92,8 +92,7 @@ enum ThermalStep: CaseIterable {
 /// - 戻してすぐ（`relapseWindowMs` のうちに）また熱くなったら、次に戻すまでの待ちを倍にする。最大8倍。
 ///   戻しては落とすのをくり返すと、解像度が変わるたびに視聴者の画が乱れるため
 /// - 値が1つも取れなくなったら、いまの段を保つ。冷えたとは言えないので、戻しも上げもしない
-/// - 端末が冷えているのに熱の予測だけが高ければ、その予測は使い物にならない機種とみなし、配信が終わるまで使わない
-///   （iOS に予測は無いが、同じ入力で同じ結果になるように Android とそろえる）
+/// - 熱の予測は、OS の段が light 以上のときだけ使う（iOS に予測は無いが、同じ入力で同じ結果になるように Android とそろえる）
 struct ThermalGovernor: Sendable {
     /// 負荷を戻してから温度に出るまで何分もかかるので、長めに見る。
     static let relapseWindowMs: Int64 = 600_000
@@ -103,9 +102,6 @@ struct ThermalGovernor: Sendable {
 
     /// 測り直しても値が返らないとき、最後の値を信じる長さ。
     static let staleAfterMs: Int64 = 60_000
-
-    /// 電池がこれより冷たければ、本体が OS の境目まで熱いことはまず無い。
-    static let coolBatteryC: Float = 35
 
     /// この外はセンサーの誤りとみなし、値が無いものとして扱う。
     static let plausibleBatteryC: ClosedRange<Float> = -30...90
@@ -117,9 +113,6 @@ struct ThermalGovernor: Sendable {
     private var camera = Reading<ThermalStatus>()
     private var headroom = Reading<Float>()
     private var batteryC = Reading<Float>()
-
-    /// 熱の予測が、この端末では当てにならないと分かった。
-    private var headroomDistrusted = false
 
     /// いまの段を下がってよい状態が、いつから続いているか。
     private var coolSince: Int64?
@@ -138,7 +131,6 @@ struct ThermalGovernor: Sendable {
         camera.update(input.cameraStatus, at: atMs)
         headroom.update(input.headroom.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }, at: atMs)
         batteryC.update(input.batteryC.flatMap { Self.plausibleBatteryC.contains($0) ? $0 : nil }, at: atMs)
-        if isCool, (headroom.value ?? 0) >= thresholds.warmHeadroom { headroomDistrusted = true }
         advance(to: atMs)
     }
 
@@ -179,12 +171,6 @@ struct ThermalGovernor: Sendable {
         }
     }
 
-    /// 予測のほかの値が、そろって冷えていると言っているか。電池の温度が取れないときは、確かめようがないので false。
-    private var isCool: Bool {
-        guard let battery = batteryC.value else { return false }
-        return battery < Self.coolBatteryC && (status.value ?? .none) == .none && (camera.value ?? .none) == .none
-    }
-
     private struct Demand {
         let level: ThermalLevel
         /// この熱さが続いたら、同じ段の中でもう一段落とすべきか。
@@ -202,7 +188,7 @@ struct ThermalGovernor: Sendable {
             batteryC.value.map {
                 Self.demand($0, warm: t.warmBatteryC - c, hot: t.hotBatteryC - c, critical: t.criticalBatteryC - c)
             },
-            (headroomDistrusted ? nil : headroom.value).map {
+            (status.value.map { $0 > ThermalStatus.none } == true ? headroom.value : nil).map {
                 Self.demand($0, warm: t.warmHeadroom - h, hot: t.hotHeadroom - h, critical: .infinity)
             },
         ].compactMap(\.self)

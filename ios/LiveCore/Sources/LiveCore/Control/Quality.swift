@@ -96,7 +96,7 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
     public let hotBatteryC: Float
     public let criticalBatteryC: Float
     public let hysteresisC: Float
-    /// OS の熱の予測値。公式の目安に合わせる（0.85 が LIGHT、1.0 が SEVERE）。
+    /// OS の熱の予測値。公式の目安に合わせる（0.95 が MODERATE、1.0 が SEVERE）。OS の段が none のあいだは使わない。
     /// 1.0 を超えた先はどの段に当たるか決まっていないので、予測だけでは critical にしない。
     public let warmHeadroom: Float
     public let hotHeadroom: Float
@@ -107,7 +107,7 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
         hotBatteryC = 42
         criticalBatteryC = 45
         hysteresisC = 1.5
-        warmHeadroom = 0.85
+        warmHeadroom = 0.95
         hotHeadroom = 1.0
         hysteresisHeadroom = 0.1
     }
@@ -117,7 +117,7 @@ public struct ThermalThresholds: Codable, Equatable, Sendable {
         hotBatteryC: Float = 42,
         criticalBatteryC: Float = 45,
         hysteresisC: Float = 1.5,
-        warmHeadroom: Float = 0.85,
+        warmHeadroom: Float = 0.95,
         hotHeadroom: Float = 1.0,
         hysteresisHeadroom: Float = 0.1
     ) throws {
