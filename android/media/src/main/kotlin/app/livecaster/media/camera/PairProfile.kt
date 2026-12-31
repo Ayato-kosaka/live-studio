@@ -23,7 +23,7 @@ data class PairProfile(
     val rates: Map<CameraFacing, PairRate> = emptyMap(),
     /** 写真を1枚撮るあいだ、主の映像が止まった時間。撮るたびに書き直す。 */
     val shotMs: Int? = null,
-    /** 同時に使っていて、続けられなくなった回数。長く続いたら 0 に戻す。 */
+    /** 小窓を足して主の映像が止まった回数。長く続いたら 0 に戻す。 */
     val failures: Int = 0,
 ) {
     /** 確かめていない向きは、もう片方の向きの結果で代える。 */
@@ -109,7 +109,10 @@ internal class FilePairStore(
     }
 
     private companion object {
-        /** 確かめ方を変えたら上げる。前の決まりで残した結果を使わない。 */
-        const val RULE = 1
+        /**
+         * 確かめ方を変えたら上げる。前の決まりで残した結果を使わない。
+         * 2: 小窓だけが途切れた回を数えない（1 では、それで「同時に使えない端末」と残していた）。
+         */
+        const val RULE = 2
     }
 }

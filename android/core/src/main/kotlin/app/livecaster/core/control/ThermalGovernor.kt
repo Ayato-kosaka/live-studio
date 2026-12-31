@@ -41,6 +41,9 @@ internal enum class ThermalStep(
  * - 戻してすぐ（[RELAPSE_WINDOW_MS] のうちに）また熱くなったら、次に戻すまでの待ちを倍にする。最大8倍。
  *   戻しては落とすのをくり返すと、解像度が変わるたびに視聴者の画が乱れるため
  * - 値が1つも取れなくなったら、いまの段を保つ。冷えたとは言えないので、戻しも上げもしない
+ * - 熱の予測は、OS の段が LIGHT 以上のときだけ使う。予測は、OS が熱いと認めたあとで早めに落とすためのもの。
+ *   Android 16 の模擬端末は、電池 25℃・OS の段 NONE のまま高い予測を返しつづけ、始めた直後に顔の補正まで切れた。
+ *   段が NONE のまま動かない機種は、電池の温度で守る
  */
 internal class ThermalGovernor(private val config: QualityConfig) {
     var step = ThermalStep.NORMAL
@@ -120,8 +123,8 @@ internal class ThermalGovernor(private val config: QualityConfig) {
             batteryC.value?.let {
                 fromNumber(it, t.warmBatteryC - c, t.hotBatteryC - c, t.criticalBatteryC - c)
             },
-            headroom.value?.let {
-                fromNumber(it, t.warmHeadroom - h, t.hotHeadroom - h, t.criticalHeadroom - h)
+            headroom.value?.takeIf { (status.value ?: ThermalStatus.NONE) > ThermalStatus.NONE }?.let {
+                fromNumber(it, t.warmHeadroom - h, t.hotHeadroom - h, critical = Float.POSITIVE_INFINITY)
             },
         )
         val worst = all.maxOfOrNull { it.level } ?: return null

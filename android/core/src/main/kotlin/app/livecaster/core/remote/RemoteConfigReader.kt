@@ -122,7 +122,7 @@ object RemoteConfigReader {
             return number.toFloat()
         }
 
-        // 3つの境目は組で意味を持つので、並びが崩れたら組ごと捨てる。
+        // 境目は組で意味を持つので、並びが崩れたら組ごと捨てる。
         val warmC = number("warmBatteryC", BATTERY_C, base.warmBatteryC)
         val hotC = number("hotBatteryC", BATTERY_C, base.hotBatteryC)
         val criticalC = number("criticalBatteryC", BATTERY_C, base.criticalBatteryC)
@@ -130,8 +130,7 @@ object RemoteConfigReader {
         if (!batteryOk) ignored += "thermal.batteryC"
         val warmH = number("warmHeadroom", HEADROOM, base.warmHeadroom)
         val hotH = number("hotHeadroom", HEADROOM, base.hotHeadroom)
-        val criticalH = number("criticalHeadroom", HEADROOM, base.criticalHeadroom)
-        val headroomOk = warmH < hotH && hotH < criticalH
+        val headroomOk = warmH < hotH
         if (!headroomOk) ignored += "thermal.headroom"
         return ThermalThresholds(
             warmBatteryC = if (batteryOk) warmC else base.warmBatteryC,
@@ -140,7 +139,6 @@ object RemoteConfigReader {
             hysteresisC = number("hysteresisC", HYSTERESIS_C, base.hysteresisC),
             warmHeadroom = if (headroomOk) warmH else base.warmHeadroom,
             hotHeadroom = if (headroomOk) hotH else base.hotHeadroom,
-            criticalHeadroom = if (headroomOk) criticalH else base.criticalHeadroom,
             hysteresisHeadroom = number("hysteresisHeadroom", HYSTERESIS_HEADROOM, base.hysteresisHeadroom),
         )
     }

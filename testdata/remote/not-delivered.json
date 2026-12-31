@@ -1,5 +1,5 @@
 {
   "name": "設定が届かなければ、アプリの既定のまま",
   "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
-  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.75}, "widgetFps": 15, "revision": null, "ignored": []}
+  "expect": {"disabled": [], "thermal": {"warmBatteryC": 39, "hotBatteryC": 42, "criticalBatteryC": 45, "hysteresisC": 1.5, "warmHeadroom": 0.95}, "widgetFps": 15, "revision": null, "ignored": []}
 }

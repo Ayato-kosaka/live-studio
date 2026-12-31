@@ -1,8 +1,9 @@
 package app.livecaster.media.face
 
-import app.livecaster.core.control.BeautyCap
+import app.livecaster.core.control.FacePart
 import app.livecaster.core.control.QualityState
 import app.livecaster.core.control.ThermalLevel
+import app.livecaster.core.control.allows
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FaceShape
 import app.livecaster.core.scene.SkinCare
@@ -29,17 +30,16 @@ internal class FaceLook(
  * 利用者がつまみを動かしたときは、すぐ変える。
  */
 internal class FaceBudget {
-    private val left = FloatArray(4) { 1f }
+    private val left = FloatArray(FacePart.entries.size) { 1f }
     private var lastMs: Long? = null
 
     /** 何も描かないなら null。顔を探すことも、下ごしらえもしない。 */
     fun next(settings: EffectSettings, quality: QualityState, nowMs: Long): FaceLook? {
         val step = lastMs?.let { (nowMs - it).coerceAtLeast(0) / FADE_MS } ?: 1f
         lastMs = nowMs
-        val keep = keptGroups(quality)
         for (group in 0 until 4) {
             // 番号の小さい組から消し、大きい組から戻す。
-            val wanted = if (group >= 4 - keep) 1f else 0f
+            val wanted = if (quality.allows(FacePart.entries[group])) 1f else 0f
             val ready = if (wanted < left[group]) (0 until group).all { left[it] == 0f } else (group + 1 until 4).all { left[it] == 1f }
             if (ready || step >= 1f) left[group] += (wanted - left[group]).coerceIn(-step, step)
         }
@@ -60,20 +60,12 @@ internal class FaceBudget {
         )
     }
 
-    companion object {
-        private const val ACCESSORY = 0
-        private const val MAKEUP = 1
-        private const val SKIN = 2
-        private const val SHAPE = 3
-        private const val FADE_MS = 1_000f
-
-        /** 残す組の数。境目の温度は `ThermalGovernor` が決める。 */
-        fun keptGroups(quality: QualityState): Int = when {
-            quality.thermalLevel == ThermalLevel.CRITICAL -> 0
-            quality.beauty == BeautyCap.OFF -> 1
-            quality.beauty == BeautyCap.LIGHT -> 2
-            else -> 4
-        }
+    private companion object {
+        val ACCESSORY = FacePart.ACCESSORY.ordinal
+        val MAKEUP = FacePart.MAKEUP.ordinal
+        val SKIN = FacePart.SKIN.ordinal
+        val SHAPE = FacePart.SHAPE.ordinal
+        const val FADE_MS = 1_000f
     }
 }
 

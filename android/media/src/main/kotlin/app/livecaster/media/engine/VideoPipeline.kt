@@ -164,6 +164,7 @@ internal class VideoPipeline(
     private lateinit var gl: AndroidGl
     private lateinit var compositor: Compositor
     private lateinit var faces: FaceDesk
+    private var facesFailed = false
     private lateinit var gpuTimer: GpuTimer
     private lateinit var overlays: OverlayTextures
     private lateinit var widgets: WidgetTextures
@@ -304,6 +305,11 @@ internal class VideoPipeline(
 
     fun refreshInset() = post {
         inset.refresh(clock.monotonicMs())
+        followInset()
+    }
+
+    fun recheckInset() = post {
+        inset.recheck(clock.monotonicMs())
         followInset()
     }
 
@@ -768,6 +774,10 @@ internal class VideoPipeline(
         val width = target?.width ?: if (landscape) resolution.longSide else resolution.shortSide
         val height = target?.height ?: if (landscape) resolution.shortSide else resolution.longSide
         val items = buildItems()
+        if (faces.failed != facesFailed) {
+            facesFailed = faces.failed
+            listener.onVideoProblem(PLACE_FACE, EngineFailure.FACE.takeIf { facesFailed })
+        }
         val color = ColorStage(ColorAdjust.of(settings.effects), settings.effects.filter)
         if (screen == null) {
             // 見る人のいないコマは、符号化器の面へ直接描く。写しが要らないぶん軽い。
@@ -1113,6 +1123,7 @@ internal class VideoPipeline(
     private companion object {
         const val TAG = "VideoPipeline"
         const val PLACE_ENCODER = "video-encoder"
+        const val PLACE_FACE = "face"
         const val FIRST_IMAGE_WAIT_MS = 5_000L
         const val RETIRE_WAIT_MS = 500L
 

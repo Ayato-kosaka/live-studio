@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.livecaster.core.control.ThermalLevel
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.Frame
@@ -203,16 +204,53 @@ fun insetText(state: InsetState, nowMs: Long): String? = when (state.mode) {
     InsetMode.OFF, InsetMode.MOVING -> null
     InsetMode.CHECKING -> "2つのカメラを同時に使えるか、確かめています"
     InsetMode.SHOOTING -> "小窓の写真を撮っています"
-    InsetMode.PHOTO -> listOfNotNull(
-        when (state.reason) {
-            PhotoReason.WIDE -> "広く写すあいだ、小窓は写真になります。1xに戻すと動きます。"
-            PhotoReason.HEAT -> "端末が熱いため、小窓を写真にしています。冷めたら動く映像に戻します。"
-            PhotoReason.COOLED -> "端末が冷めました。動く映像に戻せます。大きい映像が一瞬止まります。"
-            PhotoReason.TROUBLE -> "2つのカメラを続けて使えなかったため、小窓を写真にしています。"
-            PhotoReason.DEVICE, null -> "小窓は写真で出しています。"
-        },
-        state.photoAtMs?.let { photoAge(nowMs - it) },
-    ).joinToString("\n")
+    InsetMode.PHOTO -> listOfNotNull(photoText(state.reason) + if (state.reason == PhotoReason.WIDE) "1xに戻すと動きます。" else "", state.photoAtMs?.let { photoAge(nowMs - it) }).joinToString("\n")
+}
+
+private fun photoText(reason: PhotoReason?): String = when (reason) {
+    PhotoReason.WIDE -> "広く写しているので、小窓は写真です。"
+    PhotoReason.HEAT -> "端末が熱いため、小窓を写真にしています。冷めたら動く映像に戻します。"
+    PhotoReason.COOLED -> "端末が冷めました。動く映像に戻せます。大きい映像が一瞬止まります。"
+    PhotoReason.TROUBLE -> "2つのカメラを続けて使えなかったので、小窓は写真です。"
+    PhotoReason.UNPROVEN -> "小窓は写真で出しています。この端末ではまだ確かめていません。次は、配信を始める前に小窓を入れてください。"
+    PhotoReason.DEVICE, null -> "この端末は2つのカメラを同時に使えないので、小窓は写真です。"
+}
+
+/** 小窓が写真になっているときに、その場でできること。 */
+enum class InsetFix(val label: String) { NORMAL_ZOOM("1xに戻す"), MOVE("動く映像に戻す"), SHOOT("撮り直す"), RECHECK("確かめ直す") }
+
+class InsetNotice(val text: String, val fix: InsetFix?)
+
+/** 小窓が写真になっているあいだ、準備と配信中の画面に出す理由と操作。出すことが無ければ null。 */
+fun insetNotice(status: LiveStatus): InsetNotice? {
+    val state = status.inset
+    val reason = state.reason?.takeIf { state.mode == InsetMode.PHOTO } ?: return null
+    val fix = when (reason) {
+        PhotoReason.WIDE -> InsetFix.NORMAL_ZOOM
+        PhotoReason.COOLED -> InsetFix.MOVE
+        PhotoReason.HEAT, PhotoReason.UNPROVEN -> null
+        PhotoReason.TROUBLE, PhotoReason.DEVICE -> when {
+            status.stage == Stage.PREPARING -> InsetFix.RECHECK
+            // 熱すぎるあいだは、押しても撮らない。
+            status.quality?.thermalLevel == ThermalLevel.CRITICAL -> null
+            else -> InsetFix.SHOOT
+        }
+    }
+    val pause = if (fix == InsetFix.SHOOT) "撮り直すあいだ、映像が${pauseText(state.shotMs)}止まります。" else ""
+    return InsetNotice(photoText(reason) + pause, fix)
+}
+
+@Composable
+fun InsetNoticeBar(model: AppViewModel, notice: InsetNotice) {
+    val controller = model.controller
+    NoticeBar(notice.text, tone = NoticeTone.INFO, action = notice.fix?.label, onAction = {
+        when (notice.fix) {
+            InsetFix.NORMAL_ZOOM -> controller.setZoom(1f)
+            InsetFix.MOVE, InsetFix.SHOOT -> controller.refreshInset()
+            InsetFix.RECHECK -> controller.recheckInset()
+            null -> Unit
+        }
+    })
 }
 
 private fun photoAge(ms: Long): String {
@@ -220,9 +258,12 @@ private fun photoAge(ms: Long): String {
     return if (minutes < 1) "いま出ているのは、撮ったばかりの写真です" else "いま出ているのは、${minutes}分前の写真です"
 }
 
-/** 押せる操作。止まる時間は、この端末で測った値があるときだけ書く。 */
+/** 撮り直すあいだに映像が止まる長さ。この端末で測った値があるときだけ、秒で書く。 */
+private fun pauseText(shotMs: Int?) = shotMs?.let { "約${"%.1f".format(it / 1_000f)}秒" } ?: "少し"
+
+/** 押せる操作。 */
 fun insetAction(state: InsetState): String? = when {
     state.mode != InsetMode.PHOTO -> null
     state.reason == PhotoReason.COOLED -> "動く映像に戻す"
-    else -> state.shotMs?.let { "撮り直す（映像が約${"%.1f".format(it / 1_000f)}秒止まります）" } ?: "撮り直す（映像が少し止まります）"
+    else -> "撮り直す（映像が${pauseText(state.shotMs)}止まります）"
 }

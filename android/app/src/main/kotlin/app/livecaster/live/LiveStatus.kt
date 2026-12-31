@@ -77,6 +77,8 @@ data class LiveStatus(
     val problems: Set<EngineFailure> = emptySet(),
     val publish: PublishState = PublishState.Idle,
     val quality: QualityState? = null,
+    /** 熱のために落としているもののうち、使っているもの。文にするのは ui の `heatText`。 */
+    val heat: Set<HeatCut> = emptySet(),
     /** 配信を始めた時刻。つなぎ直しても変わらない。 */
     val startedAtMs: Long? = null,
     val broadcast: Broadcast? = null,
@@ -116,6 +118,8 @@ data class LiveStatus(
     val finishedRecapId: String? = null,
     /** 題の変更・終了などで、YouTube に届かなかった操作がある。 */
     val apiProblem: Boolean = false,
+    /** コメントを読めないまま、しばらくやり直しが続いている。 */
+    val chatStalled: Boolean = false,
 ) {
     /** いま読めるコメント欄。 */
     val chatId: String? get() = broadcast?.liveChatId ?: publicLive?.liveChatId

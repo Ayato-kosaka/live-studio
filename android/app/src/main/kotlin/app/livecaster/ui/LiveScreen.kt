@@ -60,6 +60,7 @@ import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.device.DeviceState
 import app.livecaster.input.showsFeed
+import app.livecaster.live.HeatCut
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.media.CameraCapabilities
@@ -355,9 +356,8 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         }
         val quality = status.quality
         if (quality != null && status.publish is PublishState.Live) {
-            if (QualityLimit.THERMAL in quality.limits) {
-                add { NoticeBar("本体が熱いので、${quality.resolution.shortSide}p・${quality.fps}コマに下げています。", icon = AppIcons.Thermostat) }
-            } else if (QualityLimit.NETWORK in quality.limits) {
+            status.heatText()?.let { add { NoticeBar(it, icon = AppIcons.Thermostat) } }
+            if (QualityLimit.NETWORK in quality.limits) {
                 add { NoticeBar("回線が細いので、画質を下げています。", icon = AppIcons.SignalCellularAlt) }
             }
         }
@@ -367,7 +367,8 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         when (chat?.connection) {
             ChatConnection.QUOTA_EXHAUSTED -> add { NoticeBar("今日はコメントをこれ以上読めません。配信は続いています。", icon = AppIcons.Chat) }
             ChatConnection.AUTH_REQUIRED -> add { NoticeBar("コメントを読めません。配信のあとにログインし直してください。", icon = AppIcons.Chat) }
-            else -> Unit
+            // 送信も切れているあいだは、上のつなぎ直しの知らせだけにする。
+            else -> if (status.publish is PublishState.Live) status.chatStalledText()?.let { add { NoticeBar(it, tone = NoticeTone.INFO, icon = AppIcons.Chat) } }
         }
         if (status.bgmFailed) {
             add { NoticeBar("BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon = AppIcons.MusicNote) }
@@ -381,6 +382,12 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         if (device.batteryPercent != null && device.batteryPercent <= 10 && device.charging != true) {
             add { NoticeBar("電池が残り${device.batteryPercent}%です。充電してください。", icon = AppIcons.BatteryStd) }
         }
+        // 次の2つは配信のあいだ出続けることがあるので、ほかの知らせを押しのけないよう最後に置く。
+        if (EngineFailure.FACE in status.problems) {
+            add { NoticeBar("${FACE_FAILED}配信は続いています。", icon = AppIcons.FaceRetouchingNatural) }
+        }
+        // 熱で写真になったことは、熱の知らせの文に入っている。
+        if (HeatCut.INSET !in status.heat) insetNotice(status)?.let { add { InsetNoticeBar(model, it) } }
     }
     notices.take(2).forEach { it() }
 }
@@ -423,7 +430,7 @@ private fun LiveControls(model: AppViewModel, status: LiveStatus, sideways: Bool
 
 /** 倍率を1回で選ぶ。細かくは映像を2本の指で広げる。 */
 @Composable
-private fun ZoomSteps(camera: CameraCapabilities, zoom: Float, onZoom: (Float) -> Unit, modifier: Modifier) {
+fun ZoomSteps(camera: CameraCapabilities, zoom: Float, onZoom: (Float) -> Unit, modifier: Modifier) {
     // 1倍より広いところは、カメラごとに違う。いちばん広いところを出す。
     val steps = listOfNotNull(camera.minZoom.takeIf { it < 0.95f }) + listOf(1f, 2f, 4f).filter { it <= camera.maxZoom }
     if (steps.size < 2) return

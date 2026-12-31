@@ -1,10 +1,10 @@
 {
   "name": "1つの値だけが取れなくなっても、残りの値で判断を続ける",
   "steps": [
-    {"input": {"type": "thermal", "atMs": 0, "status": "NONE", "headroom": 0.92, "batteryC": 36.0}, "expect": {"thermalLevel": "HOT"}},
-    {"input": {"type": "thermal", "atMs": 10000, "status": "NONE", "batteryC": 36.0}, "repeat": {"times": 6, "everyMs": 10000}, "expect": {"thermalLevel": "HOT"}},
-    {"input": {"type": "thermal", "atMs": 70000, "status": "NONE", "batteryC": 36.0}, "expect": {"thermalLevel": "HOT"}},
-    {"input": {"type": "thermal", "atMs": 80000, "status": "NONE", "batteryC": 36.0}, "repeat": {"times": 5, "everyMs": 10000}, "expect": {"thermalLevel": "HOT"}},
-    {"input": {"type": "thermal", "atMs": 130000, "status": "NONE", "batteryC": 36.0}, "expect": {"thermalLevel": "WARM"}}
+    {"input": {"type": "thermal", "atMs": 0, "status": "LIGHT", "headroom": 1.02, "batteryC": 36.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 10000, "status": "LIGHT", "batteryC": 36.0}, "repeat": {"times": 6, "everyMs": 10000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 70000, "status": "LIGHT", "batteryC": 36.0}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 80000, "status": "LIGHT", "batteryC": 36.0}, "repeat": {"times": 5, "everyMs": 10000}, "expect": {"thermalLevel": "HOT"}},
+    {"input": {"type": "thermal", "atMs": 130000, "status": "LIGHT", "batteryC": 36.0}, "expect": {"thermalLevel": "WARM"}}
   ]
 }

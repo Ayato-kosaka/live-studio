@@ -189,6 +189,10 @@ fun CommentsScreen(model: AppViewModel, status: LiveStatus) {
                     if (it == CommentFilter.SUSPECT && suspects.isNotEmpty()) "${it.label} ${suspects.size}" else it.label
                 }
                 if (filter == CommentFilter.SUPPORT) totals?.let { SupportTotals(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) }
+                // 何も無いときは、真ん中の文が同じことを言う。
+                status.chatStalledText()?.takeIf { events.isNotEmpty() }?.let {
+                    NoticeBar(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), tone = NoticeTone.INFO, icon = AppIcons.Chat)
+                }
                 pinned?.let { PinnedBar(it, onUnpin = hub::unpin) }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (events.isEmpty()) {

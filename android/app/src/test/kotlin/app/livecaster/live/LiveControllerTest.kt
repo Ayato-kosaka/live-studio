@@ -566,6 +566,7 @@ class LiveControllerTest {
         assertEquals(Resolution.P1080, app.parts.engine.quality?.resolution)
     }
 
+    /** 補正なしで3回、補正ありで1回配信したあとの提案は「補正なし」と「前によく使った場面」になる。それで上書きしない。 */
     @Test
     fun よく使う設定の提案があっても_最後に使った補正と場面のまま開く() = runTest {
         val app = app()
@@ -579,6 +580,52 @@ class LiveControllerTest {
         assertEquals(chosen, app.graph.settings.data.first().effects)
         assertEquals(chosen, app.parts.engine.effects)
         assertEquals("default", app.graph.scenes.collection.value.activeSceneId)
+    }
+
+    /** 0.6倍のまま次の準備に戻ると、小窓が写真のままになる。 */
+    @Test
+    fun 配信を終えたら倍率を1倍に戻す() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.controller.setZoom(0.5f)
+        runCurrent()
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertEquals(1f, app.status.camera.zoom)
+        assertEquals(1f, app.parts.engine.camera.zoom)
+    }
+
+    @Test
+    fun コメントのやり直しが30秒続いたら知らせ_読めたら消す() = runTest {
+        val app = app(signIn = true)
+        liveWithAccount(app)
+        val chat = checkNotNull(app.parts.chat)
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.RETRYING)
+        advanceTimeBy(29_000)
+        assertFalse(app.status.chatStalled)
+        advanceTimeBy(2_000)
+        assertTrue(app.status.chatStalled)
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.LIVE)
+        runCurrent()
+        assertFalse(app.status.chatStalled)
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.RETRYING)
+        advanceTimeBy(31_000)
+        assertTrue(app.status.chatStalled)
+        app.controller.end(completeBroadcast = true)
+        runCurrent()
+        assertFalse(app.status.chatStalled)
+    }
+
+    /** 顔を探すモデルが動かないことを、配信の記録に残す。 */
+    @Test
+    fun 顔の補正を動かせなければ記録に残す() = runTest {
+        val app = app()
+        liveWithKey(app)
+        app.parts.engine.problems.value = EngineProblems(setOf(EngineFailure.FACE))
+        advanceTimeBy(2_100)
+        assertTrue(EngineFailure.FACE in app.status.problems)
+        val marks = app.parts.sessionLogs.logs.values.single().marks
+        assertEquals(1, marks.count { it.kind == MarkKind.ERROR && it.detail == "FACE" })
     }
 
     @Test

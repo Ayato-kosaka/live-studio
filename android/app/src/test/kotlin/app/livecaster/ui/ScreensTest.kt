@@ -35,6 +35,7 @@ import app.livecaster.core.Clock
 import app.livecaster.core.LiveCasterJson
 import app.livecaster.core.chat.ChatAmount
 import app.livecaster.core.chat.ChatAuthor
+import app.livecaster.core.chat.ChatConnection
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.companion.CompanionClient
 import app.livecaster.core.companion.CompanionCommand
@@ -50,8 +51,10 @@ import app.livecaster.core.metrics.SessionHeader
 import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.scene.CameraFacing
+import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.Makeup
 import app.livecaster.core.scene.Opening
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
@@ -363,6 +366,143 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
         val pip = app.parts.engine.scene!!.layers.filterIsInstance<Layer.CameraPip>().single()
         assertEquals(PipShape.ROUND, pip.shape(Orientation.PORTRAIT))
+    }
+
+    /** 小窓が写真になったら、板を開かなくても理由と直す操作が分かる。広角は、準備でも配信中でも1xで抜けられる。 */
+    @Test
+    fun insetNotices() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        val engine = app.parts.engine
+        model.changeScenes { it.withScene(it.active.withPip(true)) }
+        rule.waitForIdle()
+        fun photo(reason: PhotoReason) {
+            engine.inset.value = InsetState(InsetMode.PHOTO, reason, photoAtMs = app.parts.clock.monotonicMs(), shotMs = 1_380)
+            rule.waitForIdle()
+        }
+        fun widens() {
+            press("0.5x")
+            assertEquals(0.5f, engine.camera.zoom)
+            photo(PhotoReason.WIDE)
+            rule.onNodeWithText("広く写しているので、小窓は写真です", substring = true).assertExists()
+            press("1xに戻す")
+            assertEquals(1f, engine.camera.zoom)
+        }
+        widens()
+        shot("36c-inset-wide")
+        // 文字を大きくしても、知らせが倍率のボタンを隠さない。
+        val notice = rule.onNodeWithText("広く写しているので、小窓は写真です", substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(rule.onNodeWithText("0.5x").fetchSemanticsNode().boundsInRoot.bottom <= notice.top)
+        photo(PhotoReason.DEVICE)
+        press("確かめ直す")
+        assertEquals(1, engine.insetRechecks)
+
+        app.controllerStart()
+        widens()
+        photo(PhotoReason.UNPROVEN)
+        rule.onNodeWithText("次は、配信を始める前に小窓を入れてください", substring = true).assertExists()
+        shot("36d-inset-unproven")
+        photo(PhotoReason.TROUBLE)
+        rule.onNodeWithText("約1.4秒", substring = true).assertExists()
+        press("撮り直す")
+        assertEquals(1, engine.insetRefreshes)
+        photo(PhotoReason.DEVICE)
+        rule.onNodeWithText("確かめ直す").assertDoesNotExist()
+    }
+
+    /** 「補正前を見る」から、選んであるものを押し直しても、映像の補正が戻る。 */
+    @Test
+    fun comparingThenChoosingTheSameAgain() {
+        val (app, model) = launchApp()
+        press("補正")
+        rule.waitForIdle()
+        reach("愛らしく")
+        rule.waitForIdle()
+        val chosen = app.parts.engine.effects
+        assertTrue(!chosen.isNeutral)
+        press("補正前を見る")
+        rule.waitForIdle()
+        assertTrue(app.parts.engine.effects.isNeutral)
+        reach("愛らしく")
+        rule.waitForIdle()
+        assertEquals(chosen, app.parts.engine.effects)
+        rule.onNodeWithText("前のカメラの顔", substring = true).assertDoesNotExist()
+        model.changeScenes { it.withScene(it.active.withPip(true)) }
+        rule.waitForIdle()
+        rule.onNodeWithText("補正は、前のカメラの顔に掛かります").assertExists()
+        shot("05-effects-inset")
+    }
+
+    /** 熱の知らせは、配信画面・省電力・配信の状態で同じ文になり、何も落としていなければどこにも出ない。 */
+    @Test
+    fun heatNotices() {
+        val (app, _) = launchApp {
+            graph.keys.save(Secret("abcd-efgh-1234"))
+            change { it.copy(effects = EffectSettings(makeup = Makeup("rose", 0.8f), smoothing = 0.5f)) }
+        }
+        app.controllerStart()
+        fun heat(status: ThermalStatus) {
+            app.device.state.value = app.device.state.value.copy(thermal = status)
+            rule.waitForIdle()
+        }
+        fun everywhere(text: String?) {
+            fun check() = if (text == null) {
+                rule.onNodeWithText("本体が", substring = true).assertDoesNotExist()
+            } else {
+                rule.onNodeWithText(text, substring = true).assertExists()
+            }
+            check()
+            press("省電力")
+            rule.waitForIdle()
+            check()
+            shot("22b-heat-dim")
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+            rule.onAllNodes(hasClickAction() and hasText("Mbps", substring = true))[0].performClick()
+            rule.waitForIdle()
+            if (text == null) check() else rule.onNodeWithText("${text}冷めると戻ります。").assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+        }
+        heat(ThermalStatus.LIGHT)
+        pass(minutes = 2)
+        everywhere(null)
+        heat(ThermalStatus.MODERATE)
+        pass(minutes = 2)
+        everywhere("本体が温まってきたので、メイクを止めています。")
+        heat(ThermalStatus.SEVERE)
+        shot("22c-heat")
+        everywhere("本体が熱いので、24コマに下げ、メイク・肌の補正を止めています。")
+    }
+
+    /** コメントを読めないまま続いたら、古い一覧が残っていても分かる。 */
+    @Test
+    fun stalledComments() {
+        val (app, model) = liveWithComments()
+        val chat = app.parts.chat!!
+        chat.state.value = chat.state.value.copy(connection = ChatConnection.RETRYING)
+        rule.waitForIdle()
+        rule.onNodeWithText("コメントを読み直しています", substring = true).assertDoesNotExist()
+        pass(minutes = 1)
+        rule.onNodeWithText("コメントを読み直しています。配信は続いています。").assertExists()
+        model.open(Screen.Comments)
+        rule.waitForIdle()
+        rule.onNodeWithText("コメントを読み直しています。配信は続いています。").assertExists()
+        shot("23b-stalled")
+    }
+
+    /** 顔の補正を動かせない端末では、準備でも配信中でもそう言う。カメラやマイクの不具合とは書かない。 */
+    @Test
+    fun faceModelFailed() {
+        val (app, _) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        val text = "この端末で顔の補正を動かせませんでした"
+        app.parts.engine.problems.value = EngineProblems(setOf(EngineFailure.FACE))
+        rule.waitForIdle()
+        rule.onNodeWithText(text, substring = true).assertExists()
+        app.controllerStart()
+        rule.onNodeWithText(text, substring = true).assertExists()
+        press("省電力")
+        rule.waitForIdle()
+        rule.onNodeWithText("カメラかマイクが止まっています").assertDoesNotExist()
     }
 
     /** 準備では軽く押すと入れ替え、引くと動く。 */

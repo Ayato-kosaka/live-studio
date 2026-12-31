@@ -2,5 +2,5 @@
   "name": "範囲の中の数は使う",
   "remote": {"version": 1, "revision": "r3", "thermal": {"warmBatteryC": 38, "hotBatteryC": 41, "criticalBatteryC": 44, "hysteresisC": 2}, "widgetFps": 10, "quotaPerDevice": 20000},
   "context": {"platform": "ANDROID", "appVersion": "1.4.0", "deviceModel": "SM-A566B", "osMajor": 36},
-  "expect": {"revision": "r3", "thermal": {"warmBatteryC": 38, "hotBatteryC": 41, "criticalBatteryC": 44, "hysteresisC": 2, "warmHeadroom": 0.75}, "widgetFps": 10, "quotaPerDevice": 20000, "ignored": []}
+  "expect": {"revision": "r3", "thermal": {"warmBatteryC": 38, "hotBatteryC": 41, "criticalBatteryC": 44, "hysteresisC": 2, "warmHeadroom": 0.95}, "widgetFps": 10, "quotaPerDevice": 20000, "ignored": []}
 }

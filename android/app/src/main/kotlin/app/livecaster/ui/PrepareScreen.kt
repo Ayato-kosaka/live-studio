@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,10 +86,14 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
                     Spacer(Modifier.weight(1f))
                     DevicePills(device)
                 }
+                val scenes by model.scenes.collectAsStateWithLifecycle()
+                val camera = remember(scenes) { model.controller.activeCamera() }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
+                    // 知らせが長くなっても、倍率のボタンに重ならないように上へ積む。
+                    if (camera != null && !status.cameraOff) ZoomSteps(camera, status.camera.zoom, model.controller::setZoom, Modifier.align(Alignment.End))
                     PrepareNotices(model, settings, status, device)
                     if (!sideways) PrepareTools(model, settings, status, Modifier.fillMaxWidth()) { panel = it }
                 }
@@ -198,6 +203,7 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
                 EngineFailure.PERMISSION -> "カメラとマイクを許可してください。"
                 EngineFailure.ENCODER, EngineFailure.GPU -> "映像を作れません。解像度を下げてください。"
                 EngineFailure.FEED -> "外からの映像が届いていません。"
+                EngineFailure.FACE -> FACE_FAILED
             },
             tone = NoticeTone.DANGER,
             action = "もう一度",
@@ -223,6 +229,8 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
             }
         }
     }
+    insetNotice(status)?.let { InsetNoticeBar(model, it) }
+    if (EngineFailure.FACE in status.problems) NoticeBar(FACE_FAILED, icon = AppIcons.FaceRetouchingNatural)
 }
 
 /** どこへ・どの名前で配信するか。 */

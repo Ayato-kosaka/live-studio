@@ -47,6 +47,9 @@ enum class EngineFailure {
 
     /** 外からの映像（[LiveEngine.setFeed]）が届いていない。カメラの配信は続いている。 */
     FEED,
+
+    /** 顔を探すモデルを動かせない。顔の補正だけが掛からず、配信は続いている。 */
+    FACE,
 }
 
 sealed interface EngineState {
@@ -137,8 +140,11 @@ enum class InsetMode {
 
 /** 小窓が動く映像ではなく写真になっている理由。 */
 enum class PhotoReason {
-    /** この端末では、前後を同時に使えない。または、配信中に初めて置いたので、まだ確かめていない。 */
+    /** この端末では、前後を同時に使えない。 */
     DEVICE,
+
+    /** 配信中に初めて置いたので、同時に使えるかをまだ確かめていない。配信が終わったら確かめる。 */
+    UNPROVEN,
 
     /** 1倍より広い絵を使っている。1倍に戻すと、動く映像に戻る。 */
     WIDE,
@@ -379,6 +385,9 @@ interface LiveEngine : AutoCloseable {
      * 撮るあいだ、主の映像は最後のコマで止まる（[InsetState.shotMs]）。写真でないとき・熱すぎるときは何もしない。
      */
     fun refreshInset()
+
+    /** 前後を同時に使えるかの、残してある結果を捨てて確かめ直す。準備の画面だけ。配信中は何もしない。 */
+    fun recheckInset()
 
     fun setAudioControls(controls: AudioControls)
 

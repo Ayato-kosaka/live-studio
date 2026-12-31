@@ -187,14 +187,14 @@ class DefaultQualityControllerTest {
         thermalLevel < o.thermalLevel || resolution > o.resolution || fps > o.fps || videoBitrateKbps > o.videoBitrateKbps ||
             widgetFps > o.widgetFps || beauty > o.beauty || preview > o.preview
 
+    /** 熱の予測は、使うかどうかがそれまでの入力で変わるので、ここでは見ない（`thermal-headroom-*.json` で確かめる）。 */
     private fun roughLevel(i: ThermalInput, t: ThermalThresholds): ThermalLevel {
         val status = listOfNotNull(i.status, i.cameraStatus).maxOrNull() ?: ThermalStatus.NONE
         val battery = i.batteryC ?: 0f
-        val headroom = i.headroom ?: 0f
         return when {
-            status >= ThermalStatus.CRITICAL || battery >= t.criticalBatteryC || headroom >= t.criticalHeadroom -> ThermalLevel.CRITICAL
-            status >= ThermalStatus.SEVERE || battery >= t.hotBatteryC || headroom >= t.hotHeadroom -> ThermalLevel.HOT
-            status >= ThermalStatus.LIGHT || battery >= t.warmBatteryC || headroom >= t.warmHeadroom -> ThermalLevel.WARM
+            status >= ThermalStatus.CRITICAL || battery >= t.criticalBatteryC -> ThermalLevel.CRITICAL
+            status >= ThermalStatus.SEVERE || battery >= t.hotBatteryC -> ThermalLevel.HOT
+            status >= ThermalStatus.LIGHT || battery >= t.warmBatteryC -> ThermalLevel.WARM
             else -> ThermalLevel.NORMAL
         }
     }

@@ -1,6 +1,8 @@
 package app.livecaster.media.face
 
 import app.livecaster.core.control.BeautyCap
+import app.livecaster.core.control.FacePart
+import app.livecaster.core.control.allows
 import app.livecaster.core.control.ThermalLevel
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FaceShape
@@ -225,7 +227,7 @@ class FaceMathTest {
         repeat(60) { now += 100; note(budget.next(settings, hot, now)) }
         repeat(60) { now += 100; note(budget.next(settings, FaceLab.COOL, now)) }
         assertEquals(listOf("飾粧肌形", "粧肌形", "肌形", "形", "", "形", "肌形", "粧肌形", "飾粧肌形"), seen)
-        assertEquals(2, FaceBudget.keptGroups(FaceLab.quality(ThermalLevel.NORMAL, BeautyCap.LIGHT)))
+        assertEquals(listOf(FacePart.SKIN, FacePart.SHAPE), FacePart.entries.filter(FaceLab.quality(ThermalLevel.NORMAL, BeautyCap.LIGHT)::allows))
     }
 
     @Test

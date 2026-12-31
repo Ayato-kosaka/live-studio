@@ -92,6 +92,7 @@ enum ThermalStep: CaseIterable {
 /// - 戻してすぐ（`relapseWindowMs` のうちに）また熱くなったら、次に戻すまでの待ちを倍にする。最大8倍。
 ///   戻しては落とすのをくり返すと、解像度が変わるたびに視聴者の画が乱れるため
 /// - 値が1つも取れなくなったら、いまの段を保つ。冷えたとは言えないので、戻しも上げもしない
+/// - 熱の予測は、OS の段が light 以上のときだけ使う（iOS に予測は無いが、同じ入力で同じ結果になるように Android とそろえる）
 struct ThermalGovernor: Sendable {
     /// 負荷を戻してから温度に出るまで何分もかかるので、長めに見る。
     static let relapseWindowMs: Int64 = 600_000
@@ -187,8 +188,8 @@ struct ThermalGovernor: Sendable {
             batteryC.value.map {
                 Self.demand($0, warm: t.warmBatteryC - c, hot: t.hotBatteryC - c, critical: t.criticalBatteryC - c)
             },
-            headroom.value.map {
-                Self.demand($0, warm: t.warmHeadroom - h, hot: t.hotHeadroom - h, critical: t.criticalHeadroom - h)
+            (status.value.map { $0 > ThermalStatus.none } == true ? headroom.value : nil).map {
+                Self.demand($0, warm: t.warmHeadroom - h, hot: t.hotHeadroom - h, critical: .infinity)
             },
         ].compactMap(\.self)
         guard let worst = all.map(\.level).max() else { return nil }

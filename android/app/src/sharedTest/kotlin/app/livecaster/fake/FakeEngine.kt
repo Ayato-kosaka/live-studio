@@ -202,6 +202,13 @@ class FakeEngine(
         insetRefreshes++
     }
 
+    var insetRechecks = 0
+        private set
+
+    override fun recheckInset() {
+        insetRechecks++
+    }
+
     override fun setAudioControls(controls: AudioControls) {
         audio = controls
     }

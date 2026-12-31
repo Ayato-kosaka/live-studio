@@ -50,15 +50,17 @@ data class ThermalThresholds(
     val hotBatteryC: Float = 42f,
     val criticalBatteryC: Float = 45f,
     val hysteresisC: Float = 1.5f,
-    /** OS の熱の予測値。1.0 が SEVERE の境目。 */
-    val warmHeadroom: Float = 0.75f,
-    val hotHeadroom: Float = 0.9f,
-    val criticalHeadroom: Float = 1.0f,
+    /**
+     * OS の熱の予測値。公式の目安に合わせる（0.95 が MODERATE、1.0 が SEVERE）。OS の段が NONE のあいだは使わない。
+     * 1.0 を超えた先はどの段に当たるか決まっていないので、予測だけでは CRITICAL にしない。
+     */
+    val warmHeadroom: Float = 0.95f,
+    val hotHeadroom: Float = 1.0f,
     val hysteresisHeadroom: Float = 0.1f,
 ) {
     init {
         require(warmBatteryC < hotBatteryC && hotBatteryC < criticalBatteryC)
-        require(warmHeadroom < hotHeadroom && hotHeadroom < criticalHeadroom)
+        require(warmHeadroom < hotHeadroom)
         require(hysteresisC > 0 && hysteresisHeadroom > 0)
     }
 }
