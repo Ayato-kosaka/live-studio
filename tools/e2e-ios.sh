@@ -50,6 +50,14 @@ run() {
 
 xcodegen generate --spec ios/App/project.yml
 udid=$(xcrun simctl create "e2e $device" "$device")
+# アプリが使わない OS の部品を止める。CI の Mac はメモリーが 7GB で、壁紙とウィジェットの支度だけで使い切り、
+# 通しの試験の相手まで何十秒も止まる。プッシュ通知の係は、つながらないまま記録を書き続けて CPU を1つ使う。
+# 一度起こさないと止められない。はじめて起こすときの支度も、ここで済む。
+xcrun simctl bootstatus "$udid" -b > /dev/null
+for service in PosterBoard chronod apsd healthd searchd intelligenceplatformd mediaanalysisd photoanalysisd ScreenTimeAgent nanotimekitcompaniond; do
+  xcrun simctl spawn "$udid" launchctl disable "user/foreground/com.apple.$service"
+done
+xcrun simctl shutdown "$udid"
 common=(-project ios/App/LiveCaster.xcodeproj -scheme LiveCaster -destination "platform=iOS Simulator,id=$udid" -derivedDataPath ios/App/build/DerivedData)
 run build xcodebuild build-for-testing "${common[@]}"
 code=0
