@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -24,12 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import app.livecaster.core.control.QualityLimit
 import app.livecaster.device.DeviceState
 import app.livecaster.live.LiveStatus
 import app.livecaster.media.EngineFailure
@@ -93,9 +94,11 @@ fun DimScreen(model: AppViewModel, status: LiveStatus, device: DeviceState, onWa
             val lines = listOfNotNull(
                 if (connected) null else "つなぎ直しています",
                 if ((status.problems - EngineFailure.FEED).isEmpty()) null else "カメラかマイクが止まっています",
-                if (status.quality?.limits?.contains(QualityLimit.THERMAL) == true) "本体が熱くなっています" else null,
+                status.heatText(),
             )
-            lines.forEach { Text(it, style = MaterialTheme.typography.titleMedium, color = Palette.Warning) }
+            lines.forEach {
+                Text(it, style = MaterialTheme.typography.titleMedium, color = Palette.Warning, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(
                     if (status.audio.micMuted) AppIcons.MicOff else AppIcons.Mic,

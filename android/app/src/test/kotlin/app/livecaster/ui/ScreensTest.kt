@@ -52,8 +52,10 @@ import app.livecaster.core.metrics.SessionInsights
 import app.livecaster.core.metrics.SessionSummary
 import app.livecaster.core.profile.NetworkKind
 import app.livecaster.core.scene.CameraFacing
+import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.Makeup
 import app.livecaster.core.scene.Opening
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.Scene
@@ -383,6 +385,48 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         rule.waitForIdle()
         rule.onNodeWithText("補正は、前のカメラの顔に掛かります").assertExists()
         shot("05-effects-inset")
+    }
+
+    /** 熱の知らせは、配信画面・省電力・配信の状態で同じ文になり、何も落としていなければどこにも出ない。 */
+    @Test
+    fun heatNotices() {
+        val (app, _) = launchApp {
+            graph.keys.save(Secret("abcd-efgh-1234"))
+            change { it.copy(effects = EffectSettings(makeup = Makeup("rose", 0.8f), smoothing = 0.5f)) }
+        }
+        app.controllerStart()
+        fun heat(status: ThermalStatus) {
+            app.device.state.value = app.device.state.value.copy(thermal = status)
+            rule.waitForIdle()
+        }
+        fun everywhere(text: String?) {
+            fun check() = if (text == null) {
+                rule.onNodeWithText("本体が", substring = true).assertDoesNotExist()
+            } else {
+                rule.onNodeWithText(text, substring = true).assertExists()
+            }
+            check()
+            press("省電力")
+            rule.waitForIdle()
+            check()
+            shot("22b-heat-dim")
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+            rule.onAllNodes(hasClickAction() and hasText("Mbps", substring = true))[0].performClick()
+            rule.waitForIdle()
+            if (text == null) check() else rule.onNodeWithText("${text}冷めると戻ります。").assertExists()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+        }
+        heat(ThermalStatus.LIGHT)
+        pass(minutes = 2)
+        everywhere(null)
+        heat(ThermalStatus.MODERATE)
+        pass(minutes = 2)
+        everywhere("本体が温まってきたので、メイクを止めています。")
+        heat(ThermalStatus.SEVERE)
+        shot("22c-heat")
+        everywhere("本体が熱いので、24コマに下げ、メイク・肌の補正を止めています。")
     }
 
     /** 準備では軽く押すと入れ替え、引くと動く。 */

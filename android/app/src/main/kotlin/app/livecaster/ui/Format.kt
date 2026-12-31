@@ -3,7 +3,10 @@ package app.livecaster.ui
 import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.control.QualityTarget
 import app.livecaster.core.control.Resolution
+import app.livecaster.core.control.ThermalLevel
 import app.livecaster.core.youtube.Privacy
+import app.livecaster.live.HeatCut
+import app.livecaster.live.LiveStatus
 import app.livecaster.live.StartFailure
 import java.time.Instant
 import java.time.ZoneId
@@ -113,3 +116,28 @@ fun ChatEvent.body(): String = when (this) {
     is ChatEvent.Notice -> text
     is ChatEvent.Deleted, is ChatEvent.UserBanned -> ""
 }
+
+/**
+ * 熱のために落としているものを1文で。何も落としていなければ null。
+ * 配信中の画面・省電力表示・配信の状態は、どれもこの文をそのまま出す。
+ */
+fun LiveStatus.heatText(): String? {
+    val quality = quality ?: return null
+    if (heat.isEmpty()) return null
+    val size = listOfNotNull(
+        "${quality.resolution.shortSide}p".takeIf { HeatCut.RESOLUTION in heat },
+        "${quality.fps}コマ".takeIf { HeatCut.FPS in heat },
+    )
+    val face = listOf(HeatCut.ACCESSORY to "飾り", HeatCut.MAKEUP to "メイク", HeatCut.SKIN to "肌の補正", HeatCut.SHAPE to "顔の形の補正").filter { it.first in heat }
+    // 顔の形は最後まで残すので、それまで消えていれば、使っていた分は全部消えている。
+    val names = if (face.size > 1 && HeatCut.SHAPE in heat) listOf("顔の補正") else face.map { it.second }
+    val stopped = names + listOfNotNull("字幕".takeIf { HeatCut.CAPTIONS in heat })
+    val parts = listOfNotNull(
+        (size.joinToString("・") + "に" to "下げ").takeIf { size.isNotEmpty() },
+        (stopped.joinToString("・") + "を" to "止め").takeIf { stopped.isNotEmpty() },
+        ("小窓を写真に" to "し").takeIf { HeatCut.INSET in heat },
+    )
+    val cause = if (quality.thermalLevel >= ThermalLevel.HOT) "本体が熱いので、" else "本体が温まってきたので、"
+    return parts.joinToString("、", prefix = cause, postfix = "ています。") { it.first + it.second }
+}
+

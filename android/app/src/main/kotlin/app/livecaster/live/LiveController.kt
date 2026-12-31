@@ -178,7 +178,7 @@ class LiveController(
     private var madeBroadcastId: String? = null
     private var ignoreSuggestion = false
     private var previewWanted = false
-    private var shownEffects = EffectSettings()
+    private val shownEffects = MutableStateFlow(EffectSettings())
     private val stage = MutableStateFlow(StageNow())
     private var openingJob: Job? = null
     private var draining: Job? = null
@@ -216,9 +216,15 @@ class LiveController(
             combine(settings.map { it.effects }, remote) { effects, config ->
                 if (config.isOn(Feature.BEAUTY)) effects else EffectSettings()
             }.distinctUntilChanged().collect {
-                shownEffects = it
+                shownEffects.value = it
                 engine.setEffects(it)
             }
+        }
+        scope.launch {
+            val quality = current.map { it.quality }.distinctUntilChanged()
+            combine(quality, suggested, shownEffects, shown, engine.inset) { now, suggestion, effects, scene, inset ->
+                if (now == null || suggestion == null) emptySet() else heatCuts(now, suggestion.config.target, effects, scene, inset)
+            }.distinctUntilChanged().collect { cuts -> current.update { it.copy(heat = cuts) } }
         }
         // 手で決めるのを止められたら、いまの分も自動に戻す。
         scope.launch { remote.collect { if (!it.isOn(Feature.MANUAL_CAMERA)) changeCamera { now -> now } } }
@@ -947,7 +953,7 @@ class LiveController(
         val network = publish.network.copy(atMs = now, connected = publish.network.connected && current.value.publish is PublishState.Live)
         control(live, network)
         live.sceneUse.tick(scenes.collection.value.activeSceneId)
-        live.effectUse.tick(shownEffects)
+        live.effectUse.tick(shownEffects.value)
         live.markChanges(featuresInUse(live), engine.problems.value.active)
         live.log.append(sample(live, now, network))
         current.update { it.copy(sentKbps = network.sentKbps) }
@@ -958,7 +964,7 @@ class LiveController(
         val now = current.value
         val prepared = checkNotNull(preparedFor)
         return shown.value.featuresInUse() + setOfNotNull(
-            Feature.BEAUTY.takeUnless { shownEffects.isNeutral },
+            Feature.BEAUTY.takeUnless { shownEffects.value.isNeutral },
             Feature.BGM.takeIf { now.audio.bgm != null },
             Feature.NOISE_REDUCTION.takeIf { now.audio.noiseReduction },
             Feature.EXTERNAL_MIC.takeIf { now.audio.microphone != null },

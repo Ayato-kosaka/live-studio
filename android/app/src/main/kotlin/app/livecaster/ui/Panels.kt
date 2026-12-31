@@ -324,13 +324,13 @@ fun StatusPanel(status: LiveStatus, device: DeviceState, onClose: () -> Unit) {
     BottomPanel("配信の状態", onClose) {
         val quality = status.quality
         if (quality != null) {
-            val limits = quality.limits
+            val heat = status.heatText()
             Fact(
                 "画質",
                 "${resolutionText(quality.resolution)}・${quality.fps}コマ",
                 note = when {
-                    QualityLimit.THERMAL in limits -> "本体の熱に合わせて下げています。冷めると戻ります。"
-                    QualityLimit.NETWORK in limits -> "回線に合わせて下げています。空くと戻ります。"
+                    heat != null -> "${heat}冷めると戻ります。"
+                    QualityLimit.NETWORK in quality.limits -> "回線に合わせて下げています。空くと戻ります。"
                     else -> null
                 },
             )
