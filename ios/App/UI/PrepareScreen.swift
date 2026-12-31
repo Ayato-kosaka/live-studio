@@ -36,7 +36,12 @@ struct PrepareScreen: View {
                     DevicePills(device: model.device)
                 }
                 Spacer()
+                // 知らせが長くなっても、倍率のボタンに重ならないように上へ積む。
+                if !model.status.camera.off, let camera = model.activeCamera {
+                    ZoomSteps(camera: camera).frame(maxWidth: .infinity, alignment: .trailing)
+                }
                 notice
+                if let notice = insetNotice(model.status) { NoticeView(notice: notice, nowMs: model.nowMs) { _ in } }
                 if !sideways { tools }
             }
             .padding(12)

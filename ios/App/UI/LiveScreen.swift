@@ -314,7 +314,9 @@ struct DimScreen: View {
                     }
                 }
                 .foregroundStyle(Color(hex: 0xB9C2C9))
-                ForEach(dimLines(status), id: \.self) { Text($0).font(.headline).foregroundStyle(Palette.warning) }
+                ForEach(dimLines(status), id: \.self) {
+                    Text($0).font(.headline).foregroundStyle(Palette.warning).multilineTextAlignment(.center).padding(.horizontal, 32)
+                }
                 HStack(spacing: 12) {
                     Image(systemName: status.micMuted ? "mic.slash.fill" : "mic.fill")
                         .foregroundStyle(status.micMuted ? Palette.live : Palette.quiet)

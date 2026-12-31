@@ -295,6 +295,18 @@ struct FaceNumbersTests {
         var steps: [Step]
     }
 
+    /// 画面の知らせ（`FacePart`）が、映像で実際に消したものと食い違わない。
+    @Test func 知らせに使う判定が映像と同じ() {
+        for level in ThermalLevel.allCases {
+            for beauty in [BeautyCap.off, .light, .full] {
+                var q = quality()
+                (q.thermalLevel, q.beauty) = (level, beauty)
+                let kept = FaceBudget.keptGroups(q)
+                #expect(FacePart.allCases.map(q.allows) == FacePart.allCases.indices.map { $0 >= FacePart.allCases.count - kept }, "\(level) \(beauty)")
+            }
+        }
+    }
+
     @Test func 熱と設定からの強さが同じ() throws {
         let sample = try Self.read(Heat.self, "heat.json")
         var budget = FaceBudget()

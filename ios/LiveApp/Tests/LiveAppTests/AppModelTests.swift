@@ -142,6 +142,18 @@ struct AppModelTests {
         await app.end()
     }
 
+    /// 「補正前を見る」のあとに同じおすすめを押し直したら、保存した値が同じでも、映像に補正が戻る。
+    @Test func choosingTheSameEffectsAgainEndsTheComparison() async throws {
+        let app = await ModelApp()
+        let chosen = try EffectSettings(smoothing: 0.5)
+        app.model.setEffects(chosen)
+        await app.until("補正が映像に出る") { app.parts.fakeEngine.told.withLock { $0.effects } == chosen }
+        app.model.showEffects(EffectSettings())
+        await app.until("補正前が見える") { app.parts.fakeEngine.told.withLock { $0.effects } == EffectSettings() }
+        app.model.setEffects(chosen)
+        await app.until("補正が戻る") { app.parts.fakeEngine.told.withLock { $0.effects } == chosen }
+    }
+
     @Test func accountNeedsATitleAndTheKidsAnswer() async {
         let app = await ModelApp(signIn: true)
         let model = app.model

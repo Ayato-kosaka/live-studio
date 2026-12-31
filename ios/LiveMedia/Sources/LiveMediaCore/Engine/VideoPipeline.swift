@@ -45,6 +45,8 @@ final class VideoPipeline: @unchecked Sendable {
         /// 動画と曲の貼り付けの音。流していなければ nil。
         case playlistAudio((any PcmSource)?)
         case cameraPressure(ThermalStatus?)
+        /// 熱でもう1台のカメラを閉じた・戻した。
+        case heldInset(HeldInset?)
         /// 端末の画面を撮る拡張（F-20）に頼む形。いまの配信で1度も場面に出していなければ nil。
         case screen(ScreenShape?)
     }
@@ -127,6 +129,7 @@ final class VideoPipeline: @unchecked Sendable {
     private var shown: (facing: CameraFacing, source: SceneComposer.Source)?
     /// 小窓の最後のコマ。熱でもう1台のカメラを閉じているあいだ、写真として出す。
     private var still: (facing: CameraFacing, source: SceneComposer.Source)?
+    private var heldInset: HeldInset?
     private var feeds: [FeedSource: OpenFeed] = [:]
     private var pictures: [String: (picture: LayerPicture, image: any MediaImage)] = [:]
     private var focused: (point: FocusPoint, at: FocusPoint)?
@@ -395,6 +398,11 @@ final class VideoPipeline: @unchecked Sendable {
         }
         // 小窓を外した・前後を入れ替えたら、古い写真は使わない。
         if still?.facing != wantedPip { still = nil }
+        let held: HeldInset? = wantedPip == nil || plan.pip != nil ? nil : still == nil ? .missing : .photo
+        if held != heldInset {
+            heldInset = held
+            onEvent(.heldInset(held))
+        }
         for facing in before.open.subtracting(plan.open) {
             sources[facing] = nil
             onEvent(.problem(place: Self.place(facing), nil))

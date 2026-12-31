@@ -84,6 +84,13 @@ extension EngineFailure {
     }
 }
 
+/// 小窓が動く映像ではないあいだ、準備の画面に出す理由。配信中は、熱の知らせの1文に含める。
+/// iPhone で小窓が写真になるのは、熱のときだけ（1倍より広い絵でも、前後を同時に使える）。冷めれば自分で戻るので、押す操作は無い。
+public func insetNotice(_ status: LiveStatus) -> ScreenNotice? {
+    guard let how = status.heat.contains(.inset) ? "写真にして" : status.heat.contains(.insetHidden) ? "止めて" : nil else { return nil }
+    return ScreenNotice(text: "端末が熱いため、小窓を\(how)います。冷めたら動く映像に戻します。", tone: .info, icon: "thermometer.high")
+}
+
 /// 配信中の知らせ。いちばん先に知らせることから2つまで。
 public func liveNotices(
     status: LiveStatus, device: DeviceState, chat: ChatConnection?, scene: Scene? = nil, externalCamera: ExternalCameraState = .off
@@ -130,11 +137,8 @@ public func liveNotices(
         ))
     }
     if let quality = status.quality, status.publish.isLive {
-        if quality.thermalLevel >= .hot {
-            notices.append(ScreenNotice(text: "本体が熱いので、\(quality.resolution.shortSide)p・\(quality.fps)コマに下げ、顔の補正を止めています。", icon: "thermometer.high"))
-        } else if quality.beauty < .full {
-            notices.append(ScreenNotice(text: "本体が温まってきたので、顔の補正を軽くしています。", icon: "thermometer.medium"))
-        } else if quality.limits.contains(.network) {
+        if let text = status.heatText { notices.append(ScreenNotice(text: text, icon: "thermometer.high")) }
+        if quality.limits.contains(.network) {
             notices.append(ScreenNotice(text: "回線が細いので、画質を下げています。", icon: "cellularbars"))
         }
     }
@@ -147,7 +151,8 @@ public func liveNotices(
     switch chat {
     case .quotaExhausted: notices.append(ScreenNotice(text: "今日はコメントをこれ以上読めません。配信は続いています。", icon: "text.bubble"))
     case .authRequired: notices.append(ScreenNotice(text: "コメントを読めません。配信のあとにログインし直してください。", icon: "text.bubble"))
-    default: break
+    // 送信も切れているあいだは、上のつなぎ直しの知らせだけにする。
+    default: if status.publish.isLive, let text = status.chatStalledText { notices.append(ScreenNotice(text: text, tone: .info, icon: "text.bubble")) }
     }
     if status.bgmFailed { notices.append(ScreenNotice(text: "BGM の曲を開けません。「ほか」の「音」で選び直してください。", icon: "music.note")) }
     if status.captions == .unavailable { notices.append(ScreenNotice(text: "字幕を出せません。声は配信に入っています。", icon: "captions.bubble")) }
@@ -163,13 +168,38 @@ public func dimLines(_ status: LiveStatus) -> [String] {
     var lines: [String] = []
     if !status.publish.isLive, !status.isHolding { lines.append("つなぎ直しています") }
     if !status.problems.subtracting([.feed]).isEmpty { lines.append("カメラかマイクが止まっています") }
-    if status.quality?.limits.contains(.thermal) == true { lines.append("本体が熱くなっています") }
+    if let heat = status.heatText { lines.append(heat) }
     return lines
 }
 
 extension LiveStatus {
     /// 遅らせて送る分を溜めていて、まだ何も届いていない（映像を作り直したときの、つなぎ直しも含む）。
     var isHolding: Bool { delayMs > 0 && (publish == .delayed || publish == .connecting) }
+
+    /// 熱のために落としているものを1文で。何も落としていなければ nil。
+    /// 配信中の画面・省電力表示・配信の状態は、どれもこの文をそのまま出す。
+    public var heatText: String? {
+        guard let quality, !heat.isEmpty else { return nil }
+        let size = [
+            heat.contains(.resolution) ? "\(quality.resolution.shortSide)p" : nil,
+            heat.contains(.fps) ? "\(quality.fps)コマ" : nil,
+        ].compactMap(\.self)
+        var face = [(HeatCut.accessory, "飾り"), (.makeup, "メイク"), (.skin, "肌の補正"), (.shape, "顔の形の補正")].filter { heat.contains($0.0) }.map(\.1)
+        // 顔の形は最後まで残すので、それまで消えていれば、使っていた分は全部消えている。
+        if face.count > 1, heat.contains(.shape) { face = ["顔の補正"] }
+        let stopped = face + [heat.contains(.captions) ? "字幕" : nil, heat.contains(.insetHidden) ? "小窓" : nil].compactMap(\.self)
+        let parts = [
+            size.isEmpty ? nil : "\(size.joined(separator: "・"))に下げ",
+            stopped.isEmpty ? nil : "\(stopped.joined(separator: "・"))を止め",
+            heat.contains(.inset) ? "小窓を写真にし" : nil,
+        ].compactMap(\.self)
+        return "\(quality.thermalLevel >= .hot ? "本体が熱いので" : "本体が温まってきたので")、\(parts.joined(separator: "、"))ています。"
+    }
+
+    /// コメントのやり直しが続いているとき。送信も切れていたら、「配信は続いています」とは書かない。
+    public var chatStalledText: String? {
+        chatStalled ? "コメントを読み直しています。\(publish.isLive ? "配信は続いています。" : "")" : nil
+    }
 }
 
 extension PublishState {

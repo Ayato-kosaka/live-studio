@@ -119,6 +119,10 @@ struct CommentsScreen: View {
         VStack(spacing: 10) {
             DevelopedWithYouTube()
             Choice(options: filters, selected: filter, label: label) { filter = $0 }.padding(.horizontal, 20)
+            // 何も無いときは、真ん中の文が同じことを言う。
+            if !events.isEmpty, let text = model.status.chatStalledText {
+                NoticeBar(text: text, tone: .info, icon: "text.bubble").padding(.horizontal, 20)
+            }
             if filter == .support, let totals = supportText(model.status.support) {
                 Text(totals).font(.subheadline).monospacedDigit().foregroundStyle(Palette.textMuted)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)

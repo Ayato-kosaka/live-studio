@@ -304,6 +304,14 @@ public struct AudioInput: Equatable, Sendable, Identifiable {
     }
 }
 
+/// 熱でもう1台のカメラを閉じているあいだの、小窓の見え方。
+public enum HeldInset: Sendable {
+    /// 最後のコマを写真として出している。
+    case photo
+    /// 熱いまま始めたので、出せるコマがまだ無い。
+    case missing
+}
+
 /// 1秒ごとの数。累計は `start()` から。
 public struct EngineStats: Equatable, Sendable {
     public var capturedFps: Float
@@ -317,6 +325,8 @@ public struct EngineStats: Equatable, Sendable {
     public var bgmFailed: Bool
     /// カメラの圧力。`ThermalInput.cameraStatus` にそのまま渡す。
     public var cameraStatus: ThermalStatus?
+    /// 小窓が動く映像で出ている・置いていないなら nil。
+    public var heldInset: HeldInset?
 
     public init(
         capturedFps: Float = 0,
@@ -325,7 +335,8 @@ public struct EngineStats: Equatable, Sendable {
         composeMsP95: Float? = nil,
         micPeak: Float = 0,
         bgmFailed: Bool = false,
-        cameraStatus: ThermalStatus? = nil
+        cameraStatus: ThermalStatus? = nil,
+        heldInset: HeldInset? = nil
     ) {
         self.capturedFps = capturedFps
         self.encodedFps = encodedFps
@@ -334,6 +345,7 @@ public struct EngineStats: Equatable, Sendable {
         self.micPeak = micPeak
         self.bgmFailed = bgmFailed
         self.cameraStatus = cameraStatus
+        self.heldInset = heldInset
     }
 }
 

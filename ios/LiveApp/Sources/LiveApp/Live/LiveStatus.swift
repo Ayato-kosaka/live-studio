@@ -70,6 +70,8 @@ public struct LiveStatus: Equatable, Sendable {
     public var problems: Set<EngineFailure> = []
     public var publish = PublishState.idle
     public var quality: QualityState?
+    /// 熱のために落としているもののうち、使っているもの。文にするのは `heatText`。
+    public var heat: Set<HeatCut> = []
     /// 配信を始めた時刻。つなぎ直しても変わらない。
     public var startedAtMs: Int64?
     public var broadcast: Broadcast?
@@ -107,6 +109,8 @@ public struct LiveStatus: Equatable, Sendable {
     public var delayMs: Int64 = 0
     /// 題の変更・終了などで、YouTube に届かなかった操作がある。
     public var apiProblem = false
+    /// コメントを読めないまま、しばらくやり直しが続いている。
+    public var chatStalled = false
 
     public init() {}
 

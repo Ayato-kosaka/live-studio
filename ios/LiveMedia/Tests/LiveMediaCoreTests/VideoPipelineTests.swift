@@ -63,6 +63,8 @@ private struct Rig {
 
     private final class AskBox: Sendable { let pipeline = Mutex<VideoPipeline?>(nil) }
 
+    var heldInsets: [HeldInset?] { events.all.compactMap { if case .heldInset(let held) = $0 { .some(held) } else { nil } } }
+
     /// カメラから30fpsで届き続ける。
     func run(_ ms: Int64) {
         let end = world.nowNs + ms * ns
@@ -381,6 +383,18 @@ struct VideoPipelineTests {
         rig.run(200)
         #expect(rig.renderer.lastJob?.labels == ["BACK"])
         #expect(screen.state.withLock { $0.shown } > 0)
+        #expect(rig.heldInsets == [.photo, nil, .photo, nil])
+    }
+
+    @Test func 熱いまま始めたら_写真にするコマが無いと知らせる() {
+        var hot = quality()
+        hot.thermalLevel = .hot
+        let pip = Layer.cameraPip(.init(id: "pip", frame: Frame(x: 0.6, y: 0.6, width: 0.3, height: 0.3)))
+        let rig = Rig(Scene(id: "s", name: "s", layers: [camera, pip]), quality: hot)
+        rig.run(200)
+        #expect(rig.heldInsets == [.missing])
+        rig.set { $0.quality.thermalLevel = .normal }
+        #expect(rig.heldInsets == [.missing, nil])
     }
 
     @Test func 触った場所をカメラの絵の中の位置に直して1度だけ頼む() throws {

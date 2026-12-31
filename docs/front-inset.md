@@ -96,6 +96,9 @@ OS の宣言（`getConcurrentCameraIds`）は、使えるかどうかの判断�
 - 操作は Android と同じ: 準備は引いて動かす、配信中は0.5秒押してから、2本指で大きさ、軽く押すと入れ替え。計算は `LiveApp/Scene/InsetFraming`、指の受け皿は `ios/App/UI/InsetControls`
 - 入れ替えは `LiveController.flipCamera()`。開き直さず、主に合わせた撮り方だけを入れ替える
 - HOT 以上では小窓のカメラを閉じ、最後のコマを写真として出す（`OptionalLoad.secondCamera`）。冷めたら戻す
+- 写真になる理由は熱だけ。1倍より広い絵でも前後を同時に使えるので、Android の `WIDE` は無く、試す段が無いので `UNPROVEN`・`TROUBLE` も無い。準備の画面には理由の1行（`insetNotice`）、配信中は熱の知らせの1文に含める。冷めれば自分で戻るので、押す操作は出さない
+- 熱いまま始めて、写真にするコマがまだ無いときは、小窓は出ない（`HeldInset.missing`）。「小窓を止めています」と書き分ける
+- 配信を終えると、倍率は1倍に戻す。倍率のボタンは準備の画面にも出す
 - シミュレーターでは仮のカメラ（`SimulatedCameras`）が前後を同時に出す。操作と合成はここまで確かめ、本物のカメラ2台・コマ数・熱は実機待ち
 
 ## まだ作っていないこと

@@ -419,6 +419,60 @@ struct LiveControllerTests {
         #expect(app.engine.told.withLock { $0.quality?.resolution } == .p1080)
     }
 
+    @Test func endingBringsTheZoomBack() {
+        let app = TestApp()
+        app.liveWithKey()
+        app.tell { await $0.setZoom(0.5) }
+        #expect(app.engine.told.withLock { $0.camera.zoom } == 0.5)
+        app.tell { await $0.end(completeBroadcast: true) }
+        app.time.advance(ms: 1_000)
+        #expect(app.status.stage == .preparing && app.status.camera.zoom == 1)
+        #expect(app.engine.told.withLock { $0.camera.zoom } == 1)
+    }
+
+    /// 準備の画面でも、熱で小窓が写真になった理由を出し、冷めたら開き直さずに戻す。
+    @Test func theInsetFollowsTheHeatWhilePreparing() throws {
+        let app = TestApp()
+        app.changeScene { try $0.withPip(true) }
+        app.tell { await $0.openPreview() }
+        app.device.change { $0.thermal = .severe }
+        app.time.runCurrent()
+        app.engine.statsSource.send(EngineStats(heldInset: .photo))
+        app.time.runCurrent()
+        #expect(app.engine.told.withLock { $0.quality?.thermalLevel } == .hot)
+        #expect(insetNotice(app.status)?.text == "端末が熱いため、小窓を写真にしています。冷めたら動く映像に戻します。")
+        app.device.change { $0.thermal = ThermalStatus.none }
+        app.engine.statsSource.send(EngineStats())
+        app.time.runCurrent()
+        #expect(app.engine.told.withLock { $0.quality?.thermalLevel } == .normal)
+        #expect(insetNotice(app.status) == nil)
+        app.liveWithKey()
+        #expect(app.engine.told.withLock { $0.prepared.count } == 1, "熱が変わっただけでは、カメラを開き直さない")
+    }
+
+    @Test func tellsWhenCommentsStayUnreadable() {
+        let app = TestApp(signIn: true)
+        app.liveWithAccount()
+        app.chat.connection(.retrying)
+        app.time.advance(ms: 20_000)
+        #expect(!app.status.chatStalled, "すぐ直ることが多い")
+        app.chat.connection(.live)
+        app.time.advance(ms: 1_000)
+        app.chat.connection(.retrying)
+        app.time.advance(ms: 29_000)
+        #expect(!app.status.chatStalled)
+        app.time.advance(ms: 2_000)
+        #expect(app.status.chatStalled)
+        app.chat.connection(.live)
+        app.time.runCurrent()
+        #expect(!app.status.chatStalled)
+        app.chat.connection(.retrying)
+        app.time.advance(ms: 31_000)
+        app.tell { await $0.end(completeBroadcast: true) }
+        app.time.advance(ms: 1_000)
+        #expect(!app.status.chatStalled)
+    }
+
     @Test func releasesTheCameraInTheBackgroundOnlyWhenNotLive() {
         let app = TestApp()
         app.tell { await $0.openPreview() }

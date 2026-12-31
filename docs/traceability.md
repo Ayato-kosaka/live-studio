@@ -162,7 +162,7 @@ Mac（Xcode 26.6）で組み立て、シミュレーター（iPhone 11 Pro・iOS
 | F-07 ブラウザウィジェット | `Platform/WidgetPainter`（WKWebView の画を渡す）、開く・回数は `Picture/WidgetPlan` | `PartsTests` | 画面は未確認。実機待ち（取り出しの重さと熱） |
 | F-09 コメントの取得は1か所 | `Live/LiveController` → LiveCore `DefaultChatHub` | `LiveControllerTests`・`AppModelTests` | 画面で確認 |
 | F-10 固定・送信・非表示・追放 | `UI/CommentsScreen`・`UI/ActingChannel` → `Model/AppModel`・`Live/Moderation` | `PartsTests`・`AppModelTests`・`PolicyTests` | 固定は画面で確認。ほかの操作は板が開くまで |
-| F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests` | 画面は未確認 |
+| F-13 使う人に合わせた調整 | `UI/PrepareScreen`・`UI/SettingsScreen` → `Live/LiveController` | `LiveControllerTests`（最後に使った設定を変えないことを含む） | 画面は未確認 |
 | F-14 記録とまとめ・JSON | `UI/RecapScreen` → `Live/LiveController+Records` → `Store/HistoryStore`・LiveStore `SessionBook`・`History`、LiveCore `FileSessionLog` | `LiveControllerTests`・`RecordTests`（小窓・補正・熱の段が表に入る・落ちたあとに一覧と合計が戻る・二度鳴らない・1秒以内に書く・空きが無くても続く）、LiveStore `SchemaTests`（作成の文と同じ表・移行・壊れたとき）・`SharedCaseTests`（`testdata/db` の両 OS の見本）・`HistoryTests` | まとめは画面で確認。JSON の書き出しは画面は未確認 |
 | 端末のデータの期限と消去（仕様8章） | `UI/SettingsScreen`・`App/LiveCasterApp`（`Housekeeping`）・`App/Boot` → `Model/AppModel+Data` → `Store/LocalStorage`・LiveStore `History` | `RecordTests`（28日・配信中のログアウト・全部消す）、LiveStore `SharedCaseTests`（`purge/`） | 画面は未確認。実機待ち（OS に起こされる消去・キーチェーン・ウィジェットのページの記憶） |
 | 前の版からの上書き | `App/Boot` → `AppServices.assemble` → `Store/SettingsStore`・`Store/Secrets`・LiveStore `Studio`・`History`（取り込み） | `UpgradeTests`（データベースにする前の形の保存ファイル `testdata/upgrade/`） | Linux で確認。実機待ち（TestFlight での上書き） |
@@ -193,7 +193,7 @@ Mac で組み立て、シミュレーターで次を動かした: `ApplePartsTes
 | F-04 カメラと消音 | `Engine/CameraPlan`・`Engine/VideoPipeline` → `CaptureCameras`・`EngineMicrophone` | `CameraPlanTests`・`VideoPipelineTests`・`EngineTests` | 実機待ち（前後同時・向き・割り込みからの戻り） |
 | F-05 顔の補正・メイク・フィルター | `UI/EffectsPanel`・`EffectDials` → `Engine/FaceDesk`・`FaceScout`・`Look/Face/` → `LiveFace`（顔の点）・`Shaders/Face.metal`・`Compose.metal`・`MetalFaces` | `FaceNumbersTests`（Android と同じ数値）・`FaceDeskTests`・`FaceShaderTests`（シェーダーを CPU で動かす）・`EffectDialTests`、Mac の `FaceLookTests`（本物のモデルと Metal） | 実機待ち（見た目・GPU の重さ） |
 | F-08 BGM・F-29 音 | `Audio/` → `EngineMicrophone`・`AssetMediaReader` | `MixingTests`・`PcmTests`・`NoiseTests`・`AudioProgramTests`・`SoundEngineTests` | 実機待ち（聞こえ方・マイクの切替） |
-| F-11 熱・回線の自動制御 | LiveCore の判断を `Engine/VideoPipeline`・`CameraPlan` が受ける | `VideoPipelineTests`・`CameraPlanTests` | 実機待ち（境目の温度） |
+| F-11 熱・回線の自動制御 | LiveCore の判断を `Engine/VideoPipeline`・`CameraPlan` が受ける | `VideoPipelineTests`・`CameraPlanTests`、LiveApp `HeatCutsTests`（知らせの文）・`LiveControllerTests` | 実機待ち（境目の温度） |
 | F-12 録画 | `Record/Mp4Writer`・`Record/Recorder` | `RecorderTests`・`SampleFormatTests`・`SinkHubTests`（ffprobe で照合。分割・空き不足・書き込みの遅れ・前回の書きかけの片づけ） | 実機待ち（長時間） |
 | F-17 外部カメラ | LiveStream `Receive/` → `Feed/ExternalCamera`・`Feed/EncodedFeed` → `ToolboxDecoders`・`NetworkAddresses` | `ReceiverTests`（ffmpeg から受ける・合言葉・壊れた入力）・`PlayoutTests`・`EncodedFeedTests` | 実機待ち（市販のカメラ・ローカルネットワークの許可） |
 | F-20 画面の配信 | `Screen/ScreenSender`・`ScreenReceiver`・`ScreenLink`、裏での受け渡しは `Engine/VideoPipeline` → `LiveMediaBroadcast`・`ios/Broadcast` | `ScreenSenderTests`・`ScreenLinkTests`（送信から受信までを本物の回線で通す）・`VideoPipelineTests`・`EngineTests`・`ReceiverTests` | 実機待ち（拡張のメモリの上限・端末内の回線・向き・端末の音）。ほかのアプリの上ではカメラの小窓を重ねられない |

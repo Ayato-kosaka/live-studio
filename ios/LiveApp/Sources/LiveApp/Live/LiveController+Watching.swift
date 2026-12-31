@@ -34,6 +34,7 @@ extension LiveController {
             jobs.append(follow([chat.state.changes], { _ in chat.state.value.connection }) { me, connection in
                 if connection == .quotaExhausted || connection == .authRequired { me.mark(.chatStopped, connection.rawValue) }
             })
+            job { await $0.watchStalledChat(chat) }
         }
         job { await $0.keepRecords() }
         guard let api = live.api, let broadcast else { return }
@@ -76,6 +77,20 @@ extension LiveController {
         if preparedFor?.codec == .hevc { used.insert(.hevc) }
         if let quality = status.quality, quality.fps > 30 || quality.resolution > .p1080 { used.insert(.highQuality) }
         return used
+    }
+
+    /// 1回のやり直しはすぐ直ることが多いので、続いたときだけ知らせる。
+    private func watchStalledChat(_ chat: any ChatHub) async {
+        let state = chat.state
+        while !Task.isCancelled {
+            guard (try? await state.first { $0.connection == .retrying }) != nil else { return }
+            let recovered = try? await withTimeout(ms: Timing.chatStalledMs, clock: parts.clock) { try await state.first { $0.connection != .retrying } }
+            if Task.isCancelled { return }
+            if recovered != nil { continue }
+            update { $0.chatStalled = true }
+            guard (try? await state.first { $0.connection != .retrying }) != nil else { return }
+            update { $0.chatStalled = false }
+        }
     }
 
     private func markConnection(_ live: LiveSession) async {

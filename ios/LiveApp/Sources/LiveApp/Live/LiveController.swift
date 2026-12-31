@@ -70,6 +70,8 @@ public actor LiveController {
         static let drainSlackMs: Int64 = 60_000
         /// 端末の時計と YouTube の時計のずれとして見込む分。
         static let clockSlackMs: Int64 = 10_000
+        /// コメントのやり直しがこれだけ続いたら、画面に知らせる。
+        static let chatStalledMs: Int64 = 30_000
     }
 
     private static let minKbps = 1_000
@@ -201,6 +203,12 @@ public actor LiveController {
                 me.trialEffects = nil
                 engine.setEffects(effects)
             },
+            follow([status.changes, suggestion.changes, settings.state.changes, scenes.collection.changes, engine.stats.changes], { $0.heatNow() }) { me, cuts in
+                me.update { $0.heat = cuts }
+            },
+            follow([device.state.changes, engine.stats.changes], {
+                [$0.device.state.value.thermal, engine.stats.value.cameraStatus]
+            }, skipsFirst: true) { me, _ in me.followHeatWhilePreparing() },
             // 手で決めるのを止められたら、いまの分も自動に戻す。
             follow([remote.changes], { $0.remote.value.isOn(.manualCamera) }) { me, _ in me.changeCamera { _ in } },
             follow([settings.state.changes], { $0.settings.value.stabilization }) { me, on in me.changeCamera { $0.stabilization = on } },
@@ -336,6 +344,36 @@ public actor LiveController {
             atMs: parts.clock.monotonicMs(), status: device.state.value.thermal, cameraStatus: parts.engine.stats.value.cameraStatus
         )))
         return controller
+    }
+
+    /// 準備の画面を開いているあいだに、熱くなった・冷めた。開き直さずに合わせるので、冷めれば小窓も動く映像に戻る。
+    private func followHeatWhilePreparing() {
+        guard previewWanted, !status.value.isOnAir else { return }
+        spawn { [self] in
+            await transition.withLock { await adjustPrepared() }
+        }
+    }
+
+    private func adjustPrepared() {
+        guard !status.value.isOnAir, parts.engine.state.value == .ready, let before = preparedFor, let config = suggested.value?.config,
+              let next = engineConfig(settings.value, config, preview: .full), next != before,
+              // 画質のほかも変わっていたら、開き直す側に任せる。
+              let same = try? EngineConfig(
+                  orientation: before.orientation, quality: next.quality, keyFrameIntervalSec: before.keyFrameIntervalSec,
+                  audioBitrateKbps: before.audioBitrateKbps, codec: before.codec, animatedImages: before.animatedImages
+              ), same == next
+        else { return }
+        parts.engine.applyQuality(next.quality)
+        preparedFor = next
+        update { $0.quality = next.quality }
+    }
+
+    private func heatNow() -> Set<HeatCut> {
+        guard let quality = status.value.quality, let target = suggested.value?.config.target else { return [] }
+        return heatCuts(
+            quality, target: target, effects: remote.value.isOn(.beauty) ? settings.value.effects : EffectSettings(), scene: shownScene(),
+            inset: parts.engine.stats.value.heldInset
+        )
     }
 
     private func releaseEngine() async {
@@ -686,6 +724,8 @@ public actor LiveController {
             $0.sentKbps = 0
             $0.micMuted = false
             $0.camera.off = false
+            // 広い絵のまま次の準備に戻らない。
+            $0.camera.zoom = 1
             $0.openingEndsAtMs = nil
             $0.startedLowered = false
             $0.setupProblems = []
@@ -693,6 +733,7 @@ public actor LiveController {
             $0.delayMs = 0
             $0.finishedRecapId = live.id
             $0.apiProblem = false
+            $0.chatStalled = false
         }
         parts.engine.setCameraControls(status.value.camera)
         await releaseEngine()

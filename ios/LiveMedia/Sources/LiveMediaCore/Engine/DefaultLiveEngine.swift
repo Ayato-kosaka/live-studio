@@ -105,6 +105,7 @@ public final class DefaultLiveEngine: LiveEngine {
         var board = ProblemBoard()
         var bgmFailed = false
         var cameraStatus: ThermalStatus?
+        var heldInset: HeldInset?
         var recorder: Recorder?
         var statsTask: Task<Void, Never>?
     }
@@ -282,6 +283,7 @@ public final class DefaultLiveEngine: LiveEngine {
             state.board.clear()
             state.bgmFailed = false
             state.cameraStatus = nil
+            state.heldInset = nil
         }
         problemSource.send(EngineProblems())
         statsSource.send(EngineStats())
@@ -299,6 +301,7 @@ public final class DefaultLiveEngine: LiveEngine {
         switch event {
         case .problem(let place, let failure): setProblem(place, failure)
         case .cameraPressure(let status): store.withLock { $0.cameraStatus = status }
+        case .heldInset(let held): store.withLock { $0.heldInset = held }
         case .alertSound(let file, let volume): store.withLock { $0.sound }?.playAlert(file, volume: volume)
         case .screen(let shape): screenReceiver?.set(shape)
         case .playlistAudio(let source): store.withLock { $0.sound }?.update { $0.playlist = source }
@@ -323,8 +326,8 @@ public final class DefaultLiveEngine: LiveEngine {
 
     private func report(_ last: inout (at: Int64, captured: Int64, encoded: Int64)) {
         let nowMs = clock.monotonicMs()
-        guard let (pipeline, sound, bgmFailed, status) = store.withLock({ state in
-            state.pipeline.map { ($0, state.sound, state.bgmFailed, state.cameraStatus) }
+        guard let (pipeline, sound, bgmFailed, status, heldInset) = store.withLock({ state in
+            state.pipeline.map { ($0, state.sound, state.bgmFailed, state.cameraStatus, state.heldInset) }
         }) else { return }
         let counts = pipeline.takeCounts()
         let seconds = Float(max(nowMs - last.at, 1)) / 1_000
@@ -332,7 +335,8 @@ public final class DefaultLiveEngine: LiveEngine {
         func rate(_ now: Int64, _ before: Int64) -> Float { Float(now < before ? now : now - before) / seconds }
         statsSource.send(EngineStats(
             capturedFps: rate(counts.captured, last.captured), encodedFps: rate(counts.encoded, last.encoded), droppedFrames: counts.dropped,
-            composeMsP95: counts.composeMsP95, micPeak: sound?.micPeak ?? 0, bgmFailed: bgmFailed, cameraStatus: status
+            composeMsP95: counts.composeMsP95, micPeak: sound?.micPeak ?? 0, bgmFailed: bgmFailed, cameraStatus: status,
+            heldInset: heldInset
         ))
         last = (nowMs, counts.captured, counts.encoded)
     }

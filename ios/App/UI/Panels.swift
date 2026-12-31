@@ -580,7 +580,7 @@ private struct StatusPanel: View {
     }
 
     private func qualityNote(_ quality: QualityState) -> String? {
-        if quality.limits.contains(.thermal) { "本体の熱に合わせて下げています。冷めると戻ります。" } else if quality.limits.contains(.network) {
+        if let heat = model.status.heatText { "\(heat)冷めると戻ります。" } else if quality.limits.contains(.network) {
             "回線に合わせて下げています。空くと戻ります。"
         } else { nil }
     }

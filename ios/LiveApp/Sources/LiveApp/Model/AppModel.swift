@@ -370,7 +370,11 @@ public final class AppModel {
     /// 保存せずに見せるだけ。つまみを動かしている途中に使う。
     public func showEffects(_ effects: EffectSettings) { order { await $0.showEffects(effects) } }
 
-    public func setEffects(_ effects: EffectSettings) { change { $0.effects = effects } }
+    /// 前と同じものを選び直したときは、保存しても何も流れない。「補正前」を見せたままにしないよう、必ず映像へ渡す。
+    public func setEffects(_ effects: EffectSettings) {
+        showEffects(effects)
+        change { $0.effects = effects }
+    }
 
     public func setRecording(_ on: Bool) { order { await $0.setRecording(on) } }
 
