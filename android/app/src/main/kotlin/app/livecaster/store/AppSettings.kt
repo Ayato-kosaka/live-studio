@@ -107,6 +107,8 @@ data class AppSettings(
     val externalCameraKey: String = "",
     /** 画面の配信に、端末の音も入れる。 */
     val screenAudio: Boolean = true,
+    /** 画面を配信しているあいだ、操作ボタンの下に新しいコメントも浮かべる。配信にも映るので、選んだときだけ。 */
+    val floatingComments: Boolean = false,
 ) {
     companion object {
         /** YouTube のおすすめの範囲に合わせた、解像度・コマ数ごとの既定。 */

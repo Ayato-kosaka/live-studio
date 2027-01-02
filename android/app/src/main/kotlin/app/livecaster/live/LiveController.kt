@@ -1196,13 +1196,25 @@ class LiveController(
     }
 
     fun flipCamera() {
-        // ライトは背面だけなので、切り替えるときに消す。倍率と、手で決めた明るさやピントは、カメラごとに範囲が違う。
-        changeCamera { it.automatic().copy(zoom = 1f, torch = false) }
+        resetCamera()
         scope.launch {
             scenes.update { it.withScene(it.active.flippedCamera()) }
             session?.mark(MarkKind.CAMERA_SWITCHED)
         }
     }
+
+    /** [change] で場面を替える。映すカメラが前後で替わったら、[flipCamera] と同じように手の設定を戻す。 */
+    suspend fun switchSource(change: suspend () -> Unit) {
+        val before = scenes.collection.value.active.camera?.facing
+        change()
+        val after = scenes.collection.value.active.camera?.facing
+        if (after == null || after == before) return
+        resetCamera()
+        scope.launch { session?.mark(MarkKind.CAMERA_SWITCHED) }
+    }
+
+    /** ライトは背面だけなので、切り替えるときに消す。倍率と、手で決めた明るさやピントは、カメラごとに範囲が違う。 */
+    private fun resetCamera() = changeCamera { it.automatic().copy(zoom = 1f, torch = false) }
 
     /** いま映しているカメラでできること。 */
     fun activeCamera(): CameraCapabilities? {

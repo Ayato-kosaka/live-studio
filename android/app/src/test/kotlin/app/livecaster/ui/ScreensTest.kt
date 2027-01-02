@@ -16,8 +16,10 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -75,7 +77,9 @@ import app.livecaster.core.youtube.Secret
 import app.livecaster.data.HistoryStore
 import app.livecaster.data.SessionStart
 import app.livecaster.input.SpeechSupport
+import app.livecaster.input.VideoSource
 import app.livecaster.input.showsFeed
+import app.livecaster.input.videoSource
 import app.livecaster.input.withCaptions
 import app.livecaster.live.Stage
 import app.livecaster.live.StartRequest
@@ -204,6 +208,10 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
     }
 
     private fun press(text: String) = rule.onAllNodesWithText(text)[0].performClick()
+
+    /** 映すものの選択肢。幅が足りないときは短い名前になる。 */
+    private fun source(name: String, short: String) =
+        rule.onAllNodes((hasText(name) or hasText(short)) and isSelectable()).onFirst().performClick()
 
     /** 文字が大きいと画面の外へ出る項目は、送って見えるようにしてから押す。 */
     private fun reach(text: String) = rule.onAllNodesWithText(text)[0].performScrollTo().performClick()
@@ -1063,6 +1071,48 @@ abstract class ScreensTest(private val folder: String, private val fontScale: Fl
         shot("63-external-lost")
         scope.launch { app.change { it.copy(externalCamera = false) } }
         rule.waitForIdle()
+    }
+
+    /** 準備の画面で画面を選んで始めると、許可をこちらから1度だけ尋ね、カメラへは1回で戻れる。 */
+    @Test
+    fun gameStream() {
+        val (app, model) = launchApp { graph.keys.save(Secret("abcd-efgh-1234")) }
+        source("画面・ゲーム", "画面")
+        rule.waitForIdle()
+        assertEquals(VideoSource.SCREEN, model.scenes.value.active.videoSource)
+        shot("64b-game-prepare")
+        // 横向きのゲームに合わせて向きを変えても、全面のカメラに戻らない。
+        press("縦")
+        rule.waitForIdle()
+        assertEquals(VideoSource.SCREEN, model.scenes.value.active.videoSource)
+        press("横")
+        rule.waitForIdle()
+        app.controllerStart()
+        rule.waitForIdle()
+        assertEquals(false, model.mayAskForScreen(), "始めたら、すぐに許可を尋ねる")
+        rule.runOnUiThread { model.shareScreen(Activity.RESULT_OK, Intent()) }
+        rule.waitForIdle()
+        shot("65b-game-live")
+        rule.onNodeWithText("ゲームを開けます", substring = true).assertExists()
+        rule.runOnUiThread { model.open(Screen.ScreenShare) }
+        reach("流れるコメント")
+        reach("時計")
+        rule.waitForIdle()
+        assertEquals(1, model.scenes.value.active.layers.count { it is Layer.Comments && it.visible })
+        reach("時計")
+        rule.waitForIdle()
+        assertEquals(false, model.scenes.value.active.layers.single { it is Layer.Clock }.visible)
+        shot("67b-game-overlays")
+        rule.runOnUiThread { model.home() }
+        press("場面")
+        shot("66b-game-sources")
+        source("前面カメラ", "前面")
+        rule.waitForIdle()
+        assertEquals(VideoSource.FRONT, model.scenes.value.active.videoSource)
+        assertEquals(false, app.screen.opened!!.closed)
+        source("画面・ゲーム", "画面")
+        rule.waitForIdle()
+        assertEquals(VideoSource.SCREEN, model.scenes.value.active.videoSource)
     }
 
     @Test

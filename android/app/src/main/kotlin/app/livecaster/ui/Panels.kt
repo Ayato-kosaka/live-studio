@@ -41,6 +41,7 @@ import app.livecaster.core.scene.Orientation
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.core.youtube.Privacy
 import app.livecaster.device.DeviceState
+import app.livecaster.input.screenLayer
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
 import app.livecaster.media.RecordingState
@@ -214,10 +215,18 @@ private fun AccountSection(model: AppViewModel, settings: AppSettings, onClose: 
 /** 場面の切り替え。配信中も1回で替わる。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ScenePanel(model: AppViewModel, onClose: () -> Unit) {
+fun ScenePanel(model: AppViewModel, status: LiveStatus, onClose: () -> Unit) {
     val scenes by model.scenes.collectAsStateWithLifecycle()
     val same = scenes.scenes.filter { it.orientation == scenes.active.orientation }
     BottomPanel("場面", onClose) {
+        // 準備の画面には、いつも出してある。
+        if (status.stage == Stage.LIVE) SourceChoice(model, status)
+        if (scenes.active.screenLayer != null && model.isOn(Feature.SCREEN_SHARE)) {
+            SecondaryButton("画面の音と重ねるもの", icon = AppIcons.Tune, modifier = Modifier.fillMaxWidth(), onClick = {
+                onClose()
+                model.open(Screen.ScreenShare)
+            })
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             same.forEach { scene ->
                 ChoiceChip(scene.name, selected = scene.id == scenes.activeSceneId, onClick = { model.selectScene(scene.id) })
@@ -235,7 +244,6 @@ fun ScenePanel(model: AppViewModel, onClose: () -> Unit) {
                 horizontalPadding = 0.dp,
             )
             if (pip != null) {
-                val status by model.controller.status.collectAsStateWithLifecycle()
                 InsetSettings(
                     pip,
                     scenes.active.orientation,

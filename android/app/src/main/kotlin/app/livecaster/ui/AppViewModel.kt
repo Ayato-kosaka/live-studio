@@ -16,6 +16,7 @@ import app.livecaster.core.chat.ChatEvent
 import app.livecaster.core.profile.ProfileStore
 import app.livecaster.core.profile.StreamProfile
 import app.livecaster.core.remote.Feature
+import app.livecaster.core.scene.CameraFacing
 import app.livecaster.core.scene.EffectSettings
 import app.livecaster.core.scene.Layer
 import app.livecaster.core.scene.Orientation
@@ -303,6 +304,18 @@ class AppViewModel(val graph: AppGraph) :
             home()
         }
     }
+
+    /** 背面か前面のカメラを映す。 */
+    fun useCamera(facing: CameraFacing) {
+        viewModelScope.launch { graph.screenShare.useCamera(facing) }
+    }
+
+    fun screenAsked() {
+        graph.screenShare.askedAt = status.value.startedAtMs
+    }
+
+    /** こちらから尋ねるのは、1回の配信で1度だけ。断った人や、やめた人に、くり返し尋ねない。 */
+    fun mayAskForScreen(): Boolean = status.value.startedAtMs.let { it != null && it != graph.screenShare.askedAt }
 
     /** 外部カメラの機器に打ち込む合言葉。 */
     val externalCameraKey: StateFlow<String?> = graph.data.secrets.externalCameraKey

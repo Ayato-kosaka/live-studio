@@ -145,6 +145,7 @@ class AppGraph(
         live = controller.status.map { it.stage == Stage.LIVE },
         scene = controller.shownScene,
         scope = scope,
+        switching = controller::switchSource,
     )
 
     val captions = Captions(

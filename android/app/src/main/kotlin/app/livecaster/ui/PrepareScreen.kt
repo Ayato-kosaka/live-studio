@@ -41,6 +41,7 @@ import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.Orientation
 import app.livecaster.core.youtube.AuthState
 import app.livecaster.device.DeviceState
+import app.livecaster.input.screenLayer
 import app.livecaster.live.LiveStatus
 import app.livecaster.media.EngineFailure
 import app.livecaster.media.EngineState
@@ -93,8 +94,10 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     // 知らせが長くなっても、倍率のボタンに重ならないように上へ積む。
-                    if (camera != null && !status.cameraOff) ZoomSteps(camera, status.camera.zoom, model.controller::setZoom, Modifier.align(Alignment.End))
+                    // 画面を映すときのカメラは小窓なので、倍率は指の操作だけにして場所を空ける。
+                    if (camera != null && !status.cameraOff && scenes.active.screenLayer == null) ZoomSteps(camera, status.camera.zoom, model.controller::setZoom, Modifier.align(Alignment.End))
                     PrepareNotices(model, settings, status, device)
+                    if (!sideways) SourceChoice(model, status)
                     if (!sideways) PrepareTools(model, settings, status, Modifier.fillMaxWidth()) { panel = it }
                 }
             },
@@ -105,6 +108,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
                 }
                 Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp, if (sideways) Alignment.CenterVertically else Alignment.Top)) {
+                    if (sideways) SourceChoice(model, status, narrow = true)
                     if (sideways) PrepareTools(model, settings, status, Modifier.fillMaxWidth()) { panel = it }
                     DestinationSummary(settings, destination, hasKey, auth, account.channel?.title) { panel = PanelKind.DESTINATION }
                     PrimaryButton(
@@ -120,7 +124,7 @@ fun PrepareScreen(model: AppViewModel, status: LiveStatus) {
         )
         when (panel) {
             PanelKind.DESTINATION -> DestinationPanel(model, settings, onClose = { panel = null })
-            PanelKind.SCENES -> ScenePanel(model, onClose = { panel = null })
+            PanelKind.SCENES -> ScenePanel(model, status, onClose = { panel = null })
             PanelKind.EFFECTS -> EffectsPanel(model, settings, onClose = { panel = null })
             PanelKind.MORE -> MorePanel(model, settings, status, onClose = { panel = null }, open = { panel = it }, onDraw = null)
             PanelKind.CAMERA -> CameraPanel(model, settings, status, onClose = { panel = null })
@@ -170,7 +174,6 @@ private fun PrepareTools(model: AppViewModel, settings: AppSettings, status: Liv
             state = "配信の向き",
             modifier = Modifier.weight(1f),
         )
-        ToolButton(AppIcons.Cameraswitch, "切替", onClick = model.controller::flipCamera, state = "カメラの前後", modifier = Modifier.weight(1f))
         ToolButton(AppIcons.Dashboard, "場面", onClick = { open(PanelKind.SCENES) }, state = scenes.active.name, modifier = Modifier.weight(1f))
         if (model.isOn(Feature.BEAUTY)) {
             ToolButton(
@@ -231,6 +234,16 @@ private fun PrepareNotices(model: AppViewModel, settings: AppSettings, status: L
         }
     }
     insetNotice(status)?.let { InsetNoticeBar(model, it) }
+    val scenes by model.scenes.collectAsStateWithLifecycle()
+    if (scenes.active.screenLayer != null && model.isOn(Feature.SCREEN_SHARE)) {
+        NoticeBar(
+            "始めると、画面を映す許可を尋ねます。",
+            tone = NoticeTone.INFO,
+            icon = AppIcons.StayCurrentPortrait,
+            action = "設定",
+            onAction = { model.open(Screen.ScreenShare) },
+        )
+    }
     if (EngineFailure.FACE in status.problems) NoticeBar(FACE_FAILED, icon = AppIcons.FaceRetouchingNatural)
 }
 

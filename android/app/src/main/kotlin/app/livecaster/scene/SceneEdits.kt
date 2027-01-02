@@ -12,6 +12,8 @@ import app.livecaster.core.scene.removeLayer
 import app.livecaster.core.scene.setLayerVisible
 import app.livecaster.core.scene.updateLayer
 import app.livecaster.core.scene.usedAssetIds
+import app.livecaster.input.screenLayer
+import app.livecaster.input.withScreenScene
 import java.util.UUID
 
 /*
@@ -93,15 +95,29 @@ fun Frame.snapped(): Frame {
 fun SceneCollection.withScene(scene: Scene): SceneCollection =
     copy(scenes = if (scenes.any { it.id == scene.id }) scenes.map { if (it.id == scene.id) scene else it } else scenes + scene)
 
-/** [orientation] の場面を使う状態にする。無ければカメラだけの場面を作る。 */
+/**
+ * [orientation] の場面を使う状態にする。無ければカメラだけの場面を作る。
+ * 向きを変えただけで、画面の配信が全面のカメラに（またはその逆に）替わらないよう、主に映すものはそろえる。
+ */
 fun SceneCollection.activeFor(orientation: Orientation): SceneCollection {
-    if (active.orientation == orientation) return this
-    scenes.firstOrNull { it.orientation == orientation }?.let { return copy(activeSceneId = it.id) }
+    val now = active
+    if (now.orientation == orientation) return this
+    val screen = now.screenLayer != null
+    val same = scenes.filter { it.orientation == orientation }
+    same.firstOrNull { (it.screenLayer != null) == screen }?.let { return copy(activeSceneId = it.id) }
+    if (screen) {
+        val moved = same.firstOrNull()?.let { copy(activeSceneId = it.id) } ?: withCameraOnly(orientation, CameraFacing.BACK)
+        return moved.withScreenScene(now.camera?.facing, window = now.camera?.visible == true)
+    }
+    return withCameraOnly(orientation, now.camera?.facing ?: CameraFacing.BACK)
+}
+
+private fun SceneCollection.withCameraOnly(orientation: Orientation, facing: CameraFacing): SceneCollection {
     val created = Scene(
         id = newId(),
         name = if (orientation == Orientation.PORTRAIT) "縦の場面" else "横の場面",
         orientation = orientation,
-        layers = listOf(Layer.Camera(id = "camera", facing = active.camera?.facing ?: CameraFacing.BACK)),
+        layers = listOf(Layer.Camera(id = "camera", facing = facing)),
     )
     return copy(activeSceneId = created.id, scenes = scenes + created)
 }

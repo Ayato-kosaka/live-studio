@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,10 +57,9 @@ import app.livecaster.core.control.PreviewMode
 import app.livecaster.core.control.QualityLimit
 import app.livecaster.core.control.ThermalLevel
 import app.livecaster.core.remote.Feature
-import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.youtube.BroadcastStatus
 import app.livecaster.device.DeviceState
-import app.livecaster.input.showsFeed
+import app.livecaster.input.screenLayer
 import app.livecaster.live.HeatCut
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
@@ -175,7 +175,7 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
                         }
                         val scenes by model.scenes.collectAsStateWithLifecycle()
                         val camera = remember(scenes) { model.controller.activeCamera() }
-                        if (camera != null && !status.cameraOff) ZoomSteps(camera, status.camera.zoom, model.controller::setZoom, Modifier.padding(start = 10.dp))
+                        if (camera != null && !status.cameraOff && scenes.active.screenLayer == null) ZoomSteps(camera, status.camera.zoom, model.controller::setZoom, Modifier.padding(start = 10.dp))
                     }
                 }
             },
@@ -193,9 +193,10 @@ fun LiveScreen(model: AppViewModel, status: LiveStatus) {
                 }
             },
         )
+        AskForScreen(model, status)
         if (!live) Progress(status, onCancel = model.controller::cancelStart, onSkipRest = model.controller::skipRest)
         when (panel) {
-            PanelKind.SCENES -> ScenePanel(model, onClose = { panel = null })
+            PanelKind.SCENES -> ScenePanel(model, status, onClose = { panel = null })
             PanelKind.EFFECTS -> EffectsPanel(model, settings, onClose = { panel = null })
             PanelKind.MORE -> MorePanel(model, settings, status, onClose = { panel = null }, open = { panel = it }, onDraw = {
                 panel = null
@@ -301,6 +302,8 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
     val scene = model.scenes.collectAsStateWithLifecycle().value.active
     val sharing by model.graph.screenShare.state.collectAsStateWithLifecycle()
     val external by model.graph.externalCamera.state.collectAsStateWithLifecycle()
+    val consent = rememberScreenConsent(model)
+    val activity = LocalContext.current.findActivity()
     val notices = buildList<@Composable () -> Unit> {
         val broadcast = status.broadcast?.status
         if (broadcast == BroadcastStatus.COMPLETE || broadcast == BroadcastStatus.REVOKED) {
@@ -318,11 +321,11 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
                 )
             }
         }
-        if (scene.showsFeed(FeedSource.SCREEN) && model.isOn(Feature.SCREEN_SHARE)) {
+        if (scene.screenLayer != null && model.isOn(Feature.SCREEN_SHARE)) {
             if (!sharing.running) {
                 val text = if (sharing.interrupted) "画面の配信が止まりました。" else "画面はまだ映っていません。"
-                add { NoticeBar(text, tone = if (sharing.interrupted) NoticeTone.WARNING else NoticeTone.INFO, icon = AppIcons.StayCurrentPortrait, action = "映す", onAction = { model.open(Screen.ScreenShare) }) }
-            } else if (EngineFailure.FEED in status.problems) {
+                add { NoticeBar(text, tone = if (sharing.interrupted) NoticeTone.WARNING else NoticeTone.INFO, icon = AppIcons.StayCurrentPortrait, action = "映す", onAction = consent) }
+            } else if (!sharing.hidden && EngineFailure.FEED in status.problems) {
                 add { NoticeBar("選んだアプリが見えていないので、待機の絵を出しています。", tone = NoticeTone.INFO, icon = AppIcons.StayCurrentPortrait) }
             }
         }
@@ -382,9 +385,13 @@ private fun LiveNotices(model: AppViewModel, status: LiveStatus, device: DeviceS
         if (device.batteryPercent != null && device.batteryPercent <= 10 && device.charging != true) {
             add { NoticeBar("電池が残り${device.batteryPercent}%です。充電してください。", icon = AppIcons.BatteryStd) }
         }
-        // 次の2つは配信のあいだ出続けることがあるので、ほかの知らせを押しのけないよう最後に置く。
+        // 次の3つは配信のあいだ出続けることがあるので、ほかの知らせを押しのけないよう最後に置く。
         if (EngineFailure.FACE in status.problems) {
             add { NoticeBar("${FACE_FAILED}配信は続いています。", icon = AppIcons.FaceRetouchingNatural) }
+        }
+        if (sharing.running && !sharing.hidden && activity != null && EngineFailure.FEED !in status.problems) {
+            // 配信は前面サービスが続けるので、このアプリは後ろに回してよい。
+            add { NoticeBar("画面を映しています。ゲームを開けます。", tone = NoticeTone.INFO, icon = AppIcons.StayCurrentPortrait, action = "ホームへ", onAction = { activity.moveTaskToBack(true) }) }
         }
         // 熱で写真になったことは、熱の知らせの文に入っている。
         if (HeatCut.INSET !in status.heat) insetNotice(status)?.let { add { InsetNoticeBar(model, it) } }

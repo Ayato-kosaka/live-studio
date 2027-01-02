@@ -19,15 +19,23 @@ import androidx.core.app.ServiceCompat
 import app.livecaster.LiveCasterApp
 import app.livecaster.MainActivity
 import app.livecaster.R
+import app.livecaster.core.chat.ChatEvent
+import app.livecaster.core.remote.Feature
 import app.livecaster.input.FloatingControls
 import app.livecaster.stream.PublishState
+import app.livecaster.ui.body
+import app.livecaster.ui.headline
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,10 +105,22 @@ class LiveService : Service() {
             }
             scope.launch {
                 val graph = (application as LiveCasterApp).graph
-                combine(screen.state, controller.status, graph.visible) { sharing, status, visible ->
-                    FloatingControls.Shown(status.audio.micMuted, sharing.hidden).takeIf { sharing.running && !visible }
+                combine(screen.state, controller.status, graph.visible, floatingComments()) { sharing, status, visible, comments ->
+                    FloatingControls.Shown(status.audio.micMuted, sharing.hidden, comments).takeIf { sharing.running && !visible }
                 }.distinctUntilChanged().collect(floating::show)
             }
+        }
+    }
+
+    /** 操作ボタンの下に浮かべるコメント。選んでいない・コメントを読んでいないあいだは空。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun floatingComments(): Flow<List<FloatingControls.Comment>> {
+        val graph = (application as LiveCasterApp).graph
+        val chat = graph.parts.chat ?: return flowOf(emptyList())
+        return combine(graph.settings.data, controller.status, controller.remote) { settings, status, config ->
+            settings.floatingComments && status.chatId != null && config.isOn(Feature.CHAT)
+        }.distinctUntilChanged().flatMapLatest { on ->
+            if (on) chat.display.map { it.events.floating() } else flowOf(emptyList())
         }
     }
 
@@ -243,6 +263,15 @@ class LiveService : Service() {
         }
     }
 }
+
+/** 名前と本文のある、新しいものから数件。古い順。 */
+internal fun List<ChatEvent>.floating(): List<FloatingControls.Comment> = asReversed().asSequence()
+    .mapNotNull { event ->
+        val author = event.authorOrNull ?: return@mapNotNull null
+        val text = listOfNotNull(event.headline(), event.body()).filter(String::isNotBlank).joinToString(" ")
+        FloatingControls.Comment(author.displayName, text, support = event is ChatEvent.Support)
+    }
+    .take(FloatingControls.MAX_COMMENTS).toList().asReversed()
 
 class ServiceForegroundHost(private val context: Context) : ForegroundHost {
     override suspend fun enter(): Boolean = withContext(Dispatchers.Main.immediate) {

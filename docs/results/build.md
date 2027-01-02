@@ -30,7 +30,7 @@ Google ログイン（`livecaster.googleSignIn`）と API キー（`livecaster.y
 | `INTERNET`・`ACCESS_NETWORK_STATE` | 送信・YouTube の API、回線の切り替わりで早くつなぎ直す |
 | `FOREGROUND_SERVICE`・`FOREGROUND_SERVICE_CAMERA`・`FOREGROUND_SERVICE_MICROPHONE` | 画面を消しても・別のアプリを開いても配信を続ける |
 | `FOREGROUND_SERVICE_MEDIA_PROJECTION` | 画面の配信（F-20）。利用者が画面を選んだときだけ使う |
-| `SYSTEM_ALERT_WINDOW` | 画面の配信中に、ほかのアプリの上に出す操作ボタン。利用者が端末の設定で許したときだけ |
+| `SYSTEM_ALERT_WINDOW` | 画面の配信中に、ほかのアプリの上に出す操作ボタンと、選んだときのコメント。利用者が端末の設定で許したときだけ |
 | `ACCESS_LOCAL_NETWORK` | 外部カメラ（F-17）とリモコン（F-19）。Android 17 から、使うときに尋ねる |
 | `POST_NOTIFICATIONS` | 配信中の通知 |
 | `WAKE_LOCK` | 画面を消しているあいだも送り続ける |

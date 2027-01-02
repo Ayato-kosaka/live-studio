@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.livecaster.core.remote.Feature
 import app.livecaster.core.scene.FeedSource
 import app.livecaster.core.scene.Layer
+import app.livecaster.core.scene.Orientation
 import app.livecaster.core.scene.addLayer
 import app.livecaster.core.scene.setLayerVisible
 import app.livecaster.input.FloatingControls
@@ -54,7 +55,6 @@ import app.livecaster.input.showsFeed
 import app.livecaster.input.withCaptions
 import app.livecaster.live.LiveStatus
 import app.livecaster.live.Stage
-import app.livecaster.media.input.screen.ScreenFeed
 import app.livecaster.scene.withScene
 import app.livecaster.store.AppSettings
 import app.livecaster.stream.receive.ReceiveProblem
@@ -123,7 +123,9 @@ fun ScreenShareScreen(model: AppViewModel, status: LiveStatus) {
     val settings = loaded ?: return
     val state by model.graph.screenShare.state.collectAsStateWithLifecycle()
     val scenes by model.scenes.collectAsStateWithLifecycle()
-    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { model.shareScreen(it.resultCode, it.data) }
+    val consent = rememberScreenConsent(model)
+    val portrait = settings.orientation == Orientation.PORTRAIT
+    val camera = scenes.active.screenLayer == null
     var floats by remember { mutableStateOf(FloatingControls.allowed(context)) }
     LifecycleResumeEffect(Unit) {
         floats = FloatingControls.allowed(context)
@@ -135,21 +137,30 @@ fun ScreenShareScreen(model: AppViewModel, status: LiveStatus) {
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
         ) {
             if (state.running) {
-                ConnectionLine(!state.hidden, if (state.hidden) "待機の絵を出しています" else "画面を映しています")
-                SwitchRow("画面を隠す", state.hidden, model.graph.screenShare::hide, description = "待機の絵に替え、端末の音も止めます", horizontalPadding = 0.dp)
+                ConnectionLine(
+                    !state.hidden,
+                    when {
+                        camera -> "いまはカメラを映しています"
+                        state.hidden -> "待機の絵を出しています"
+                        else -> "画面を映しています"
+                    },
+                )
+                if (camera) {
+                    PrimaryButton("画面に戻す", icon = AppIcons.StayCurrentPortrait, modifier = Modifier.fillMaxWidth(), onClick = model::useScreenScene)
+                } else {
+                    SwitchRow("画面を隠す", state.hidden, model.graph.screenShare::hide, description = "待機の絵に替え、端末の音も止めます", horizontalPadding = 0.dp)
+                }
             } else {
                 NoticeBar("この端末の画面を YouTube へ送ります。通知や開いた画面も、そのまま配信に映ります。")
                 SwitchRow("端末の音も入れる", settings.screenAudio, { on -> model.change { it.copy(screenAudio = on) } }, description = "録音を断っているアプリの音は入りません", horizontalPadding = 0.dp)
                 if (status.stage == Stage.LIVE) {
-                    PrimaryButton("画面を映す", icon = AppIcons.StayCurrentPortrait, modifier = Modifier.fillMaxWidth(), onClick = {
-                        try {
-                            consent.launch(ScreenFeed.permissionIntent(context))
-                        } catch (_: ActivityNotFoundException) {
-                            model.say("この端末では使えません")
-                        }
-                    })
+                    PrimaryButton("画面を映す", icon = AppIcons.StayCurrentPortrait, modifier = Modifier.fillMaxWidth(), onClick = consent)
                 } else {
-                    Text("画面は、配信を始めてから映せます。先に待機の絵で始められます。", style = MaterialTheme.typography.bodyMedium, color = Palette.TextMuted)
+                    Text(
+                        "待機の絵で始まります。始めるとすぐに、画面を映す許可を尋ねます。" + if (portrait) "横向きのゲームは、先に配信の向きを「横」にすると大きく映ります。" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Palette.TextMuted,
+                    )
                     PrimaryButton("待機の絵を用意する", enabled = scenes.active.screenLayer == null, modifier = Modifier.fillMaxWidth(), onClick = {
                         model.useScreenScene()
                     })
@@ -158,8 +169,9 @@ fun ScreenShareScreen(model: AppViewModel, status: LiveStatus) {
             if (settings.screenAudio) {
                 FeedVolume(model, settings, FeedSource.SCREEN, "端末の音の音量")
             }
-            if (scenes.active.screenLayer != null) {
-                SecondaryButton("待機の絵と小窓を変える", icon = AppIcons.Edit, modifier = Modifier.fillMaxWidth(), onClick = { model.edit(scenes.activeSceneId) })
+            if (!camera) {
+                ScreenOverlays(model)
+                SecondaryButton("ウィジェットを足す・置き場所を変える", icon = AppIcons.Edit, modifier = Modifier.fillMaxWidth(), onClick = { model.edit(scenes.activeSceneId) })
             }
             SwitchRow(
                 "ほかのアプリの上に操作ボタンを出す",
@@ -175,6 +187,15 @@ fun ScreenShareScreen(model: AppViewModel, status: LiveStatus) {
                 description = "消音と画面を隠すボタンです。配信にも映ります",
                 horizontalPadding = 0.dp,
             )
+            if (floats && model.chat != null && model.isOn(Feature.CHAT)) {
+                SwitchRow(
+                    "ゲームの上にコメントを出す",
+                    settings.floatingComments,
+                    { on -> model.change { it.copy(floatingComments = on) } },
+                    description = "操作ボタンの下に、新しいものから数件出します。配信にも映ります",
+                    horizontalPadding = 0.dp,
+                )
+            }
             if (state.running) {
                 SecondaryButton("画面の配信をやめる", modifier = Modifier.fillMaxWidth(), contentColor = MaterialTheme.colorScheme.error, onClick = model.graph.screenShare::stop)
             }
